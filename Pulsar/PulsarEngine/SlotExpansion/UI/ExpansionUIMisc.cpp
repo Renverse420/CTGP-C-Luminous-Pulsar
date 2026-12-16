@@ -219,21 +219,12 @@ static void SetVSIntroBmgId(LayoutUIControl* trackName) {
 }
 kmCall(0x808552cc, SetVSIntroBmgId);
 
+//The Grand Prix's texts (award ceremony, race intro) name a CT cup as the cup select does, by its name in the pack: its number
 static void SetAwardsResultCupInfo(LayoutUIControl& awardType, const char* textBoxName, u32 bmgId, Text::Info& info) {
     PulsarCupId id = CupsConfig::sInstance->lastSelectedCup;
     if (!CupsConfig::IsRegCup(id)) {
         awardType.layout.GetPaneByName("cup_icon")->flag &= ~1;
-        u32 realCupId = CupsConfig::ConvertCup_PulsarIdToRealId(id);
-        u32 cupBmgId;
-        u16 iconCount = System::sInstance->GetInfo().GetCupIconCount();
-        if (realCupId > iconCount - 1) {
-            wchar_t cupName[0x20];
-            swprintf(cupName, 0x20, L"Cup %d", realCupId);
-            info.strings[0] = cupName;
-            cupBmgId = BMG_TEXT;
-        } else
-            cupBmgId = BMG_CUPS + realCupId;
-        info.bmgToPass[1] = cupBmgId;
+        info.bmgToPass[1] = BMG_CUPS + CupsConfig::ConvertCup_PulsarIdToRealId(id);
     }
     awardType.SetTextBoxMessage(textBoxName, bmgId, &info);
 }
@@ -243,17 +234,7 @@ static void SetGPIntroInfo(LayoutUIControl& titleText, u32 bmgId, Text::Info& in
     PulsarCupId id = CupsConfig::sInstance->lastSelectedCup;
     if (!CupsConfig::IsRegCup(id)) {
         titleText.layout.GetPaneByName("cup_icon")->flag &= ~1;
-        u32 realCupId = CupsConfig::ConvertCup_PulsarIdToRealId(id);
-        u32 cupBmgId;
-        u16 iconCount = System::sInstance->GetInfo().GetCupIconCount();
-        if (realCupId > iconCount - 1) {
-            wchar_t cupName[0x20];
-            swprintf(cupName, 0x20, L"Cup %d", realCupId);
-            info.strings[0] = cupName;
-            cupBmgId = BMG_TEXT;
-        } else
-            cupBmgId = BMG_CUPS + realCupId;
-        info.bmgToPass[1] = cupBmgId;
+        info.bmgToPass[1] = BMG_CUPS + CupsConfig::ConvertCup_PulsarIdToRealId(id);
     }
     titleText.SetMessage(bmgId, &info);
 }
