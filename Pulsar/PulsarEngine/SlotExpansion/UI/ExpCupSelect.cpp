@@ -1,7 +1,14 @@
 #include <core/nw4r/ut/Misc.hpp>
+#include <core/System/SystemManager.hpp>
+#include <core/rvl/PAD.hpp>
+#include <core/rvl/WPAD.hpp>
 #include <MarioKartWii/UI/Page/Menu/CourseSelect.hpp>
+#include <MarioKartWii/UI/Ctrl/Menu/CtrlMenuText.hpp>
+#include <MarioKartWii/UI/Section/SectionMgr.hpp>
+#include <MarioKartWii/Input/ControllerHolder.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
+#include <SlotExpansion/UI/CTOrderPopup.hpp>
 #include <UI/UI.hpp>
 #include <UI/SelectStage/VariantSelect.hpp>
 #include <MarioKartWii/System/random.hpp>
@@ -13,6 +20,8 @@
 //Create
 namespace Pulsar {
 namespace UI {
+
+static const float ctOrderHintWidth = 370.0f; //the CT order hint's text box (the layout's is 250): see CreateControl
 
 ExpCupSelect::ExpCupSelect() {
     internControlCount += 3; //CupSelect's ctor gives 2 (its OnInit adds its backdrop, id 2, in some sections): the arrows, the random hint, the CT order hint
@@ -26,6 +35,12 @@ ExpCupSelect::ExpCupSelect() {
     onBackPressHandler.subject = this;
     onBackPressHandler.ptmf = &ExpCupSelect::OnBackPress;
     randomizedId = PULSARID_NONE;
+    ctOrderHintBmg = 0;
+    ctOrderHintRandomX = 0.0f;
+    ctOrderHintRandomY = 0.0f;
+    isCTOrderPopupUp = false;
+    hasNewLayout = false;
+    for (int i = 0; i < 3; ++i) wereBarsHidden[i] = false;
     this->controlsManipulatorManager.SetGlobalHandler(START_PRESS, onStartPressHandler, false, false);
 
     CupsConfig* cupsConfig = CupsConfig::sInstance;
@@ -35,10 +50,10 @@ ExpCupSelect::ExpCupSelect() {
 
 void ExpCupSelect::OnActivate() {
     this->randomizedId = PULSARID_NONE;
-    PushButton** buttons = reinterpret_cast<PushButton**>(this->ctrlMenuCupSelectCup.childrenGroup.controlArray);
-    for (int i = 0; i < 8; ++i) buttons[i]->manipulator.inaccessible = false;
-    this->arrows.leftArrow.manipulator.inaccessible = false;
-    this->arrows.rightArrow.manipulator.inaccessible = false;
+    this->hasNewLayout = false; //InitSelf (ExtCupSelectCupInitSelf) puts the cursor on lastSelectedCup
+    //random makes them inaccessible; InitSelf (SetCupButtons) skips the ones past the cup count again
+    for (u32 i = 0; i < cupButtonCount; ++i) GetCupButton(this->ctrlMenuCupSelectCup, i).manipulator.inaccessible = false;
+    this->UpdateArrows(); //the CT order can have changed the cup count
     Pages::CupSelect::OnActivate();
 }
 
@@ -311,8 +326,8 @@ void ExpCupSelect::OnStartPress(u32 hudSlotId) {
     const GameMode gamemode = Racedata::sInstance->menusScenario.settings.gamemode;
     const bool isValid = gamemode == MODE_TIME_TRIAL || gamemode == MODE_VS_RACE;
     if (isValid && this->randomizedId == -1) {
-        this->randomizedId = CupsConfig::sInstance->RandomizeTrack();
-        for (int i = 0; i < 8; ++i) reinterpret_cast<PushButton**>(this->ctrlMenuCupSelectCup.childrenGroup.controlArray)[i]->manipulator.inaccessible = true;
+        this->randomizedId = CupsConfig::sInstance->RandomizeShownPosition(); //a place in the cups shown: AfterControlUpdate goes to its cup
+        for (u32 i = 0; i < cupButtonCount; ++i) GetCupButton(this->ctrlMenuCupSelectCup, i).manipulator.inaccessible = true;
         this->arrows.leftArrow.manipulator.inaccessible = true;
         this->arrows.rightArrow.manipulator.inaccessible = true;
         this->backButton.Select(0);
@@ -321,6 +336,11 @@ void ExpCupSelect::OnStartPress(u32 hudSlotId) {
 
 void ExpCupSelect::AfterControlUpdate() {
     CupSelect::AfterControlUpdate();
+    if (this->isCTOrderPopupUp) { //under the CT order popup, the hints stay hidden with the bars (SetCTOrderPopupUp)
+        this->randomControl.isHidden = true;
+        this->ctOrderHint.isHidden = true;
+        return;
+    }
     CupsConfig* cupsConfig = CupsConfig::sInstance;
     const GameMode gamemode = Racedata::sInstance->menusScenario.settings.gamemode;
     const bool isValid = gamemode == MODE_TIME_TRIAL || gamemode == MODE_VS_RACE;
@@ -380,6 +400,29 @@ void ExpCupSelect::AfterControlUpdate() {
             }
 
         }
+    }
+
+    //The CT order popup's hint, with CTs (not in battles): L+R, or - for a Wii Remote, which has no L and R
+    const Input::RealControllerHolder* controller = GetMenuController();
+    const bool hasCTs = cupsConfig->GetCtsTrackCount() != 0;
+    this->ctOrderHint.isHidden = !hasCTs || controller == nullptr;
+    if (!this->ctOrderHint.isHidden) {
+        this->PlaceCTOrderHint();
+        const u32 hintBmg = HasLAndR(*controller) ? BMG_CT_ORDER_HINT : BMG_CT_ORDER_HINT_WIIMOTE;
+        if (hintBmg != this->ctOrderHintBmg) { //the player can change controllers
+            this->ctOrderHint.SetMessage(hintBmg);
+            this->ctOrderHintBmg = hintBmg;
+        }
+    }
+
+    //The CT order popup: only from this page when it is the one up and idle, and with CTs (not in battles)
+    if (this->currentState != STATE_ACTIVE || !this->IsTopLayer() || this->randomizedId != PULSARID_NONE) return;
+    if (this->hasNewLayout) { //the popup is gone after a new order: the cursor on its first cup, which the track list shows
+        this->hasNewLayout = false;
+        GetCupButton(this->ctrlMenuCupSelectCup, cupsConfig->lastSelectedCupButtonIdx).Select(0);
+    }
+    else if (cupsConfig->GetCtsTrackCount() != 0 && IsCTOrderPressed() && ExpSection::GetSection()->GetPulPage<CTOrderPopup>() != nullptr) {
+        this->AddPageLayer(static_cast<PageId>(CTOrderPopup::id), 0);
     }
 }
 

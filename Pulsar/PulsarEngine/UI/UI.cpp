@@ -140,6 +140,15 @@ void ExpSection::CreatePulPages() {
     if(this->Get<Pages::CourseSelect>() != nullptr) {
         this->CreateAndInitPage(*this, PULPAGE_VARIANTSELECT);
     }
+    //the CT order popup opens over the cup select (ExpCupSelect)
+    if(this->Get<Pages::CupSelect>() != nullptr) {
+        this->CreateAndInitPage(*this, CTOrderPopup::id);
+    }
+    //the game's two-button box over the main menu, for its Retro WFC buttons' question: Retro WFC or Direct Join (OnlineModePopup). The
+    //main menu's sections don't have it; their archive (Title.szs) has its controls
+    if(this->pages[PAGE_MAIN_MENU] != nullptr && this->pages[PAGE_VOTERANDOM_MESSAGE_BOX] == nullptr) {
+        this->CreateAndInitPage(*this, PAGE_VOTERANDOM_MESSAGE_BOX);
+    }
 }
 
 void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
@@ -211,18 +220,6 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
         case RoomKickPage::id:
             page = new RoomKickPage;
             break;
-        case PULPAGE_VARIANTSELECT:
-            page = new VariantSelect;
-            break;
-        case ExtendedTeamSelect::id:
-            page = new ExtendedTeamSelect;
-            break;
-        case ExtendedTeamResultTotal::id:
-            page = new ExtendedTeamResultTotal;
-            break;
-        case ExtendedTeamResultIrregularTotal::id:
-            page = new ExtendedTeamResultIrregularTotal;
-            break;
         case KO::RaceEndPage::id:
             initId = KO::RaceEndPage::fakeId;
             page = new KO::RaceEndPage;
@@ -232,6 +229,27 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case SettingsPanel::id:
             page = new SettingsPanel;
+            break;
+        case NumberPad::id:
+            page = new NumberPad;
+            break;
+        case PULPAGE_VARIANTSELECT:
+            page = new VariantSelect;
+            break;
+        case CTOrderPopup::id: //made after the game's pages: it shows the menus' top bar again if the section has it
+            page = new CTOrderPopup(self.pages[PAGE_TOP_MENU_OVERLAY] != nullptr);
+            break;
+        case EventTablePage::id:
+            page = new EventTablePage;
+            break;
+        case ExtendedTeamSelect::id:
+            page = new ExtendedTeamSelect;
+            break;
+        case ExtendedTeamResultTotal::id:
+            page = new ExtendedTeamResultTotal;
+            break;
+        case ExtendedTeamResultIrregularTotal::id:
+            page = new ExtendedTeamResultIrregularTotal;
             break;
         default:
             page = self.CreatePageById(initId);

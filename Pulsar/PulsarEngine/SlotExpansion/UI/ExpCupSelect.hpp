@@ -30,6 +30,11 @@ public:
     void OnMoviesActivate(u32 r4) override;
     void OnStartPress(u32 hudSlotId) override;
 
+    //The CT order popup (CTOrderPopup) over this page: while it is up, this page's title, bottom bar, back button and random hint are
+    //hidden, its own would cover them badly
+    void SetCTOrderPopupUp(bool isUp);
+    void ShowNewLayout(); //the cups of the order just picked, from lastSelectedCup; the cursor goes to it once the popup is gone
+
 private:
     void OnRightArrowSelect(SheetSelectControl& control, u32 hudSlotId);
     void OnLeftArrowSelect(SheetSelectControl& control, u32 hudSlotId);
@@ -44,7 +49,14 @@ private:
     PushButton extraCupButtons[cupButtonCount - 8]; //children 9 and 10 of ctrlMenuCupSelectCup: its cupButtons array has 8
     SheetSelectControl arrows;
     LayoutUIControl randomControl;
+    LayoutUIControl ctOrderHint; //under the character (PlaceCTOrderHint): L+R, or - on a Wii Remote, for the CT order popup
+    u32 ctOrderHintBmg; //the text it shows, 0 before AfterControlUpdate sets it
+    float ctOrderHintRandomX; //its place a line under randomControl, for more than 1 player
+    float ctOrderHintRandomY;
     PulsarId randomizedId;
+    bool isCTOrderPopupUp;
+    bool hasNewLayout;
+    bool wereBarsHidden[3]; //title, bottom bar, back button, before the popup
 };
 
 }//namespace UI

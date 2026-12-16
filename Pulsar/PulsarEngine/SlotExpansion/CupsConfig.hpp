@@ -22,9 +22,16 @@ public:
 
     CupsConfig(const CupsHolder& rawCups);
 
+    static const u16 emptyPlace = 0xFFFF; //in a filtered layout's last cup, past its tracks when they don't fill it
+
+    //PULSARID_NONE for an empty place (emptyPlace), which the menus hide
     PulsarId ConvertTrack_PulsarCupToTrack(PulsarCupId pulsarCupId, u32 rowIdx) const {
-        if (IsRegCup(pulsarCupId) || !this->isAlphabeticalLayout) return static_cast<PulsarId>(pulsarCupId * 4 + rowIdx);
-        else return static_cast<PulsarId>(alphabeticalArray[(pulsarCupId - 0x40) * 4 + rowIdx] + 0x100);
+        if (IsRegCup(pulsarCupId) || this->layoutTracks == nullptr) return static_cast<PulsarId>(pulsarCupId * 4 + rowIdx);
+        //the layout's track at that place; a cup it doesn't have (Retros Only and CTs Only have fewer) wraps around, not past its list
+        const u32 place = ((pulsarCupId - PULSARCUPID_FIRSTCT) * 4 + rowIdx) % (this->layoutCupCount * 4);
+        const u16 track = this->layoutTracks[place];
+        if (track == emptyPlace) return PULSARID_NONE;
+        return static_cast<PulsarId>(track + PULSARID_FIRSTCT);
     }
 
     //the cup select's cup buttons: 5 columns of 2, numbered column after column, top then bottom (ExpCupSelect adds 2 to the game's 8).
@@ -32,10 +39,12 @@ public:
     static const u32 cupButtonCount = 10;
 
     //Cup Functions
-    int GetTotalCupCount() const { return ctsCupCount + HasRegs() * 8; } //good
+    u32 GetShownCtsCupCount() const { return this->ctsCupCount == 0 ? 0 : this->layoutCupCount; } //the layout's CT cups, none while CTs are off
+    int GetTotalCupCount() const { return GetShownCtsCupCount() + HasRegs() * 8; } //the cups the cup select goes through
     int GetCtsTrackCount() const { return ctsCupCount * 4; } //used by random, good, but also by settings and path
     int GetEffectiveTrackCount() const { return (definedCTsCupCount + HasRegs() * 8) * 4; } //settings and froom msgs
     void ToggleCTs(bool enabled);
+    void FindRetros(); //the tracks Retros Only and CTs Only show; needs the track names, so after the BMGs are loaded
     static void SetLayout();
     void GetExpertPath(char* dest, PulsarId id, TTMode mode, u8 variantIdx = 0) const;
 
@@ -57,7 +66,7 @@ public:
         if (this->hasRegs && IsRegCup(id)) return true;
         else {
             s32 idx = id - PULSARCUPID_FIRSTCT;
-            return idx >= 0 && idx < this->ctsCupCount - 8 * hasRegs;
+            return idx >= 0 && idx < static_cast<s32>(this->GetShownCtsCupCount()) - 8 * hasRegs;
         }
     }
     bool IsValidTrack(PulsarId id) {
@@ -67,7 +76,10 @@ public:
     //Slot Expansion
     void SaveSelectedCourse(const PushButton& courseButton);
     PulsarCupId GetNextCupId(PulsarCupId cupId, s32 direction) const;
-    PulsarId RandomizeTrack() const;
+    PulsarId RandomizeTrack() const; //any track: online, where the host picks for everyone
+    PulsarId RandomizeShownTrack() const; //a track the layout shows: with Retros Only a retro, with CTs Only any other track
+    PulsarId RandomizeShownPosition() const; //the same as a place in the cups, cup * 4 + row, which the cup select's random goes to
+    u32 GetShownTrackCount() const; //the tracks RandomizeShownTrack picks from
 
     //Reg Check
     static inline bool IsReg(PulsarId pulsarId) { return pulsarId < 0x100 || pulsarId == 0xFFFFU; }
@@ -134,6 +146,20 @@ private:
     u8* lastVariantIdxByTrack;
     u8 pendingVariantIdx;
     bool hasPendingVariant;
+
+    //the CT order the cups show (SetLayout): nullptr for the pack's order, else the track index at each place, cup * 4 + row
+    const u16* layoutTracks;
+    u32 layoutCupCount; //the layout's CT cups
+    u32 layoutTrackCount; //its tracks, without the empty places at the end of a filtered layout's last cup
+    bool isFilteredLayout; //Retros Only or CTs Only, which leave tracks out
+    //Retros Only: the tracks whose name starts with a console (FindRetros), alphabetically, then emptyPlace up to the end of the last cup;
+    //CTs Only: all the others, the same way
+    u16* retroTracks;
+    u16 retroCount;
+    u16* ctOnlyTracks;
+    u16 ctOnlyCount;
+    bool IsFilteredLayoutOn() const { return this->isFilteredLayout && this->ctsCupCount != 0; }
+    PulsarId RandomizeFilteredPosition() const;
 }; //0x28
 
 }//namespace Pulsar

@@ -41,6 +41,8 @@ enum PulPageId {
     PULPAGE_EXTENDEDTEAMSELECT,
     PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL,
     PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR,
+    PULPAGE_CTORDER, //popup over the cup select (SlotExpansion/UI/CTOrderPopup)
+    PULPAGE_EVENTTABLE, //the friend room GP's points, over the VR page (UI/EventTable)
 
     PULPAGE_MAX = PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR - PULPAGE_INITIAL + 1
 };
@@ -164,6 +166,8 @@ enum BMG {
     BMG_ROOM_DENY = 0x284b,
     BMG_TOO_MANY_DENIES = 0x284c,
     BMG_RESULT_INFO = 0x284d,
+    BMG_CT_ORDER_HINT = 0x284e, //cup select, under the character: "Press L+R for CT Layout", which opens the CT order popup (pack asset BMG)
+    BMG_CT_ORDER_HINT_WIIMOTE = 0x284f, //the same with -, for a Wii Remote
 
     //OTT
     BMG_OTT_WW_BOTTOM = 0x2850,
