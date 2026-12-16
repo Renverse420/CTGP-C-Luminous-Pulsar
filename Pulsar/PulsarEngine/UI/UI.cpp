@@ -72,9 +72,24 @@ void ExpSection::CreatePulPages() {
                 this->CreateAndInitPage(*this, PAGE_TT_SPLITS);
                 Pages::RaceHUD::sInstance->nextPageId = PAGE_TT_SPLITS;
             }
-            if(system->IsContext(PULSAR_EXTENDEDTEAMS)) {
+            //offline, the context is never on: offline Team VS with Extended Teams (the setting) needs them as much
+            if(system->IsContext(PULSAR_EXTENDEDTEAMS) || ExtendedTeamManager::IsActivated()) {
                 this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL);
                 this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR);
+            }
+            break;
+        //An offline Extended Teams battle: the game's results after a battle are red's and blue's (BattleLeaderboardUpdate, then
+        //BattleLeaderboardTotal). Instead each player's points (GPVSLeaderboardUpdate, as after a VS race) and the teams' totals, then the
+        //battle's own end menus (ExtendedTeamResultTotal::GetNextPage); the HUD's next page was the battle results (BattleHUD's constructor)
+        case SECTION_P1BATTLE:                    //0x28
+        case SECTION_P2BATTLE:                    //0x29
+        case SECTION_P3BATTLE:                    //0x2a
+        case SECTION_P4BATTLE:                    //0x2b
+            if(ExtendedTeamManager::IsOfflineBattleActivated()) {
+                if(this->pages[PAGE_GPVS_LEADERBOARD_UPDATE] == nullptr) this->CreateAndInitPage(*this, PAGE_GPVS_LEADERBOARD_UPDATE);
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL);
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR);
+                Pages::RaceHUD::sInstance->nextPageId = PAGE_GPVS_LEADERBOARD_UPDATE;
             }
             break;
             case SECTION_P1_WIFI_VS_VOTING:   

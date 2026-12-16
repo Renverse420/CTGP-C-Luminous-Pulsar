@@ -22,7 +22,9 @@ public:
     bool CanEnd() override;
     void FillRows() override;
 
-    CtrlRaceResultExtendedTeams results[TEAM_COUNT];
+    //its layouts are for 2 to 6 teams; with more in play the results go to the irregular page (ExpGPVSLeaderboardUpdate::GetNextPage)
+    static const int maxTeams = 6;
+    CtrlRaceResultExtendedTeams results[maxTeams];
 };
 
 }  // namespace UI

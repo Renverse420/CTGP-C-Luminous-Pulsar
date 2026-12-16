@@ -197,6 +197,11 @@ void DiscordRichPresence(Section* _this) {
         case SECTION_P1_WIFI_FRIEND_VS:
         case SECTION_P2_WIFI_FRIEND_VS:
             details = "Racing a WiFi Friend VS";
+            //an Extended Teams battle is played in the friend VS section (UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp)
+            if(Racedata::sInstance->menusScenario.settings.gamemode == MODE_PRIVATE_BATTLE) {
+                if(Racedata::sInstance->menusScenario.settings.battleType == BATTLE_COIN) details = "Racing a WiFi Friend Coin Runners";
+                else details = "Racing a WiFi Friend Balloon Battle";
+            }
             break;
         case SECTION_P1_WIFI_FRIEND_TEAMVS:
         case SECTION_P2_WIFI_FRIEND_TEAMVS:

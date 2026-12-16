@@ -110,9 +110,19 @@ void CtrlRaceResultExtendedTeams::InitSelf() {
         this->resultTeamPoint->ResetMsg();
 
         this->textInfo.intToPass[0] = this->currentScore;
-        u32 teamNameBmgID = BMG_NUMBER_RACE;
-        this->resultTeamPoint->SetTextBoxMessage("point", teamNameBmgID, &this->textInfo);
+        this->SetTeamPoint();
     }
+}
+
+//the game's number font in the team's color (TeamNumbers, ExtendedTeamBattle.cpp), or the plain digits tinted (Load)
+void CtrlRaceResultExtendedTeams::SetTeamPoint() {
+    if(!this->numberFont) {
+        this->resultTeamPoint->SetTextBoxMessage("point", BMG_NUMBER_RACE, &this->textInfo);
+        return;
+    }
+    const ExtendedTeamID color = this->teamId; //a team is its color
+    this->resultTeamPoint->SetTextBoxMessage("point", color == TEAM_RED ? BMG_RED_NUMBER : BMG_BLUE_NUMBER, &this->textInfo);
+    if(color != TEAM_RED && color != TEAM_BLUE) ShowTeamNumbers(*this->resultTeamPoint, this->numbers, this->teamId);
 }
 
 void CtrlRaceResultExtendedTeams::OnUpdate() {
@@ -146,8 +156,7 @@ void CtrlRaceResultExtendedTeams::OnUpdate() {
 
             this->PlaySound(0xde, 0xffffffff);
 
-            u32 teamNameBmgID = BMG_NUMBER_RACE;
-            this->resultTeamPoint->SetTextBoxMessage("point", teamNameBmgID, &this->textInfo);
+            this->SetTeamPoint();
         }
     }
 }
@@ -227,9 +236,17 @@ void CtrlRaceResultExtendedTeams::Load(ExtendedTeamID teamID, int numTeams, int 
     u8 r, g, b;
     ExtendedTeamSelect::GetTeamColor(this->teamId, r, g, b);
 
-    mat1->tevColours[1].r = mat2->tevColours[1].r = r;
-    mat1->tevColours[1].g = mat2->tevColours[1].g = g;
-    mat1->tevColours[1].b = mat2->tevColours[1].b = b;
+    //the total in the number font, whose digits have their own colors (this page loads with the race, so a copy can still be made)
+    const ExtendedTeamID color = this->teamId; //a team is its color
+    this->numbers = GetTeamNumbers(color, *this->resultTeamPoint); //none for red and blue
+    this->numberFont = color == TEAM_RED || color == TEAM_BLUE || this->numbers != nullptr;
+
+    mat2->tevColours[1].r = r;
+    mat2->tevColours[1].g = g;
+    mat2->tevColours[1].b = b;
+    mat1->tevColours[1].r = this->numberFont ? 255 : r;
+    mat1->tevColours[1].g = this->numberFont ? 255 : g;
+    mat1->tevColours[1].b = this->numberFont ? 255 : b;
 }
 
 bool CtrlRaceResultExtendedTeams::IsResultAnimDone() const {

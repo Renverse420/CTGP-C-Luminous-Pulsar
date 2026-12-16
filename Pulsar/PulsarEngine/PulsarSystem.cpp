@@ -253,11 +253,11 @@ void System::UpdateContext() {
 
     u32 preserved = this->context & ((1 << PULSAR_MODE_OTT));
     
-    u32 newContextValue = (isCT << PULSAR_CT) | (isHAW << PULSAR_HAW) | (isMiiHeads << PULSAR_MIIHEADS);
+    //Extended Teams also in a friend room's battles, where CTs are off (UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp)
+    u32 newContextValue = (isCT << PULSAR_CT) | (isHAW << PULSAR_HAW) | (isMiiHeads << PULSAR_MIIHEADS) | (isExtendedTeams << PULSAR_EXTENDEDTEAMS);
     if(isCT) { //contexts that should only exist when CTs are on
         newContextValue |= (is200 << PULSAR_200) | (isFeather << PULSAR_FEATHER) | (isUMTs << PULSAR_UMTS) | (isMegaTC << PULSAR_MEGATC) | (isOTT << PULSAR_MODE_OTT) | (isKO << PULSAR_MODE_KO) |
-        (isStartOPTWW) << PULSAR_STARTOPTWW | (isStartOTWW) << PULSAR_STARTOTTWW |
-        (isExtendedTeams) << PULSAR_EXTENDEDTEAMS;
+        (isStartOPTWW) << PULSAR_STARTOPTWW | (isStartOTWW) << PULSAR_STARTOTTWW;
     }
     this->context = newContextValue | preserved;
 

@@ -10,15 +10,32 @@
 namespace Pulsar {
 namespace UI {
 
+/*
+    A team is its color. 2026-12-14 (asked: more team colors, in the team select as it was, not on a settings page): 15 teams, the
+    team select's arrow goes through all of them. The six first ones are the old teams, in their old order, so a room's older builds
+    (4 bits a player in PulROOM::extendedTeams, team < 6 or none) still read those; a newer team is no team for them. 15 is also
+    "nobody" in those 4 bits (0xF), as TEAM_COUNT. The colors: TEAM_COLORS (ExtendedTeamSelect.cpp); the names: BMG_EXTENDEDTEAMS_TEAM_NAME
+    + team; the balloons: balloonNames (ExtendedTeamBattle.cpp)
+*/
 enum ExtendedTeamID {
     TEAM_RED,
-    TEAM_ORANGE,
+    TEAM_BLACK,   //was orange (2026-12-14)
     TEAM_YELLOW,
     TEAM_GREEN,
     TEAM_BLUE,
+    TEAM_DIAMOND, //was purple (2026-12-14)
+    TEAM_WHITE,
+    TEAM_ORANGE,
     TEAM_PURPLE,
+    TEAM_PINK,
+    TEAM_OLIVE, //magenta until Beta 57
+    TEAM_CYAN,
+    TEAM_LAVENDER,
+    TEAM_GOLD,
+    TEAM_EMERALD,
     TEAM_COUNT
 };
+static const u32 USUAL_TEAM_COUNT = 6; //the old six: a player's team before the host picks one (the player's index modulo 6)
 struct ExtendedTeamPlayer {
     u32 playerIdx;
     u32 miiIdx;
@@ -106,6 +123,10 @@ public:
 
     void VotePageSync();
     void ConfigureOfflineTeams();
+    //the race's teams fit the regular team totals page (ExtendedTeamResultTotal: 2 to 6 teams, not too many players in one); else the
+    //irregular one (a row a team) shows them. Asked by the page's choice (ExpGPVSLeaderboardUpdate::GetNextPage) and by the regular
+    //page as the race loads (it makes nothing it won't show)
+    static bool AreTeamsRegular();
 
     Status GetStatus() {
         return this->status;
@@ -156,6 +177,8 @@ public:
         if (settings.gamemode == MODE_VS_RACE) {
             return (settings.modeFlags & TEAM_MODE_FLAG) && IsOfflineEnabled();
         }
+        //offline Balloon Battle and Coin Runners: the game's are always team battles, so the setting alone (ExtendedTeamBattle.cpp)
+        if (settings.gamemode == MODE_BATTLE) return IsOfflineEnabled();
 
         if (!System::sInstance->IsContext(PULSAR_EXTENDEDTEAMS)) return false;
 
@@ -164,6 +187,24 @@ public:
         RKNet::Controller *controller = RKNet::Controller::sInstance;
         return controller != nullptr && (controller->roomType == RKNet::ROOMTYPE_FROOM_HOST || controller->roomType == RKNet::ROOMTYPE_FROOM_NONHOST);
     }
+
+    //a Balloon Battle or Coin Runners with Extended Teams, in a friend room or offline: played without the game's red and blue teams,
+    //with team attack on (ExtendedTeamBattle.cpp)
+    static bool IsBattleActivated() {
+        const GameMode mode = Racedata::sInstance->menusScenario.settings.gamemode;
+        return (mode == MODE_PRIVATE_BATTLE || mode == MODE_BATTLE) && IsActivated();
+    }
+    //offline only
+    static bool IsOfflineBattleActivated() {
+        return Racedata::sInstance->menusScenario.settings.gamemode == MODE_BATTLE && IsActivated();
+    }
+    //an offline Extended Teams battle's last battle has been played: the series' number of battles (the game's is a number of wins
+    //for red or blue, which none of the six teams ever gets), as in an Extended Teams VS GP (ExtendedTeamBattle.cpp)
+    static bool IsOfflineBattleSeriesOver();
+    //the page after the teams' totals in an offline battle: the battle's end menu, its final one after the last battle
+    static PageId GetOfflineBattleEndMenu();
+    //after such a battle, played in the friend VS race section, the game asks for the VS vote: the battle's vote instead
+    static SectionId GetBattleNextSection(SectionId next);
 
 private:
     bool AreAllOtherPlayersActive(u8 localAid);
