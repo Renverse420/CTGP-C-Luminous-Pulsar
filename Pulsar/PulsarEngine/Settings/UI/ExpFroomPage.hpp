@@ -30,9 +30,11 @@ private:
     void OnSettingsButtonClick(PushButton& button, u32 hudSlotId);
     void OnTeamsButtonClick(PushButton& button, u32 hudSlotId);
     void OnKickButtonClick(PushButton& button, u32 hudSlotId);
+    void OnCloseButtonClick(PushButton& button, u32 hudSlotId); //the host's Close (FriendRoom::startButton): the host settings' start check
     PtmfHolder_2A<ExpFroom, void, PushButton&, u32> onSettingsClickHandler;
     PtmfHolder_2A<ExpFroom, void, PushButton&, u32> onTeamsClickHandler;
     PtmfHolder_2A<ExpFroom, void, PushButton&, u32> onKickClickHandler;
+    PtmfHolder_2A<ExpFroom, void, PushButton&, u32> onCloseClickHandler;
     PushButton settingsButton;
     PushButton teamsButton;
     PushButton kickButton;
@@ -63,20 +65,21 @@ private:
     LayoutUIControl roomCode;
     u64 roomCodeShown; //the code its text was made for
     bool isRoomCodeSet; //false until the text is made, and again when the page opens
-    //The host's start of a friend room race or battle waits until the host has checked the host settings: SetBroadcastROOMPacket holds it
-    //(HoldStart) and the mode list closes as usual. The settings panel then comes up with only the host page (SettingsPanel::BeginStartCheck);
-    //its Start sends the start (SendHeldStart), B goes back to the room
+    //The host's start of a friend room race or battle: since 2026-12-14 the room's Close opens the host settings at once (OnCloseButtonClick),
+    //without the game's mode list (VS, Team VS, Balloon Battle, Coin Runners, and on Retro WFC the two worldwide starts). The settings panel
+    //comes up with only the host page (SettingsPanel::BeginStartCheck); its Start sends the start (SendHeldStart), its mode from the Battle
+    //setting, B goes back to the room. A start from the mode list, if it ever opens, is still held for the check (HoldStart)
     enum StartCheck {
         START_CHECK_NONE,
         START_CHECK_HELD, //the mode list is closing
-        START_CHECK_OPENING, //back in the room: the settings panel comes up next frame
+        START_CHECK_OPENING, //back in the room, or Close pressed: the settings panel comes up next frame
         START_CHECK_OPEN,
         START_CHECK_CONFIRMED, //its Start: the start goes out when the room is back
         START_CHECK_SENDING //HoldStart lets it through
     };
     void SendHeldStart();
     u8 startCheck;
-    u8 heldStartMode; //the mode list's button: 0 VS, 1 team VS, 2 balloon battle, 3 coin runners
+    u8 heldStartMode; //the mode list's button: 0 VS, 1 team VS (never sent now), 2 balloon battle, 3 coin runners
     u32 heldStartPacket;
 public:
     PulPageId topSettingsPage;

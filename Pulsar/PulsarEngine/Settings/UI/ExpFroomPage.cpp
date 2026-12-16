@@ -55,6 +55,8 @@ ExpFroom::ExpFroom() : areControlsHidden(false), modeBubbleBmg(0), modeBubbleFra
         this->onTeamsClickHandler.ptmf = &ExpFroom::OnTeamsButtonClick;
         this->onKickClickHandler.subject = this;
         this->onKickClickHandler.ptmf = &ExpFroom::OnKickButtonClick;
+        this->onCloseClickHandler.subject = this;
+        this->onCloseClickHandler.ptmf = &ExpFroom::OnCloseButtonClick;
         this->onButtonSelectHandler.ptmf = &ExpFroom::ExtOnButtonSelect;
 }
 
@@ -62,6 +64,7 @@ void ExpFroom::OnInit() {
 
     this->InitControlGroup(11); //5 usually + settings, teams and kick buttons + the mode bubble + the room code + the room server bubble
     FriendRoom::OnInit();
+    this->startButton.SetOnClickHandler(this->onCloseClickHandler, 0); //Close: the host settings, not the mode list
 
     this->AddControl(5, settingsButton, 0);
     this->settingsButton.Load(UI::buttonFolder, "Settings1P", "Settings", 1, 0, false);
@@ -162,6 +165,31 @@ static bool CanHostStart() {
     return sub.localAid == sub.hostAid && (sub.availableAids & ~(1 << sub.localAid)) != 0;
 }
 
+//The host's Close (asked 2026-12-14: "make the close button just go to this screen and not go to the original screen"): the host settings
+//with their Start, as after a mode list's start (HoldStart), next frame (AfterControlUpdate opens the panel). The game's own Close
+//(FriendRoom::OnStartButtonClick, 805d906c) opened the mode list (page 0x9e)
+void ExpFroom::OnCloseButtonClick(PushButton& button, u32 hudSlotId) {
+    if(!CanHostStart() || this->startCheck != START_CHECK_NONE) return;
+    this->startCheck = START_CHECK_OPENING;
+    this->areControlsHidden = true;
+}
+
+//the start's mode, numbered as the mode list's buttons, from Game Mode: VS (0); Battle's Balloon Battle (2) or Coin Runners (3, Battle
+//Type); Worldwide's normal or Online TT start (4 or 5, Worldwide Type; Retro WFC only: Mgr::GetHostGameMode makes it Normal in a Direct
+//Join room). Never Team VS (1), removed at the user's request
+static const u8 startModeWorldwide = 4;
+static u8 GetHostStartMode() {
+    const Settings::Mgr& settings = Settings::Mgr::Get();
+    switch(settings.GetHostGameMode()) {
+        case HOSTGAMEMODE_BATTLE:
+            return settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_BATTLE) == HOSTBATTLE_COIN ? 3 : 2;
+        case HOSTGAMEMODE_WORLDWIDE:
+            return settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_WORLDWIDE) == HOSTWORLDWIDE_OTT
+                ? startModeWorldwide + 1 : startModeWorldwide;
+        default: return 0;
+    }
+}
+
 bool ExpFroom::HoldStart(u32 packet) {
     const u32 messageType = packet >> 24;
     const u32 message = packet >> 8 & 0xFFFF;
@@ -192,12 +220,16 @@ void ExpFroom::SendHeldStart() {
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
     Pages::FriendRoomManager* mgr = SectionMgr::sInstance->curSection->Get<Pages::FriendRoomManager>();
     if(mgr == nullptr) return;
+    this->heldStartMode = GetHostStartMode(); //as the panel left the Battle setting
     ++mgr->lastMessageId;
     RKNet::ROOMPacketReg start;
     start.packetArg = RKNet::ROOM_START << 24 | this->heldStartMode << 8 | mgr->lastMessageId;
     this->startCheck = START_CHECK_SENDING;
     SetBroadcastROOMPacket(RKNet::ROOMHandler::sInstance, start.packetArg);
     this->startCheck = START_CHECK_NONE;
+    //a worldwide start is a VS start in the host's own room, as the mode list's click kept it (RemapAndStoreSentMessage,
+    //AutoTrackSelect/ExpFroomMessages.cpp): its start bits take the room to the worldwide (Network/FriendRoomRegional.cpp)
+    if(this->heldStartMode >= startModeWorldwide) start.packetArg &= 0xFF0000FF;
     mgr->lastSentPacket = start.packet;
     mgr->localAid = sub.localAid;
 }
@@ -261,13 +293,11 @@ void ExpFroom::AfterControlUpdate() {
         globeMgr->ResetGlobeMii();
 
     }
-    else { //if controls are enabled, teamsButton is only visible for hosts when >2players in room
+    bool hostButtonsHidden = true; //Kick, and Change Teams if the room has teams: only for hosts when >2players in room
+    if(!hidden) {
         const RKNet::Controller* controller = RKNet::Controller::sInstance;
         const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-        bool teamHidden = true;
-        if(sub.hostAid == sub.localAid && sub.playerCount >= 2) teamHidden = false;
-        this->teamsButton.isHidden = teamHidden;
-        this->teamsButton.manipulator.inaccessible = teamHidden;
+        if(sub.hostAid == sub.localAid && sub.playerCount >= 2) hostButtonsHidden = false;
     }
     //Team VS is gone (2026-12-14): teams are Extended Teams', or a battle's red and blue (TeamSelect's page sets those too); none for the
     //worldwide starts, which leave the room
@@ -285,7 +315,7 @@ void ExpFroom::AfterControlUpdate() {
     //the host's Game Mode: the host's own setting (the Game Mode scroller takes effect at once), or what the host's packets say
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-    const u8 gameMode = sub.hostAid == sub.localAid ? Settings::Mgr::Get().GetHostGameMode() : hostGameMode;
+    const u8 gameMode = sub.hostAid == sub.localAid ? Settings::Mgr::Get().GetHostLiveMode() : hostGameMode; //Worldwide's type too
     this->UpdateModeBubble(hidden || gameMode == unknownHostGameMode ? 0 : ModeBubble::GetBmg(gameMode));
     this->UpdateServerBubble(hidden || !DirectJoin::Mgr::IsActive() ? 0 : GetServerBubbleBmg(DirectJoin::GetTraversalStatus()));
     this->UpdateRoomCode(hidden);

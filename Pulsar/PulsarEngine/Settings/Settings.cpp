@@ -2,6 +2,7 @@
 #include <PulsarSystem.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <IO/IO.hpp>
+#include <DirectJoin/DirectJoin.hpp>
 
 namespace Pulsar {
 namespace Settings {
@@ -9,6 +10,22 @@ namespace Settings {
 DoFuncsHook* Hook::settingsHooks = nullptr;
 
 Mgr* Mgr::sInstance = nullptr;
+
+u8 Mgr::GetHostGameMode() const {
+    const u8 mode = Params::GetValidScrollerValue(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_GAMEMODE - Params::maxRadioCount,
+        this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_GAMEMODE));
+    //a Direct Join room never turns into a Retro WFC worldwide (Network/FriendRoomRegional.cpp), and its host settings don't offer them
+    if(mode == HOSTGAMEMODE_WORLDWIDE && DirectJoin::Mgr::IsActive()) return HOSTGAMEMODE_NORMAL;
+    return mode;
+}
+
+u8 Mgr::GetHostLiveMode() const {
+    const u8 mode = this->GetHostGameMode();
+    if(mode == HOSTGAMEMODE_WORLDWIDE && this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_WORLDWIDE) == HOSTWORLDWIDE_OTT) {
+        return HOSTLIVEMODE_OTTWORLDWIDE;
+    }
+    return mode;
+}
 
 void Mgr::SaveTask(void*) {
     sInstance->Save();
