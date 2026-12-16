@@ -38,6 +38,12 @@ static ExpSection* CreateSection() {
 kmCall(0x8063504c, CreateSection);
 kmWrite32(0x80635058, 0x60000000);
 
+//The Battle and VS menus' Rules button and the drift select screen's Help button: UIAssets' copies with the settings buttons' look. They need
+//their own names because the menus' own archives, which all have the game's, are searched before UIAssets
+kmWrite24(0x808acdab, 'PUL'); //RuleSetting -> PULeSetting (BattleModeSelect, 8083b24c)
+kmWrite24(0x808ae7da, 'PUL'); //RuleSetting -> PULeSetting (VSModeSelect, 80852298)
+kmWrite24(0x808adecf, 'PUL'); //DriftHelp -> PULftHelp (DriftSelect, 8084dee8)
+
 void ExpSection::CreatePages(ExpSection& self, SectionId id) {
     const System* system = System::sInstance;
     self.CreateSectionPages(id);

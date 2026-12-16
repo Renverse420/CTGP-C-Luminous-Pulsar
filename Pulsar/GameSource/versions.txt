@@ -342,6 +342,9 @@
 805be610-805be61b: -0x7c98 # PushButton::GetRuntimeTypeInfo
 805de838-805de843: +0x5c00 # Pages::Menu::GetRuntimeTypeInfo
 808ab770-808ab7ff: -0x5cb0 # kartsSortedByWeight
+808acdab-808acdad: -0x6080 # BattleModeSelect's RuleSetting
+808adecf-808aded1: -0x6418 # DriftSelect's DriftHelp
+808ae7da-808ae7dc: -0x3730 # VSModeSelect's RuleSetting
 808b8df8-808b8e5b: +0x1bf0 # Pages::FriendRoomWaiting vtable (Direct Join)
 808cb01c-808cb02f: -0x5308 # AI::EnemyRouteController vtable
 808d1860-808d188f: -0x4768 # MHModelDirector::matNames
@@ -453,6 +456,8 @@
 808a5bc0-808a5bc3: -0x11b9c
 808a5c24-808a5dc3: -0x11ba0
 808a7de0-808add2c: -0x11ba0
+808adecf-808aded1: -0x11ba0 # DriftSelect's DriftHelp (as the next one)
+808ae7da-808ae7dc: -0x11ba0 # VSModeSelect's RuleSetting (not checked against a Korean disc; the ranges before and after it agree)
 808aeb45-808aeb55: -0x11ba0
 808af8e0-808af963: -0x11ba0
 808b30c8-808B3108: -0x11b90
