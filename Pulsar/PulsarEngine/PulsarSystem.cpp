@@ -16,6 +16,7 @@
 #include <core/System/SystemManager.hpp>
 #include <core/rvl/os/OS.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <Network/Rating/VRating.hpp>
 #include <IO/SZSFile.hpp>
 
 namespace Pulsar {
@@ -169,6 +170,7 @@ void System::InitIO(IOType type) const {
     char ghostPath[IOS::ipcMaxPath];
     snprintf(ghostPath, IOS::ipcMaxPath, "%s%s", modFolder, "/ghosts");
     io->CreateFolder(ghostPath);
+    Network::VRating::Init(*IO::CreateSeparate(type, this->heap, this->taskThread), modFolder); //before the settings file is made and the game reads the licenses
 }
 #pragma suppress_warnings reset
 

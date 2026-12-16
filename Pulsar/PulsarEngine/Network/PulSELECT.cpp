@@ -1,5 +1,6 @@
 #include <kamek.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
+#include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
@@ -35,6 +36,10 @@ void BeforeSELECTSend(RKNet::PacketHolder<PulSELECT>* packetHolder, PulSELECT* s
         src->playersData[1].courseVote = vanillaVote;
     }
     else len = sizeof(PulSELECT);
+    const RKSYS::Mgr* save = RKSYS::Mgr::sInstance;
+    const RKSYS::LicenseMgr& license = save->licenses[save->curLicenseId];
+    src->vr = license.vr.points;
+    src->br = license.br.points;
     packetHolder->Copy(src, len);
 }
 kmCall(0x80661040, BeforeSELECTSend);
@@ -47,6 +52,10 @@ static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
     PulSELECT& dest = handler->receivedPackets[aid];
     register RKNet::PacketHolder<PulSELECT>* holder;
     asm(mr holder, r27);
+    if (holder == nullptr || holder->packetSize != sizeof(PulSELECT)) { //what follows the packet is an older one's
+        src->vr = 0;
+        src->br = 0;
+    }
     if (holder != nullptr && holder->packetSize == sizeof(RKNet::SELECTPacket)) {
         const u16 pulWinning = CupsConfig::ConvertTrack_RealIdToPulsarId(static_cast<CourseId>(src->winningCourse));
         src->pulWinningTrack = pulWinning; //this is safe because src is a ptr to the buffer of holder which is always big enough
@@ -416,6 +425,8 @@ void InitPatch() {
         cur.pulWinningTrack = 0xff;
         cur.voteVariantIdx[0] = 0;
         cur.voteVariantIdx[1] = 0;
+        cur.vr = 0;
+        cur.br = 0;
         reinterpret_cast<RKNet::SELECTHandler*>(select)->ResetPacket(select->receivedPackets[aid]);
     }
 }
