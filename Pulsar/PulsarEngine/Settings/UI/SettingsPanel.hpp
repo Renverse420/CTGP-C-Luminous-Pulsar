@@ -45,7 +45,16 @@ public:
     void OnBackPress(u32 hudSlotId);
     void BeforeControlUpdate() override;
 
+    //Opened by the host's start in a friend room (ExpFroom): only the host page, without the arrows to the others. Its OK button, labelled
+    //Start, starts the room; B goes back to the room without starting. Both save the settings, as usual
+    void BeginStartCheck();
+
 private:
+    void CloseStartCheck(bool isStarting); //tells ExpFroom
+    void EndStartCheck(); //back to the page it showed before, for the next time it opens
+    bool isStartCheck;
+    u32 sheetBeforeStartCheck;
+
     void UpdateText();
     void SaveSettings(bool writeFile);
     void OnSaveButtonClick(PushButton& button, u32 hudSlotId);

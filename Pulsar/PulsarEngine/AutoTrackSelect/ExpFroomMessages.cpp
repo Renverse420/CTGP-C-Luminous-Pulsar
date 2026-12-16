@@ -4,6 +4,9 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
 #include <Gamemodes/OnlineTT/OTTRegional.hpp>
+#include <Settings/UI/ExpGlobePage.hpp>
+#include <Settings/UI/ExpFroomPage.hpp>
+#include <DirectJoin/DirectJoin.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -83,6 +86,7 @@ s32 ExpFroomMessages::clickedButtonIdx = 0;
 // kmBranch(0x805dd314, OnBackButtonClick);
 
 void CorrectRoomStartButton(Pages::Globe::MessageWindow& control, u32 bmgId, Text::Info* info) {
+    u32 modeBmg = 0; //the host's Game Mode, for the start message's sub-bubble (ExpGlobe): none for a normal race or another message
     if (bmgId == BMG_PLAY_GP || bmgId == BMG_PLAY_TEAM_GP) {
         const u32 hostContext   = System::sInstance->netMgr.hostContext;
         const bool isOTT        = hostContext & (1 << PULSAR_MODE_OTT);
@@ -90,6 +94,12 @@ void CorrectRoomStartButton(Pages::Globe::MessageWindow& control, u32 bmgId, Tex
         const bool isStartOPTWW = hostContext & (1 << PULSAR_STARTOPTWW);
         const bool isStartOTTWW = hostContext & (1 << PULSAR_STARTOTTWW);
         const bool isExtendedTeams = hostContext & (1 << PULSAR_EXTENDEDTEAMS);
+
+        if (!isStartOPTWW && !isStartOTTWW) {
+            if (isOTT) modeBmg = BMG_ROOM_MODE_OTT;
+            else if (isKO) modeBmg = BMG_ROOM_MODE_KO;
+            else if (hostContext & (1 << PULSAR_MOGI)) modeBmg = BMG_ROOM_MODE_MOGI;
+        }
 
         // WW start must win over KO/OTT
         if (isStartOPTWW) {
@@ -107,6 +117,7 @@ void CorrectRoomStartButton(Pages::Globe::MessageWindow& control, u32 bmgId, Tex
         }
     }
 
+    ExpGlobe::startModeBmg = modeBmg;
     control.SetMessage(bmgId, info);
 }
 kmCall(0x805e4df4, CorrectRoomStartButton);
@@ -141,8 +152,10 @@ u32 CorrectModeButtonsBMG(const RKNet::ROOMPacket& packet) {
 
     if (rowIdx == 0) {
         const Settings::Mgr& settings = Settings::Mgr::Get();
-        const u32 isOTT = settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ONLINE) == OTTSETTING_ONLINE_NORMAL;
-        const u32 isKO = settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_ENABLED) != KOSETTING_DISABLED;
+        //Game Mode, one at a time (a Mogi starts like a normal GP)
+        const u8 gameMode = settings.GetHostGameMode();
+        const u32 isOTT = gameMode == HOSTGAMEMODE_OTT;
+        const u32 isKO = gameMode == HOSTGAMEMODE_KO;
         /*
             Read from the settings and not from the context: this is the host's own button,
             drawn before any ROOM packet has gone out, so the context is still empty here.
@@ -170,6 +183,9 @@ static void RemapAndStoreSentMessage() {
     register u32 manager;
     asm(mr packet, r30;);
     asm(mr manager, r28;);
+
+    //a start held for the host settings check (ExpFroom::HoldStart) isn't the host's sent message yet: ExpFroom::SendHeldStart stores it
+    if(ExpFroom::IsStartHeld(packet)) return;
 
     // Extract message from bits 8-23 (button ID shifted left by 8)
     u32 message = (packet >> 8) & 0xFFFF;

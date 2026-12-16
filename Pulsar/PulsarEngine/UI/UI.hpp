@@ -206,6 +206,41 @@ enum BMG {
     BMG_PLAY_TEAM_KO = 0x2918,
     BMG_PLAY_TEAM_OTTKO = 0x2919,
 
+    //the host's Game Mode, in a red bubble (ModeBubble) in the friend room's corner (ExpFroom), and under its start message (ExpGlobe, not
+    //for Normal): "MODE: ONLINE TT", "MODE: KO", "MODE: MOGI", "MODE: NORMAL"
+    BMG_ROOM_MODE_OTT = 0x2920,
+    BMG_ROOM_MODE_KO = 0x2921,
+    BMG_ROOM_MODE_MOGI = 0x2922,
+    BMG_ROOM_MODE_NORMAL = 0x2923,
+    BMG_ROOM_SERVER_CONNECTED = 0x2924, //a Direct Join room's room server bubble (ExpFroom), one per DirectJoin::TraversalStatus
+    BMG_ROOM_SERVER_NO_ANSWER = 0x2925,
+    BMG_ROOM_SERVER_NOT_FOUND = 0x2926,
+    BMG_ROOM_SERVER_CODE_IN_USE = 0x2927,
+    BMG_ROOM_SERVER_OFF = 0x2928,
+
+    //Direct Join (DirectJoin/DirectJoinUI.cpp)
+    BMG_DJ_ASK_ROLE = 0x2a00,
+    BMG_DJ_HOST = 0x2a01,
+    BMG_DJ_JOIN = 0x2a02,
+    BMG_DJ_HOST_PREP = 0x2a03,
+    //BMG_DJ_TYPO = 0x2a04,
+    BMG_DJ_INVALID_CODE = 0x2a05,
+    BMG_DJ_LOOKING = 0x2a06,
+    BMG_DJ_COULDNT_OPEN = 0x2a07,
+    //BMG_DJ_NEEDS_LICENSE = 0x2a08,
+    //BMG_DJ_SHARE_CODE = 0x2a09,
+    BMG_DJ_HOST_FAILED = 0x2a0a,
+    BMG_DJ_HOST_CLOSED = 0x2a0b,
+    BMG_DJ_HOST_UNREACHABLE = 0x2a0c,
+    BMG_DJ_WAITING_HOST = 0x2a0d,
+    BMG_DJ_DISCLAIMER_1 = 0x2a0e,
+    BMG_DJ_DISCLAIMER_2 = 0x2a0f,
+
+    BMG_ONLINE_MODE_QUESTION = 0x2b20, //the main menu's question (OnlineModePopup)
+    BMG_ONLINE_MODE_RWFC = 0x2b21,
+    BMG_ONLINE_MODE_DIRECTJOIN = 0x2b22,
+    BMG_ONLINE_MODE_FAILED = 0x2b23, //the mode picked couldn't be set: the game stays on the main menu
+
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
     BMG_OTTWW_START_MESSAGE = 0x6921,

@@ -6,6 +6,7 @@
 #include <Ghost/UI/ExpGhostSelect.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <Settings/UI/ExpFroomPage.hpp>
+#include <Settings/UI/ExpGlobePage.hpp>
 #include <Settings/UI/ExpOptionsPage.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
@@ -168,6 +169,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case PAGE_FRIEND_ROOM:
             page = new ExpFroom;
+            break;
+        case PAGE_GLOBE: //every one: its OnInit is patched to make room for ExpGlobe's mode bubble
+            page = new ExpGlobe;
             break;
             /* not needed since only static vars
         case PAGE_FRIEND_ROOM_MESSAGES:

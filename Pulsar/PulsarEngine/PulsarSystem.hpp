@@ -38,6 +38,9 @@ enum Context {
     PULSAR_STARTOPTWW,
     PULSAR_STARTOTTWW,
     PULSAR_EXTENDEDTEAMS,
+    //the host's Game Mode is a Mogi (no Host Always Wins or Mii Heads, which their own bits already carry): only so the start message's
+    //sub-bubble can say so (ExpFroom), in netMgr.hostContext; UpdateContext doesn't copy it
+    PULSAR_MOGI,
     PULSAR_CONTEXT_COUNT,
 };
 
