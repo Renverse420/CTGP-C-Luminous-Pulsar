@@ -3,9 +3,16 @@
 The room server lets Direct Join players connect without forwarding a port. A host's game registers its room
 code with the server. When a guest types that code, the server tells the guest where the host is and tells the
 host where the guest is, and both games send packets to each other at the same moment, which opens their routers
-for each other ("UDP hole punching"). In rooms of 3 or more, the host tells everyone already in the room to do
-the same for each newcomer. Race traffic still goes straight between players: the server only introduces them,
-so it adds no lag and needs almost no bandwidth.
+for each other ("UDP hole punching"). In rooms of 3 or more, the guests then connect to each other the same way,
+without the server; until they have, or if two of them can't, the host passes their data on. Race traffic never
+goes through the server: it only introduces players, so it adds no lag and needs almost no bandwidth.
+
+Since 2026-12-13 it also finds **worldwide rooms**: a game that looks for a worldwide race is told which console to join, and that
+console is told to expect it. The newest `djserver.py` is needed for that (see "Updating" below); friend rooms work with any version.
+
+Since later that day it also checks **who may speak for a room** (see "Whose room is it" below). Older versions took anybody who sent a
+host's profile id for that host, so somebody else could have a room's guests sent to them: replace an older `djserver.py` with this one.
+`check_server.py` tells which one a server runs.
 
 Files here:
 
