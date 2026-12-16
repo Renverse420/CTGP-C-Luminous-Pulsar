@@ -55,7 +55,7 @@ void ExpFroom::OnResume() {
 
 void ExpFroom::OnActivate() {
     ExpWFCModeSel::ClearModeContexts();
-    System::sInstance->netMgr.region = 0x29C;
+    System::sInstance->netMgr.region = 0x29A;
     FriendRoom::OnActivate();
     //Without this the extended teams state stays DONE after the first race: coming back to the teams page, BeforeControlUpdate would
     //see it and start the race at once, which shows as a jump to the character select
