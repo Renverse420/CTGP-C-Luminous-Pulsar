@@ -18,6 +18,8 @@
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <Network/OnlineMode.hpp>
 
+u16 pulTextBoxBytes = (Pulsar::UI::TextBoxChars::usual + 1) * 2; //0x128, see the BMG size patch below
+
 
 
 namespace Pulsar {
@@ -27,8 +29,15 @@ namespace UI {
 kmWrite32(0x8054913C, 0x60000000);
 kmWrite32(0x80855f48, 0x48000148);
 
-//BMG size patch (Diamond)
-kmWrite32(0x8007B37C, 0x38000128);
+//BMG size patch (Diamond): nw4r::lyt::TextBox's constructor takes the size of its text memory from here and not from its layout (it was
+//"li r0, 0x128": 147 characters and the end). The size is a variable since 2026-12-15, so that the pack's own controls with short texts can
+//ask for less while they load (UI::TextBoxChars, UI.hpp); nothing else changes it. r12 and r0 are free there, the constructor reloads the rest
+kmCallDefAsm(0x8007B37C) {
+    nofralloc
+    lis r12, pulTextBoxBytes@ha
+    lhz r0, pulTextBoxBytes@l(r12)
+    blr
+}
 
 static PageId AfterWifiResults(PageId id) {
     const SectionMgr* sectionMgr = SectionMgr::sInstance;

@@ -132,6 +132,7 @@ void TeamSelect::BeforeControlUpdate() {
 
 UIControl* TeamSelect::CreateControl(u32 id) {
     if(id > 26) return nullptr;
+    TextBoxChars chars(40); //a player's name, the toggle's label: not the usual 147 characters a text box (UI.hpp)
     const u32 count = this->controlCount;
     this->controlCount++;
     char variant[0x40];

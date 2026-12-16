@@ -128,6 +128,7 @@ private:
     u8 scrollerSettings[Settings::Params::pageCount][Settings::Params::maxScrollerCount];
     u8 radioControlCount; //radios and scrollers actually created: as many as the fullest sheet needs
     u8 scrollerControlCount;
+    u8 optionButtonCount[Settings::Params::maxRadioCount]; //option buttons each radio row was created with: as many as its fullest sheet shows
     u8 hudOpenFrames[Settings::Params::maxScrollerCount]; //by HUD color picker: frames its Red, Green and Blue rows have been open, 0 when closed
     //the rows are the HUD color page's: OnActivate laid them out for it. Not sheetIdx, which the arrows set to the next sheet while the
     //last one's rows are still leaving

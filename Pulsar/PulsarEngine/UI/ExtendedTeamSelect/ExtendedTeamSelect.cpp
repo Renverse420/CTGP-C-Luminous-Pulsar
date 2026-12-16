@@ -214,6 +214,10 @@ ManipulatorManager &ExtendedTeamSelect::GetManipulatorManager() {
     return this->controlsManipulatorManager;
 }
 
+//A player's entry shows a name: its text boxes get 32 characters and not the usual 147 (UI::TextBoxChars, UI.hpp). 12 entries with 5
+//text boxes each took most of this page's 620 KB of the online menu's memory. The instruction text stays as the game makes it
+static const u32 entryTextChars = 32;
+
 UIControl *ExtendedTeamSelect::CreateExternalControl(u32 id) {
     return nullptr;
 }
@@ -235,6 +239,7 @@ UIControl *ExtendedTeamSelect::CreateControl(u32 id) {
         this->busySymbol.Load("message_window", "FriendRoomBusySymbol", "BusySymbol");
         return &this->busySymbol;
     } else if (id == START_RACE_BUTTON) {
+        TextBoxChars chars(entryTextChars); //"Start race"
         this->AddControl(count, this->startRaceButton, 0);
         this->startRaceButton.Load("button", "ExpandedTeamButton", "ExpandedTeamButton", 1, 0, false);
         this->startRaceButton.buttonId = 1;
@@ -243,6 +248,7 @@ UIControl *ExtendedTeamSelect::CreateControl(u32 id) {
         this->startRaceButton.SetMessage(UI::BMG_EXTENDEDTEAMS_START);
         return &this->startRaceButton;
     } else if (id >= TEAM_ENTRY_0 && id <= TEAM_ENTRY_11) {
+        TextBoxChars chars(entryTextChars);
         const u32 idx = id - TEAM_ENTRY_0;
         this->AddControl(count, this->teamPlayerControl[idx], 0);
 
@@ -265,6 +271,7 @@ UIControl *ExtendedTeamSelect::CreateControl(u32 id) {
         this->teamPlayerControl[idx].isHidden = true;
         return &this->teamPlayerControl[idx];
     } else if (id >= TEAM_ENTRY_ARROW_0 && id <= TEAM_ENTRY_ARROW_11) {
+        TextBoxChars chars(entryTextChars);
         const u32 idx = id - TEAM_ENTRY_ARROW_0;
         this->AddControl(count, this->teamPlayerArrows[idx], 0);
 
