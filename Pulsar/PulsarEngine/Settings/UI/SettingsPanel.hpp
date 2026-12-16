@@ -25,6 +25,8 @@ public:
 };
 */
 
+struct RowLayout; //SettingsPanel.cpp: one layout of a sheet's rows, by which groups of rows are open (PlaceSheetRows)
+
 class SettingsPanel : public Pages::MenuInteractable {
 public:
     static const PulPageId id = PULPAGE_SETTINGS;
@@ -91,6 +93,7 @@ private:
     void PlaceSheetRows(); //the same for any sheet but the HUD color one, for how far its groups of rows are open (groupOpenFrames)
     //where the rows go with the groups in openGroups (bit = group) open and the others closed, and their scale
     void CalcRowLayout(u32 openGroups, float* radioY, float* scrollerY, float& scale) const;
+    const RowLayout& GetRowLayout(u32 openGroups) const; //CalcRowLayout's, made once per PlaceSheetRows (a small cache)
     bool IsRowInLayout(bool isScroller, u32 idx, u32 openGroups) const; //a row CalcRowLayout gives a place
     u8 GetGroupRowOpacity(u32 group, u32 place) const; //a group's row fades in when the other rows have made room for it
     void PlaceHUDRows(); //places the HUD color page's rows for how far each color's Red, Green and Blue rows are open (hudOpenFrames)

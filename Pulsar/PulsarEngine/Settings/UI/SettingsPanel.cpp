@@ -5,6 +5,8 @@
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <Settings/UI/NumberPadPage.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <DirectJoin/DirectJoin.hpp>
+#include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -248,6 +250,14 @@ void SettingsPanel::OnActivate() {
     const u32 radioCount = this->GetRadioCount();
     const u32 scrollerCount = this->GetScrollerCount();
 
+    //Game Mode's worldwide starts are Retro WFC's: a Direct Join room's host settings stop at Battle, and show a saved worldwide as Normal
+    //(as Mgr::GetHostGameMode reads it), before the rows' groups look at it
+    const u32 gameModeScroller = SETTINGHOST_SCROLL_GAMEMODE - Settings::Params::maxRadioCount;
+    const bool noWorldwide = this->sheetIdx == Settings::SETTINGSTYPE_HOST && DirectJoin::Mgr::IsActive();
+    if(noWorldwide && this->scrollerSettings[this->sheetIdx][gameModeScroller] >= HOSTGAMEMODE_WORLDWIDE) {
+        this->scrollerSettings[this->sheetIdx][gameModeScroller] = HOSTGAMEMODE_NORMAL;
+    }
+
     this->externControls[1]->SetMessage(BMG_SETTINGS_PAGE + this->GetNextBMGOffset(1));
     this->externControls[2]->SetMessage(BMG_SETTINGS_PAGE + this->GetNextBMGOffset(-1));
     for(int i = 0; i < this->radioControlCount; ++i) {
@@ -255,7 +265,10 @@ void SettingsPanel::OnActivate() {
         ShowRow(radio, this->IsRadioShown(i));
 
         if(this->IsRadioOnPage(i)) { //a closed KO row too, for when it opens
-            radio.buttonsCount = Settings::Params::buttonsPerPagePerRow[this->sheetIdx][radio.id];
+            const u32 made = this->optionButtonCount[radio.id]; //the row's option buttons that exist
+            u32 shown = Settings::Params::buttonsPerPagePerRow[this->sheetIdx][radio.id];
+            if(shown > made) shown = made;
+            radio.buttonsCount = shown;
             radio.manipulator.childrenBoundingBoxCount = radio.buttonsCount; //or the pointer check also finds the hidden option buttons
             //a button can show an option with another value than its index (Settings::Params::GetRadioOption)
             const u8 button = Settings::Params::GetRadioButton(this->sheetIdx, radio.id, this->radioSettings[this->sheetIdx][radio.id]);
@@ -264,9 +277,9 @@ void SettingsPanel::OnActivate() {
             u32 bmgCategory = this->bmgOffset + BMG_RADIO_SETTINGS + (this->catIdx << 12);
             radio.SetMessage(radio.id + bmgCategory);
 
-            for(int j = 0; j < Settings::Params::maxButtonsPerRow; ++j) {
+            for(u32 j = 0; j < made; ++j) {
                 bool isHidden = false;
-                if(j >= Settings::Params::buttonsPerPagePerRow[this->sheetIdx][radio.id]) isHidden = true;
+                if(j >= shown) isHidden = true;
                 radio.optionButtonsArray[j].isHidden = isHidden;
                 if(!isHidden) radio.optionButtonsArray[j].SetMessage((radio.id + 1 << 4) + Settings::Params::GetRadioOption(this->sheetIdx, radio.id, j) + bmgCategory);
             }
@@ -277,9 +290,10 @@ void SettingsPanel::OnActivate() {
         TextUpDownValueControl& valueControl = this->textUpDown[i];
         bool isDisabled = false;
         if(i >= scrollerCount) isDisabled = true;
+        scroller.optionsCount = Settings::Params::optionsPerPagePerScroller[this->sheetIdx][i];
+        if(noWorldwide && i == gameModeScroller) scroller.optionsCount = HOSTGAMEMODE_WORLDWIDE; //Normal to Battle
         const bool isShown = this->IsScrollerShown(i); //a hidden HUD color row still gets its value, for when it opens
         ShowRow(scroller, isShown);
-        scroller.optionsCount = Settings::Params::optionsPerPagePerScroller[this->sheetIdx][i];
         valueControl.isHidden = !isShown;
         if(!isDisabled) {
             scroller.curSelectedOption = this->scrollerSettings[this->sheetIdx][i];
@@ -550,8 +564,8 @@ void SettingsPanel::PlaceRows() {
     this->PlaceSheetRows();
 }
 
-//a row of the current sheet that is in a layout with the groups in openGroups open: on the page (a scroller past the count isn't, like
-//every scroller on voting screens) and not in a closed group
+//a row of the current sheet that is in a layout with the groups in openGroups open: on the page (a scroller past the count isn't, see
+//GetScrollerCount) and not in a closed group
 bool SettingsPanel::IsRowInLayout(bool isScroller, u32 idx, u32 openGroups) const {
     if(isScroller ? idx >= this->GetScrollerCount() : !this->IsRadioOnPage(idx)) return false;
     u32 place;
@@ -599,60 +613,75 @@ void SettingsPanel::CalcRowLayout(u32 openGroups, float* radioY, float* scroller
 
 //Places the current sheet's rows (not the HUD color page's). With groups of rows, a row's place and size mix the layouts of every group
 //being open or closed, weighted by how far each has slid open (smoothly: slow at both ends), like the HUD color page's 2 pickers. A group's
-//rows sit where they go when their group is open and fade in there once the others have made room. A page without groups has one layout
+//rows sit where they go when their group is open and fade in there once the others have made room. A page without groups has one layout.
+//Only the groups sliding (neither shut nor all open) make layouts to mix: one when nothing moves, a few while Game Mode changes
+struct RowLayout {
+    u32 groups; //bit = group open
+    float radioY[Settings::Params::maxRadioCount];
+    float scrollerY[Settings::Params::maxScrollerCount];
+    float scale;
+};
+static const u32 rowLayoutCacheSize = 32; //PlaceSheetRows' layouts, made as its rows need them (2.3 KB; the 2^8 of the host page's groups
+static RowLayout rowLayouts[rowLayoutCacheSize]; //would take 17 KB)
+static u32 rowLayoutCount = 0;
+
+const RowLayout& SettingsPanel::GetRowLayout(u32 groups) const {
+    for(u32 i = 0; i < rowLayoutCount; ++i) if(rowLayouts[i].groups == groups) return rowLayouts[i];
+    //full (8 groups sliding at once): the last one is made again each time, used before the next is asked for
+    RowLayout& layout = rowLayouts[rowLayoutCount < rowLayoutCacheSize ? rowLayoutCount++ : rowLayoutCacheSize - 1];
+    layout.groups = groups;
+    this->CalcRowLayout(groups, layout.radioY, layout.scrollerY, layout.scale);
+    return layout;
+}
+
 void SettingsPanel::PlaceSheetRows() {
-    const u32 layoutCount = 1 << Settings::Params::rowGroupCount; //bit = group open
-    float radioY[layoutCount][Settings::Params::maxRadioCount];
-    float scrollerY[layoutCount][Settings::Params::maxScrollerCount];
-    float scales[layoutCount];
-    for(u32 layout = 0; layout < layoutCount; ++layout) this->CalcRowLayout(layout, radioY[layout], scrollerY[layout], scales[layout]);
+    rowLayoutCount = 0; //this sheet's, as they are now
     float slide[Settings::Params::rowGroupCount];
+    u32 openGroups = 0; //all the way open
+    u32 slidingGroups = 0; //on their way
     for(u32 group = 0; group < Settings::Params::rowGroupCount; ++group) {
         float x = static_cast<float>(this->groupOpenFrames[group]) / hudSlideFrames;
         if(x > 1.0f) x = 1.0f;
         slide[group] = x * x * (3.0f - 2.0f * x);
-    }
-    float weights[layoutCount];
-    for(u32 layout = 0; layout < layoutCount; ++layout) {
-        float weight = 1.0f;
-        for(u32 group = 0; group < Settings::Params::rowGroupCount; ++group) weight *= (layout >> group & 1) ? slide[group] : 1.0f - slide[group];
-        weights[layout] = weight;
+        if(slide[group] >= 1.0f) openGroups |= 1 << group;
+        else if(slide[group] > 0.0f) slidingGroups |= 1 << group;
     }
     const u32 page = this->sheetIdx;
     u32 place;
-    for(u32 i = 0; i < this->radioControlCount; ++i) {
-        if(!this->IsRadioOnPage(i)) continue;
-        const s32 group = Settings::Params::GetRowGroup(page, false, i, place);
+    const u32 rowCount = this->radioControlCount + this->GetScrollerCount();
+    for(u32 r = 0; r < rowCount; ++r) {
+        const bool isScroller = r >= this->radioControlCount;
+        const u32 i = isScroller ? r - this->radioControlCount : r;
+        if(!isScroller && !this->IsRadioOnPage(i)) continue;
+        const s32 group = Settings::Params::GetRowGroup(page, isScroller, i, place);
         const u32 ownGroup = group >= 0 ? 1 << group : 0; //placed as if its group were open
         float y = 0.0f;
         float scale = 0.0f;
-        for(u32 layout = 0; layout < layoutCount; ++layout) {
-            if(weights[layout] <= 0.0f) continue;
-            y += weights[layout] * radioY[layout | ownGroup][i];
-            scale += weights[layout] * scales[layout | ownGroup];
+        u32 sliding = slidingGroups; //each mix of the sliding groups open or shut, weighted by how far each is
+        while(true) {
+            float weight = 1.0f;
+            for(u32 g = 0; g < Settings::Params::rowGroupCount; ++g) {
+                if(slidingGroups >> g & 1) weight *= (sliding >> g & 1) ? slide[g] : 1.0f - slide[g];
+            }
+            const RowLayout& layout = this->GetRowLayout(openGroups | sliding | ownGroup);
+            y += weight * (isScroller ? layout.scrollerY[i] : layout.radioY[i]);
+            scale += weight * layout.scale;
+            if(sliding == 0) break;
+            sliding = (sliding - 1) & slidingGroups;
         }
-        RadioButtonControl& row = this->radioButtonControls[i];
         const u8 opacity = group >= 0 ? this->GetGroupRowOpacity(group, place) : 255;
-        SetRowPlace(row, y, opacity, scale);
-        if(group >= 0) row.isHidden = opacity == 0;
-    }
-    //opaque again: the HUD color page fades some
-    for(u32 i = 0; i < this->GetScrollerCount(); ++i) {
-        const s32 group = Settings::Params::GetRowGroup(page, true, i, place);
-        const u32 ownGroup = group >= 0 ? 1 << group : 0;
-        float y = 0.0f;
-        float scale = 0.0f;
-        for(u32 layout = 0; layout < layoutCount; ++layout) {
-            if(weights[layout] <= 0.0f) continue;
-            y += weights[layout] * scrollerY[layout | ownGroup][i];
-            scale += weights[layout] * scales[layout | ownGroup];
+        if(isScroller) { //opaque again: the HUD color page fades some
+            UpDownControl& row = this->upDownControls[i];
+            SetRowPlace(row, y, opacity, scale);
+            if(group >= 0) {
+                row.isHidden = opacity == 0;
+                this->textUpDown[i].isHidden = opacity == 0;
+            }
         }
-        UpDownControl& row = this->upDownControls[i];
-        const u8 opacity = group >= 0 ? this->GetGroupRowOpacity(group, place) : 255;
-        SetRowPlace(row, y, opacity, scale);
-        if(group >= 0) {
-            row.isHidden = opacity == 0;
-            this->textUpDown[i].isHidden = opacity == 0;
+        else {
+            RadioButtonControl& row = this->radioButtonControls[i];
+            SetRowPlace(row, y, opacity, scale);
+            if(group >= 0) row.isHidden = opacity == 0;
         }
     }
 }

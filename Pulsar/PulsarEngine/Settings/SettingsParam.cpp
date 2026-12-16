@@ -8,10 +8,11 @@ namespace Pulsar {
 namespace Settings {
 
 //the shown pages, from Page 1: Menu & Race (the race page) first, the HUD colors last. Not shown: the menu page, whose settings moved to the
-//race page and menu 2, the Online TT and KO pages, whose settings moved to the host page, and Extended Teams' old page (the user page,
-//index 7), whose settings moved to the host page and menu 2
+//race page and menu 2, the Online TT and KO pages, whose settings moved to the host page, Extended Teams' old page (the user page,
+//index 7), whose settings moved to the host page and menu 2, and the host page itself (2026-12-14, the user's request): only the
+//room's Close opens it, with its Start
 const u8 Params::pageOrder[Params::shownPageCount] ={
-    SETTINGSTYPE_RACE, SETTINGSTYPE_HOST, SETTINGSTYPE_MENU2, SETTINGSTYPE_HUDCOLOR
+    SETTINGSTYPE_RACE, SETTINGSTYPE_MENU2, SETTINGSTYPE_HUDCOLOR
 };
 
 //A page shows maxRowCount (8) rows at full size, radios and scrollers in any mix (8 radios, 8 scrollers, 5 + 3...); more rows are made
@@ -30,10 +31,10 @@ u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //fi
     //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer, Input Display (Disabled, Enabled, Standard Only),
     //Fast Menus, Disable Music
     { 2, 2, 2, 0, 5, 3, 2, 2 },
-    //Host: Host Always Wins, Host KO's old place (hidden: fused into Game Mode), Mii Heads, Force 1v1 Final (in the old Tracks setting's
-    //byte), Extended Teams, Game Mode's old radio (hidden: it is a scroller now), and the Online TT page's Combo Change After Vote and
-    //Player and Position Sounds
-    { 2, 0, 2, 2, 2, 0, 2, 2 },
+    //Host: Host Always Wins, Battle Type (Balloon, Coin; in Host KO's old place), Mii Heads, Force 1v1 Final (in the old Tracks setting's
+    //byte), Extended Teams, Worldwide Type (Normal, Online TT; in Game Mode's old radio), and the Online TT page's Combo Change After Vote
+    //and Player and Position Sounds
+    { 2, 2, 2, 2, 2, 2, 2, 2 },
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT, not shown
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
     { 2, 2, 2, 3, 2, 2, 0, 0 }, //Menu2, then Name Line (team or region color), BRSAR Patching
@@ -53,6 +54,8 @@ static const RadioOrder radioOrders[] ={
     //CT Order: the pack's own order ("Random") last
     { SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT,
       { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT } },
+    //Battle Type: Balloon and Coin keep the values Beta 53's Battle row gave them (0, its Disabled, shows as Balloon)
+    { SETTINGSTYPE_HOST, SETTINGHOST_RADIO_BATTLE, { HOSTBATTLE_BALLOON, HOSTBATTLE_COIN } },
 };
 
 static const u8* GetRadioOrder(u32 page, u32 row) {
@@ -70,8 +73,7 @@ u8 Params::GetRadioOption(u32 page, u32 row, u32 button) {
 
 bool Params::IsRadioHidden(u32 page, u32 row) {
     return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT || page == SETTINGSTYPE_KO
-        || (page == SETTINGSTYPE_RACE && row == SETTINGRACE_RADIO_OLDBATTLE)
-        || (page == SETTINGSTYPE_HOST && (row == SETTINGHOST_RADIO_OLDKO || row == SETTINGHOST_RADIO_OLDGAMEMODE));
+        || (page == SETTINGSTYPE_RACE && row == SETTINGRACE_RADIO_OLDBATTLE);
 }
 
 //pages whose rows show in another order than the usual one (see Params::GetRowOrderCount): every row the page shows, from the top, by
@@ -87,10 +89,12 @@ static const RowOrder rowOrders[] ={
     { SETTINGSTYPE_RACE, 8, { SETTINGRACE_RADIO_FASTMENUS, SETTINGRACE_RADIO_DISABLEMUSIC, SETTINGRACE_RADIO_MII, SETTINGRACE_RADIO_SPEEDUP,
       SETTINGRACE_RADIO_BRSTM, SETTINGRACE_RADIO_INPUT, SETTINGRACE_RADIO_SOM, SETTINGRACE_SCROLL_SOM } },
     //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
-    //for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO), then the others, Combo Change After Vote last but Races Per GP
-    { SETTINGSTYPE_HOST, 10, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_KOFINAL,
-      SETTINGHOST_SCROLL_RACESPERKO, SETTINGHOST_SCROLL_KOPERRACE, SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS,
-      SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_SCROLL_GP_RACES } },
+    //for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide Type for Worldwide), then
+    //the others, Combo Change After Vote last but Races Per GP
+    { SETTINGSTYPE_HOST, 12, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_KOFINAL,
+      SETTINGHOST_SCROLL_RACESPERKO, SETTINGHOST_SCROLL_KOPERRACE, SETTINGHOST_RADIO_BATTLE, SETTINGHOST_RADIO_WORLDWIDE,
+      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_RADIO_OTTCHANGECOMBO,
+      SETTINGHOST_SCROLL_GP_RACES } },
 };
 
 u32 Params::GetRowOrderCount(u32 page) {
@@ -115,11 +119,21 @@ struct GroupSwitch {
     u8 setting;
     u8 openOptions;
 };
+static const u8 everyRoomMode = 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO | 1 << HOSTGAMEMODE_MOGI
+    | 1 << HOSTGAMEMODE_BATTLE; //not the worldwide starts, which leave the room: nothing shows under Game Mode for them
 static const GroupSwitch groupSwitches[] ={
     { SETTINGSTYPE_HOST, 0, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_OTT },
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_KO },
-    //a Mogi turns Host Always Wins and Mii Heads off (Mgr::IsHostAlwaysWins, Mgr::AreHostMiiHeadsAllowed), so their rows hide then
-    { SETTINGSTYPE_HOST, 2, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO },
+    //a Mogi turns Host Always Wins off (Mgr::IsHostAlwaysWins), so its row hides then
+    { SETTINGSTYPE_HOST, 2, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO | 1 << HOSTGAMEMODE_BATTLE },
+    //a Mogi and a battle turn Mii Heads off (Mgr::AreHostMiiHeadsAllowed)
+    { SETTINGSTYPE_HOST, 3, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO },
+    { SETTINGSTYPE_HOST, 4, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_BATTLE },
+    //Extended Teams, Combo Change After Vote and Races Per GP (Battle's too: hidden there for a moment on 2026-12-14, then back at the
+    //user's request)
+    { SETTINGSTYPE_HOST, 5, SETTINGHOST_SCROLL_GAMEMODE, everyRoomMode },
+    //Worldwide's Normal or Online TT, the only row under it
+    { SETTINGSTYPE_HOST, 6, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_WORLDWIDE },
 };
 struct GroupRow {
     u8 page;
@@ -132,7 +146,12 @@ static const GroupRow groupRows[] ={
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_RACESPERKO },
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_KOPERRACE },
     { SETTINGSTYPE_HOST, 2, SETTINGHOST_RADIO_HOSTWINS },
-    { SETTINGSTYPE_HOST, 2, SETTINGHOST_ALLOW_MIIHEADS },
+    { SETTINGSTYPE_HOST, 3, SETTINGHOST_ALLOW_MIIHEADS },
+    { SETTINGSTYPE_HOST, 4, SETTINGHOST_RADIO_BATTLE },
+    { SETTINGSTYPE_HOST, 5, SETTINGHOST_RADIO_EXTENDEDTEAMS },
+    { SETTINGSTYPE_HOST, 5, SETTINGHOST_RADIO_OTTCHANGECOMBO },
+    { SETTINGSTYPE_HOST, 5, SETTINGHOST_SCROLL_GP_RACES },
+    { SETTINGSTYPE_HOST, 6, SETTINGHOST_RADIO_WORLDWIDE },
 };
 
 s32 Params::GetGroupSetting(u32 page, u32 group) {
@@ -193,7 +212,9 @@ u16 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCoun
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //Menu, not shown (Boot To Retro WFC moved to menu 2)
     { 4, 0, 0, 0, 0, 0, 0, 0 }, //Race: Speedometer Decimals
-    { 15, 4, 4, 4, 0, 0, 0, 0 }, //Host: Races Per GP, KO per Race (1-4), Races between KOs (1-4), Game Mode (Normal, Online TT, KO, Mogi)
+    //Host: Races Per GP, KO per Race (1-4), Races between KOs (1-4), Game Mode (Normal, Online TT, KO, Mogi, Battle, Worldwide; a Direct
+    //Join room's page stops at Battle, SettingsPanel::OnActivate)
+    { 15, 4, 4, HOSTGAMEMODE_COUNT, 0, 0, 0, 0 },
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
     { 4, 5, 0, 0, 0, 0, 0, 0 }, //Menu2: Offline Team Size (2, 3, 4, 6 players per team), Boot To Retro WFC (Disabled, License 1-4)

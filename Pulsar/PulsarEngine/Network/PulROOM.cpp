@@ -223,7 +223,7 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
     */
     if(sub.localAid == sub.hostAid) {
         if(packetHolder->packetSize < sizeof(PulROOM)) packetHolder->packetSize = sizeof(PulROOM);
-        destPacket->liveGameMode = liveGameModeMark | Settings::Mgr::Get().GetHostGameMode();
+        destPacket->liveGameMode = liveGameModeMark | Settings::Mgr::Get().GetHostLiveMode(); //Worldwide's type too, for the bubble
     }
 }
 kmCall(0x8065b15c, BeforeROOMSend);
@@ -271,7 +271,7 @@ static void AfterROOMReception(const RKNet::PacketHolder<PulROOM>* packetHolder,
     //the host's Game Mode as it is now, in every packet from the host (BeforeROOMSend), for the friend room's mode bubble
     if(!isHost && isFromHost && packetHolder->packetSize >= sizeof(PulROOM)) {
         const u8 liveGameMode = src.liveGameMode;
-        if((liveGameMode & 0xF0) == liveGameModeMark && (liveGameMode & 0x0F) <= HOSTGAMEMODE_MOGI) {
+        if((liveGameMode & 0xF0) == liveGameModeMark && (liveGameMode & 0x0F) < HOSTLIVEMODE_COUNT) { //Battle and Worldwide's two too
             UI::ExpFroom::hostGameMode = liveGameMode & 0x0F;
         }
     }

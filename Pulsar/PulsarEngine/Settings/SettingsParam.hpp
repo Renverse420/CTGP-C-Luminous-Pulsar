@@ -16,8 +16,9 @@ public:
     //the pages the panel's arrows go through, in that order, by page index (Pulsar pages, then user pages): the HUD colors come last. A page
     //keeps its index, which is where the file saves it and what its BMG ids follow; the page numbers in its texts follow this order. The
     //panel opens on the first one. Not shown: the menu, Online TT and KO pages (their settings moved, see MenuSettings, OTTSettings and
-    //KOSettings) and Extended Teams' old page
-    static const int shownPageCount = 4;
+    //KOSettings), Extended Teams' old page, and since 2026-12-14 the host page, which only the room's Close opens (the start check,
+    //SettingsPanel::BeginStartCheck)
+    static const int shownPageCount = 3;
     static const u8 pageOrder[shownPageCount];
 
     //radios + scrollers per page at full size; the panel spreads a page's rows evenly, and makes more rows smaller (SettingsPanel::PlaceRows)
@@ -67,9 +68,12 @@ public:
 
     //Groups of rows that only show while a setting above them (a radio or a scroller) is on some of its options: going to one, the other
     //rows slide and shrink to make room, then the group's rows fade in one after another, like the HUD color page's Red, Green and Blue
-    //(SettingsPanel::AnimateRowGroups). On the host page, by the Game Mode scroller: Player and Position Sounds for Online TT (group 0),
-    //Force 1v1 Final, Races between KOs and KO per Race for KO (group 1), and Host Always Wins and Mii Heads for every mode but Mogi (group 2)
-    static const int rowGroupCount = 3; //per page at most
+    //(SettingsPanel::AnimateRowGroups). On the host page, by the Game Mode scroller (2026-12-14): Player and Position Sounds for Online TT
+    //(group 0), Force 1v1 Final, Races between KOs and KO per Race for KO (group 1), Host Always Wins for every mode but Mogi and the
+    //worldwide starts (group 2), Mii Heads for Normal, Online TT and KO (group 3), Battle's Balloon or Coin (group 4), Extended Teams,
+    //Combo Change After Vote and Races Per GP for every mode but Worldwide (group 5), and Worldwide's Normal or Online TT, the only row
+    //under Worldwide (group 6). The panel mixes the layouts of the groups that are sliding (SettingsPanel::PlaceSheetRows)
+    static const int rowGroupCount = 7; //per page at most
     //the setting that opens a page's group (radio, or maxRadioCount + scroller), -1 if the page has no such group
     static s32 GetGroupSetting(u32 page, u32 group);
     static bool IsGroupOpenOption(u32 page, u32 group, u8 option); //the group shows while its setting is on this option
@@ -233,14 +237,17 @@ enum RaceSettings {
     SETTINGRACE_SCROLL_SOM = 0 + Settings::Params::maxRadioCount
 };
 
-//The host page: 6 radios and 4 scrollers, which the panel makes smaller to fit when there are more than 8 (SettingsPanel.cpp's
+//The host page: 7 radios and 4 scrollers, which the panel makes smaller to fit when there are more than 8 (SettingsPanel.cpp's
 //GetRowSlots), shown in the order Params::GetRowAt gives: the Game Mode scroller first, with the rows its options open
 //(Params::GetRowGroup) under it
 enum HostSettings {
     SETTINGHOST_RADIO_HOSTWINS = 0,
-    //not on the page (Params::IsRadioHidden): Host KO's place, from the KO page, until it was fused into Game Mode (Mgr::MoveSettings),
-    //which freed the byte. Before that it was the CC setting's (HostSettingHostCC), gone too: friend rooms are always 150cc
+    //Host KO's place, from the KO page, until it was fused into Game Mode (Mgr::MoveSettings), which freed the byte (0 since then).
+    //Before that it was the CC setting's (HostSettingHostCC), gone too: friend rooms are always 150cc
     SETTINGHOST_RADIO_OLDKO = 1,
+    //Battle Type (2026-12-14, HostSettingBattle) in that byte: Balloon Battle or Coin Runners, under Game Mode's Battle. The room's Close
+    //goes straight to the host settings, without the mode list whose buttons picked VS, Team VS (gone), Balloon Battle or Coin Runners
+    SETTINGHOST_RADIO_BATTLE = 1,
     SETTINGHOST_ALLOW_MIIHEADS = 2,
     //Force 1v1 Final: KOSettingFINAL, from the KO page. The byte was Tracks' (HostSettingRegs), gone at the user's request: it did nothing
     SETTINGHOST_RADIO_KOFINAL = 3,
@@ -248,28 +255,54 @@ enum HostSettings {
     //Name Line's place in builds of 2026-12-10: Mgr::MoveExtendedTeamsSettings moves it to menu 2 and clears the byte, before Host
     //Online TT takes it (Mgr::Init runs it first)
     SETTINGHOST_RADIO_OLDEXTENDEDTEAMSLINE = 5,
-    //not on the page (Params::IsRadioHidden): Host Online TT's byte (from the Online TT page, Disabled or Enabled), which Mgr::MoveSettings
-    //turned into a Game Mode once with Host KO's value, then moved to the Game Mode scroller (SETTINGHOST_SCROLL_GAMEMODE) and cleared
+    //Host Online TT's byte (from the Online TT page, Disabled or Enabled), which Mgr::MoveSettings turned into a Game Mode once with Host
+    //KO's value, then moved to the Game Mode scroller (SETTINGHOST_SCROLL_GAMEMODE) and cleared (0 since then)
     SETTINGHOST_RADIO_OLDGAMEMODE = 5,
+    //Worldwide Type (2026-12-14, HostSettingWorldwide) in that byte: under Game Mode's Worldwide, a Retro WFC worldwide with the usual
+    //rules or Online TT's (the mode list's two worldwide starts, fused at the user's request)
+    SETTINGHOST_RADIO_WORLDWIDE = 5,
     SETTINGHOST_RADIO_OTTCHANGECOMBO = 6, //Combo Change After Vote: OTTSettingCombo, from the Online TT page
     SETTINGHOST_RADIO_OTTSOUNDS = 7, //Player and Position Sounds, from the Online TT page: 0 mutes them in Online TT races
     SETTINGHOST_SCROLL_GP_RACES = 0 + Settings::Params::maxRadioCount,
     //the KO page's scrollers, from the KO page (Mgr::MoveSettings): the panel shows them above Races Per GP
     SETTINGHOST_SCROLL_KOPERRACE = 1 + Settings::Params::maxRadioCount, //KO per Race: KOSettingKOPerRace
     SETTINGHOST_SCROLL_RACESPERKO = 2 + Settings::Params::maxRadioCount, //Races between KOs: KOSettingRacesPerKO
-    //Game Mode: HostGameMode (Normal, Online TT, KO), a radio before the user asked for a scroller. Read it through
-    //Params::GetValidScrollerValue, as the settings page does
+    //Game Mode: HostGameMode (Normal, Online TT, KO, Mogi, Battle, Worldwide, OTT Worldwide), a radio before the user asked for a scroller.
+    //Read it with Mgr::GetHostGameMode
     SETTINGHOST_SCROLL_GAMEMODE = 3 + Settings::Params::maxRadioCount
+};
+
+//Battle Type (SETTINGHOST_RADIO_BATTLE), under Game Mode's Battle: Balloon Battle or Coin Runners (ExpFroom::SendHeldStart). Its two
+//buttons show 1 and 2 (Params::GetRadioOption); 0, a new file's or Beta 53's Disabled, counts as Balloon
+enum HostSettingBattle {
+    HOSTBATTLE_UNSET = 0,
+    HOSTBATTLE_BALLOON = 1,
+    HOSTBATTLE_COIN = 2
+};
+
+//Worldwide Type (SETTINGHOST_RADIO_WORLDWIDE), under Game Mode's Worldwide: which of the mode list's worldwide starts Start sends
+enum HostSettingWorldwide {
+    HOSTWORLDWIDE_NORMAL = 0, //start message 4 (PULSAR_STARTOPTWW): "Let's play an Luminous Worldwide!"
+    HOSTWORLDWIDE_OTT = 1 //start message 5 (PULSAR_STARTOTTWW)
 };
 
 //Game Mode (SETTINGHOST_SCROLL_GAMEMODE): what the host's rooms play, one of these (read it with Mgr::GetHostGameMode). A Mogi is a normal
 //GP without Host Always Wins and Mii Heads (Mgr::IsHostAlwaysWins, Mgr::AreHostMiiHeadsAllowed), whose rows the page hides then.
-//When Game Mode was a radio, 3 meant OTT + KO, an option the user removed: the move to the scroller made it Normal, not Mogi
+//When Game Mode was a radio, 3 meant OTT + KO, an option the user removed: the move to the scroller made it Normal, not Mogi.
+//2026-12-14: Battle (Balloon Battle or Coin Runners, Battle Type; no Mii Heads) and Worldwide (the mode list's two
+//worldwide starts, Worldwide Type), which takes the room to a Retro WFC worldwide (only offered there: a Direct Join room has it as
+//Normal) and shows no other setting. Beta 54 had OTT Worldwide as a 7th option: a file with it reads Normal
 enum HostGameMode {
     HOSTGAMEMODE_NORMAL = 0,
     HOSTGAMEMODE_OTT = 1,
     HOSTGAMEMODE_KO = 2,
-    HOSTGAMEMODE_MOGI = 3
+    HOSTGAMEMODE_MOGI = 3,
+    HOSTGAMEMODE_BATTLE = 4,
+    HOSTGAMEMODE_WORLDWIDE = 5,
+    HOSTGAMEMODE_COUNT,
+    //not an option: the host's live mode (PulROOM::liveGameMode, the friend room's mode bubble) for Worldwide on Online TT's
+    HOSTLIVEMODE_OTTWORLDWIDE = HOSTGAMEMODE_COUNT,
+    HOSTLIVEMODE_COUNT
 };
 
 enum OTTSettings {

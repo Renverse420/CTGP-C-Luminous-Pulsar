@@ -26,6 +26,9 @@ u32 GetBmg(u8 hostGameMode) {
         case HOSTGAMEMODE_OTT: return BMG_ROOM_MODE_OTT;
         case HOSTGAMEMODE_KO: return BMG_ROOM_MODE_KO;
         case HOSTGAMEMODE_MOGI: return BMG_ROOM_MODE_MOGI;
+        case HOSTGAMEMODE_BATTLE: return BMG_ROOM_MODE_BATTLE;
+        case HOSTGAMEMODE_WORLDWIDE: return BMG_ROOM_MODE_WORLDWIDE;
+        case HOSTLIVEMODE_OTTWORLDWIDE: return BMG_ROOM_MODE_OTTWORLDWIDE; //Worldwide on Online TT (Mgr::GetHostLiveMode)
         default: return BMG_ROOM_MODE_NORMAL;
     }
 }
@@ -36,6 +39,10 @@ static float GetHalfWidth(u32 bmgId) {
         case BMG_ROOM_MODE_OTT: return 157.0f; //"MODE: ONLINE TT", 289 wide
         case BMG_ROOM_MODE_KO: return 96.0f; //"MODE: KO", 167
         case BMG_ROOM_MODE_MOGI: return 113.0f; //"MODE: MOGI", 203
+        //2026-12-14, from kart_kanji_font's CWDH widths scaled as the ones above (about 0.72 to 0.79 of the raw sums), a little generous
+        case BMG_ROOM_MODE_BATTLE: return 136.0f; //"MODE: BATTLE", about 245
+        case BMG_ROOM_MODE_WORLDWIDE: return 178.0f; //"MODE: WORLDWIDE", about 330
+        case BMG_ROOM_MODE_OTTWORLDWIDE: return 210.0f; //"MODE: OTT WORLDWIDE", about 395
         case BMG_ROOM_SERVER_CONNECTED: return 188.0f; //"SERVER: CONNECTED", 352
         case BMG_ROOM_SERVER_NO_ANSWER: return 189.0f; //"SERVER: NO ANSWER", 353
         case BMG_ROOM_SERVER_NOT_FOUND: return 184.0f; //"SERVER: NOT FOUND", 344

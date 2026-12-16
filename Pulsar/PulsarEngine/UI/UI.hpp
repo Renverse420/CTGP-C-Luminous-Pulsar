@@ -231,6 +231,12 @@ enum BMG {
     BMG_ROOM_SERVER_NOT_FOUND = 0x2926,
     BMG_ROOM_SERVER_CODE_IN_USE = 0x2927,
     BMG_ROOM_SERVER_OFF = 0x2928,
+    BMG_ROOM_MODE_BATTLE = 0x2929, //2026-12-14, Game Mode's new options: "MODE: BATTLE", "MODE: WORLDWIDE", "MODE: OTT WORLDWIDE"
+    BMG_ROOM_MODE_WORLDWIDE = 0x292a,
+    BMG_ROOM_MODE_OTTWORLDWIDE = 0x292b,
+
+    //the custom battle arenas' authors (SlotExpansion/BattleArenas.hpp): 10, by place from the game's first arena id (0x20)
+    BMG_ARENA_AUTHORS = 0x2940,
 
     //Direct Join (DirectJoin/DirectJoinUI.cpp)
     BMG_DJ_ASK_ROLE = 0x2a00,
