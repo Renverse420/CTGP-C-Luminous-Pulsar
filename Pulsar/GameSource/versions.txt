@@ -343,6 +343,7 @@
 805de838-805de843: +0x5c00 # Pages::Menu::GetRuntimeTypeInfo
 808ab770-808ab7ff: -0x5cb0 # kartsSortedByWeight
 808b8df8-808b8e5b: +0x1bf0 # Pages::FriendRoomWaiting vtable (Direct Join)
+808cb01c-808cb02f: -0x5308 # AI::EnemyRouteController vtable
 808d1860-808d188f: -0x4768 # MHModelDirector::matNames
 808d3a98-808d3ae7: -0x4e30 # CtrlRaceBase vtable
 808d4110-808d415f: +0x1360 # CtrlRaceWifiStartMessage vtable

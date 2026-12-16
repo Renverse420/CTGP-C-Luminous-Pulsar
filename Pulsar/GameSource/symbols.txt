@@ -2188,8 +2188,12 @@ courseToSoundIdTable__Q25Audio17ItemAlterationMgr = 0x808a1d80
 Update__Q26Lakitu7ManagerFv = 0x8071e6c0
 
 ##AI
+#KartKiller
+Update__Q24Kart6KillerFv = 0x8059bc44
+
 #KartAIController
 IsCPU__16KartAIControllerCFv = 0x8072624c
+Update__Q22AI20EnemyRouteControllerFRC16KartAIController = 0x8073b690
 
 #GlobeMgr
 DisplayMii__8GlobeMgrFv = 0x807509b4
@@ -2222,6 +2226,9 @@ Update__Q24Item6PlayerFv = 0x80797928
 ActivateMegaMushroom__Q24Item6PlayerFv = 0x807986b4
 UseBlooper__Q24Item6PlayerFv = 0x807a81b4
 UseMegaMushroom__Q24Item6PlayerFv = 0x807a9e50
+Update__Q24Item5PointFRC4Vec3 = 0x807b8a9c
+Update2__Q24Item5PointFRC4Vec3 = 0x807b8f30
+CalcNextPoint__4ItemFRCQ24Item5PointRQ24Item5PointUcb = 0x807b91e4
 
 #ItemManager
 Update__Q24Item7ManagerFv = 0x80799850
