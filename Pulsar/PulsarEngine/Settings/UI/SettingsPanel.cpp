@@ -3,19 +3,60 @@
 #include <Settings/UI/ExpOptionsPage.hpp>
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
+#include <Settings/UI/NumberPadPage.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 
 namespace Pulsar {
 namespace UI {
 
+//the worldwide 1 player VS voting screen and the friend room ones
+//(in the panel's members, a bare id is SettingsPanel::id, the panel's page id, not the section's)
+static bool IsVotingSection() {
+    const SectionId id = SectionMgr::sInstance->curSection->sectionId;
+    return (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) || id == SECTION_P1_WIFI_VS_VOTING;
+}
+
+//the pages a voting screen skips: host (with Extended Teams, Online TT and KO, which the room already started with), and the HUD colors,
+//whose rows are all scrollers, which voting screens hide
+static bool IsSkippedWhileVoting(u32 sheetIdx) {
+    return sheetIdx == Settings::SETTINGSTYPE_HOST || sheetIdx == Settings::SETTINGSTYPE_HUDCOLOR;
+}
+
+//the page after sheetIdx (direction 1) or before it (-1) in the order the arrows go through them (Settings::Params::pageOrder), wrapping around
+static u32 GetSheetAfter(u32 sheetIdx, s32 direction) {
+    const u32 count = Settings::Params::shownPageCount;
+    u32 pos = 0;
+    while(pos < count - 1 && Settings::Params::pageOrder[pos] != sheetIdx) ++pos;
+    return Settings::Params::pageOrder[(pos + direction + count) % count];
+}
+
 //SETTINGS PANEL
 SettingsPanel::SettingsPanel()
 {
-    bmgOffset = 0;
-    sheetIdx = 0;
-    catIdx = 0;
+    this->SetSheet(Settings::Params::pageOrder[0]); //Page 1: the menu page (index 0) is no longer shown
+    this->isStartCheck = false;
+    this->sheetBeforeStartCheck = this->sheetIdx;
     externControlCount = 3;
-    internControlCount = Settings::Params::maxRadioCount + Settings::Params::maxScrollerCount;
+
+    //only create the rows the fullest sheet needs
+    u32 radios = 0;
+    u32 scrollers = 0;
+    for(int i = 0; i < Settings::Params::pageCount; ++i) {
+        if(Settings::Params::radioCount[i] > radios) radios = Settings::Params::radioCount[i];
+        if(Settings::Params::scrollerCount[i] > scrollers) scrollers = Settings::Params::scrollerCount[i];
+    }
+    if(radios > Settings::Params::maxRadioCount) radios = Settings::Params::maxRadioCount;
+    if(scrollers > Settings::Params::maxScrollerCount) scrollers = Settings::Params::maxScrollerCount;
+    if(IsVotingSection()) scrollers = 0; //voting screens hide every scroller (OnActivate), so they spare the memory
+    radioControlCount = radios;
+    scrollerControlCount = scrollers;
+    internControlCount = radios + scrollers;
+    //RadioButtonControl's ctor leaves this unset but its dtor deletes it, so rows that never get loaded need it null (Load sets it for the others)
+    for(int i = 0; i < Settings::Params::maxRadioCount; ++i) radioButtonControls[i].optionButtonsArray = nullptr;
+    for(int i = 0; i < Settings::Params::maxScrollerCount; ++i) hudOpenFrames[i] = 0;
+    areHUDRowsShown = false;
+    groupRowsSheet = -1;
+    for(int i = 0; i < Settings::Params::rowGroupCount; ++i) groupOpenFrames[i] = 0;
     hasBackButton = false;
     nextPageId = static_cast<PageId>(id);
     //titleBmg = BMG_SETTINGS_TITLE;
@@ -47,6 +88,11 @@ SettingsPanel::SettingsPanel()
 
     onTextChangeHandler.subject = this;
     onTextChangeHandler.ptmf = &SettingsPanel::OnTextChange;
+    onScrollerPressHandler.subject = this;
+    onScrollerPressHandler.ptmf = &SettingsPanel::OnScrollerPress;
+    onNumberPickHandler.subject = this;
+    onNumberPickHandler.ptmf = &SettingsPanel::OnNumberPick;
+    numberPadScroller = -1;
 
     onButtonSelectHandler.subject = this;
     onButtonSelectHandler.ptmf = &SettingsPanel::OnExternalButtonSelect;
@@ -86,11 +132,15 @@ void SettingsPanel::OnInit() {
 
     const Settings::Mgr& settings = Settings::Mgr::Get();
     for(int i = 0; i < Settings::Params::pageCount; ++i) {
+        const Settings::Type type = static_cast<Settings::Type>(i);
+        //a saved value none of a row's buttons shows now goes to its first button's option (a row that lost options)
         for(int radioIdx = 0; radioIdx < Settings::Params::radioCount[i]; ++radioIdx) {
-            this->radioSettings[i][radioIdx] = settings.GetSettingValue(static_cast<Settings::Type>(i), radioIdx);
+            this->radioSettings[i][radioIdx] = Settings::Params::GetValidRadioValue(i, radioIdx, settings.GetSettingValue(type, radioIdx));
         }
         for(int scrollerIdx = 0; scrollerIdx < Settings::Params::scrollerCount[i]; ++scrollerIdx) {
-            this->scrollerSettings[i][scrollerIdx] = settings.GetSettingValue(static_cast<Settings::Type>(i), scrollerIdx + 6);
+            u8 value = settings.GetSettingValue(type, scrollerIdx + Settings::Params::maxRadioCount);
+            if(value >= Settings::Params::optionsPerPagePerScroller[i][scrollerIdx]) value = 0;
+            this->scrollerSettings[i][scrollerIdx] = value;
         }
     }
     MenuInteractable::OnInit();
@@ -107,32 +157,52 @@ UIControl* SettingsPanel::CreateExternalControl(u32 id) {
     return button;
 };
 
+static const u32 rowPlayerBitfield = 1; //players that may use a shown row (a hidden one gets none, see ShowRow)
+
+//The game's pointer check doesn't skip hidden or inaccessible rows, and a hidden row stays where it was last drawn: radio row 4 sits where
+//scroller 1 goes, so on pages without it, it took the cursor off scroller 1's left arrow. The check does skip rows no player may use,
+//and a row's Init, which runs after OnActivate, lets the players of its localPlayerBitfield use it
+template<class Row>
+static void SetRowUsable(Row& row, bool isUsable) {
+    row.manipulator.inaccessible = !isUsable;
+    row.localPlayerBitfield = isUsable ? rowPlayerBitfield : 0;
+}
+
+template<class Row>
+static void ShowRow(Row& row, bool isShown) {
+    row.isHidden = !isShown;
+    SetRowUsable<Row>(row, isShown); //CodeWarrior only finds it with <Row>
+}
+
+//the same while the page is up, after the rows' Init: what ControlManipulator::SetEnabledHudSlots does, the players the pointer check takes
+template<class Row>
+static void SetRowUsableNow(Row& row, bool isUsable) {
+    SetRowUsable<Row>(row, isUsable);
+    row.manipulator.enabledHudSlotsBitfield = row.localPlayerBitfield;
+}
+
 UIControl* SettingsPanel::CreateControl(u32 id) {
-    const Settings::Mgr& settings = Settings::Mgr::Get();
-    if(id < Settings::Params::maxRadioCount) {
+    if(id < this->radioControlCount) {
         RadioButtonControl& radioButtonControl = this->radioButtonControls[id];
         this->AddControl(this->controlCount++, radioButtonControl, 0);
 
         char variant[12];
-        char option0Variant[12];
-        char option1Variant[12];
-        char option2Variant[12];
-        char option3Variant[12];
+        char optionVariantNames[Settings::Params::maxButtonsPerRow][12];
+        const char* optionVariants[Settings::Params::maxButtonsPerRow + 1];
         snprintf(variant, 12, "Row%d", id);
-        snprintf(option0Variant, 12, "%sOption%d", variant, 0);
-        snprintf(option1Variant, 12, "%sOption%d", variant, 1);
-        snprintf(option2Variant, 12, "%sOption%d", variant, 2);
-        snprintf(option3Variant, 12, "%sOption%d", variant, 3);
-
-        const char* optionVariants[5] ={ option0Variant, option1Variant, option2Variant, option3Variant, nullptr };
-        radioButtonControl.Load(4, 0, UI::controlFolder, "RadioBase", variant, "RadioOption", optionVariants, 1, 0, 0);
+        for(int i = 0; i < Settings::Params::maxButtonsPerRow; ++i) {
+            snprintf(optionVariantNames[i], 12, "%sOption%d", variant, i);
+            optionVariants[i] = optionVariantNames[i];
+        }
+        optionVariants[Settings::Params::maxButtonsPerRow] = nullptr;
+        radioButtonControl.Load(Settings::Params::maxButtonsPerRow, 0, UI::controlFolder, "RadioBase", variant, "RadioOption", optionVariants, rowPlayerBitfield, 0, 0);
         radioButtonControl.SetOnClickHandler(this->onRadioButtonClickHandler);
         radioButtonControl.SetOnChangeHandler(this->onRadioButtonChangeHandler);
         radioButtonControl.id = id;
 
     }
-    else if(id < (Settings::Params::maxRadioCount + Settings::Params::maxScrollerCount)) {
-        id -= Settings::Params::maxRadioCount;
+    else if(id < this->radioControlCount + this->scrollerControlCount) {
+        id -= this->radioControlCount;
         UpDownControl& upDownControl = this->upDownControls[id];
         this->AddControl(this->controlCount, upDownControl, 0);
         ++this->controlCount;
@@ -141,9 +211,10 @@ UIControl* SettingsPanel::CreateControl(u32 id) {
         snprintf(variant, 12, "UpDown%d", id);
 
         upDownControl.Load(7, 0, UI::controlFolder, "UpDownBase", variant, "UpDownR", "Right", "UpDownL",
-            "Left", &this->textUpDown[id], 1, 0, false, true, true);
+            "Left", &this->textUpDown[id], rowPlayerBitfield, 0, false, true, true);
         upDownControl.SetOnClickHandler(this->onUpDownClickHandler);
         upDownControl.SetOnSelectHandler(this->onUpDownSelectHandler);
+        upDownControl.manipulator.SetAction(FORWARD_PRESS, this->onScrollerPressHandler, false); //which calls HandleClick, see OnScrollerPress
         upDownControl.id = id;
 
         TextUpDownValueControl& valueControl = this->textUpDown[id];
@@ -168,83 +239,87 @@ void SettingsPanel::OnActivate() {
     this->externControls[0]->SelectInitial(0);
     this->bottomText->SetMessage(BMG_SETTINGS_BOTTOM); //no need for any offset here as this is the default "save" bottom msg
 
-    bool isVotingSection = (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) 
-    || (id == SECTION_P1_WIFI_VS_VOTING);
 
+    const u32 radioCount = this->GetRadioCount();
+    const u32 scrollerCount = this->GetScrollerCount();
 
     this->externControls[1]->SetMessage(BMG_SETTINGS_PAGE + this->GetNextBMGOffset(1));
     this->externControls[2]->SetMessage(BMG_SETTINGS_PAGE + this->GetNextBMGOffset(-1));
-    for(int i = 0; i < Settings::Params::maxRadioCount; ++i) {
+    for(int i = 0; i < this->radioControlCount; ++i) {
         RadioButtonControl& radio = this->radioButtonControls[i];
-        bool isDisabled = false;
-        if(i >= Settings::Params::radioCount[this->sheetIdx]) isDisabled = true;
-        radio.isHidden = isDisabled;
-        radio.manipulator.inaccessible = isDisabled;
+        ShowRow(radio, this->IsRadioShown(i));
 
-        if(!isDisabled) {
+        if(this->IsRadioOnPage(i)) { //a closed KO row too, for when it opens
             radio.buttonsCount = Settings::Params::buttonsPerPagePerRow[this->sheetIdx][radio.id];
-            const u8 setting = this->radioSettings[this->sheetIdx][radio.id];
-            radio.chosenButtonId = setting;
-            radio.selectedButtonId = setting;
+            radio.manipulator.childrenBoundingBoxCount = radio.buttonsCount; //or the pointer check also finds the hidden option buttons
+            //a button can show an option with another value than its index (Settings::Params::GetRadioOption)
+            const u8 button = Settings::Params::GetRadioButton(this->sheetIdx, radio.id, this->radioSettings[this->sheetIdx][radio.id]);
+            radio.chosenButtonId = button;
+            radio.selectedButtonId = button;
             u32 bmgCategory = this->bmgOffset + BMG_RADIO_SETTINGS + (this->catIdx << 12);
             radio.SetMessage(radio.id + bmgCategory);
 
-            for(int j = 0; j < 4; ++j) {
+            for(int j = 0; j < Settings::Params::maxButtonsPerRow; ++j) {
                 bool isHidden = false;
                 if(j >= Settings::Params::buttonsPerPagePerRow[this->sheetIdx][radio.id]) isHidden = true;
                 radio.optionButtonsArray[j].isHidden = isHidden;
-                if(!isHidden) radio.optionButtonsArray[j].SetMessage((radio.id + 1 << 4) + j + bmgCategory);
+                if(!isHidden) radio.optionButtonsArray[j].SetMessage((radio.id + 1 << 4) + Settings::Params::GetRadioOption(this->sheetIdx, radio.id, j) + bmgCategory);
             }
         }
     }
-    for(int i = 0; i < Settings::Params::maxScrollerCount; ++i) {
+    for(int i = 0; i < this->scrollerControlCount; ++i) {
         UpDownControl& scroller = this->upDownControls[i];
         TextUpDownValueControl& valueControl = this->textUpDown[i];
         bool isDisabled = false;
-        if(i >= Settings::Params::scrollerCount[this->sheetIdx]) isDisabled = true;
-        scroller.isHidden = isDisabled;
-        scroller.manipulator.inaccessible = isDisabled;
+        if(i >= scrollerCount) isDisabled = true;
+        const bool isShown = this->IsScrollerShown(i); //a hidden HUD color row still gets its value, for when it opens
+        ShowRow(scroller, isShown);
         scroller.optionsCount = Settings::Params::optionsPerPagePerScroller[this->sheetIdx][i];
-        valueControl.isHidden = isDisabled;
+        valueControl.isHidden = !isShown;
         if(!isDisabled) {
             scroller.curSelectedOption = this->scrollerSettings[this->sheetIdx][i];
             u32 bmgCategory = this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12);
             scroller.SetMessage(scroller.id + bmgCategory);
-            valueControl.activeTextValueControl->SetMessage((scroller.id + 1 << 4) + bmgCategory);
+            this->SetScrollerText(*valueControl.activeTextValueControl, scroller.id, scroller.curSelectedOption);
         }
 
     }
-    MenuInteractable::OnActivate();
+    this->PlaceRows();
+    MenuInteractable::OnActivate(); //can select Save again (Menu::OnControlsInitialized)
+    //the start check shows the host page alone: no arrows to the other pages (hidden and nobody's, as FriendRoom does with its Start button)
+    for(int i = 1; i <= 2; ++i) {
+        PushButton& arrow = *this->externControls[i];
+        arrow.isHidden = this->isStartCheck;
+        arrow.manipulator.inaccessible = this->isStartCheck;
+        arrow.SetPlayerBitfield(this->isStartCheck ? 0 : this->activePlayerBitfield);
+    }
+    //back from the number pad: the cursor goes back to the scroller it edited (each control's Init, after OnActivate, shows the selection)
+    if(this->numberPadScroller >= 0) {
+        UpDownControl& scroller = this->upDownControls[this->numberPadScroller];
+        this->controlsManipulatorManager.SetControlManipulator(0, scroller.manipulator, -1);
+        this->bottomText->SetMessage(this->GetScrollerBottomBmg(scroller.id, scroller.curSelectedOption));
+        this->numberPadScroller = -1;
+    }
 
-        if(isVotingSection) {
-        if (this->sheetIdx == Settings::SETTINGSTYPE_KO || 
-            this->sheetIdx == Settings::SETTINGSTYPE_OTT ||
-            this->sheetIdx == Settings::SETTINGSTYPE_HOST) {
-            return;
-        }
-}
-        for(int i = 0; i < Settings::Params::maxScrollerCount; ++i) {
+    if(isVotingSection && IsSkippedWhileVoting(this->sheetIdx)) return;
+        for(int i = 0; i < this->scrollerControlCount; ++i) {
             UpDownControl& upDown = this->upDownControls[i];
             TextUpDownValueControl& text = this->textUpDown[i];
-        
+
         if(isVotingSection) {
             // Hide scrollers and make them completely inaccessible
-            upDown.isHidden = true;
-            upDown.manipulator.inaccessible = true;
+            ShowRow(upDown, false);
             text.isHidden = true;
         } else {
-            bool isDisabled = i >= Settings::Params::scrollerCount[this->sheetIdx];
-            upDown.isHidden = isDisabled;
-            upDown.manipulator.inaccessible = isDisabled;
-            text.isHidden = isDisabled;
+            const bool isShown = this->IsScrollerShown(i);
+            ShowRow(upDown, isShown);
+            text.isHidden = !isShown;
         }
     }
 
-    for(int i = 0; i < Settings::Params::maxRadioCount; ++i) {
+    for(int i = 0; i < this->radioControlCount; ++i) {
         RadioButtonControl& radio = this->radioButtonControls[i];
-        bool isDisabled = i >= Settings::Params::radioCount[this->sheetIdx];
-        radio.isHidden = isDisabled;
-        radio.manipulator.inaccessible = isDisabled;
+        ShowRow(radio, this->IsRadioShown(i));
     }
 }
 
@@ -295,6 +370,7 @@ void SettingsPanel::SaveSettings(bool writeFile) {
 
         const bool isPulsarPage = count < Settings::Params::pulsarPageCount;
         for(int i = 0; i < Settings::Params::radioCount[count]; ++i) {
+            if(Settings::Params::IsRadioHidden(count, i)) continue; //changed elsewhere since OnInit read it (the CT order popup)
             const u8 value = this->radioSettings[count][i];
             if(isPulsarPage) settings->SetSettingValue(static_cast<Settings::Type>(count), i, value);
             else settings->SetUserSettingValue(static_cast<Settings::UserType>(count - Settings::Params::pulsarPageCount), i, value);
@@ -334,60 +410,529 @@ void SettingsPanel::OnButtonClick(PushButton& button, u32 direction) {
     
     // Skip restricted pages in voting sections
     if(isVotingSection) {
-        while (nextIdx == Settings::SETTINGSTYPE_KO || 
-               nextIdx == Settings::SETTINGSTYPE_OTT ||
-               nextIdx == Settings::SETTINGSTYPE_HOST) {
-            nextIdx = (nextIdx + direction + Settings::Params::pageCount) % Settings::Params::pageCount;
+        while(IsSkippedWhileVoting(nextIdx)) {
+            nextIdx = GetSheetAfter(nextIdx, direction);
         }
     }
 
     this->nextPageId = this->pageId;
-    this->sheetIdx = nextIdx;
-    if(nextIdx < Settings::Params::pulsarPageCount) {
-        this->catIdx = nextIdx;
-        this->bmgOffset = 0;
-    }
-    else {
-        this->catIdx = nextIdx - Settings::Params::pulsarPageCount; //5 becomes 0 if pulsarPageCount is 5
-        this->bmgOffset = BMG_USERSETTINGSOFFSET;
-    }
+    this->SetSheet(nextIdx);
 
     this->EndStateAnimated(0, button.GetAnimationFrameSize());
     this->SaveSettings(false);
 }
 
+//optionId is the button, which can show an option with another value (Settings::Params::GetRadioOption)
 void SettingsPanel::OnRadioButtonClick(RadioButtonControl& radioButtonControl, u32 hudSlotId, u32 optionId) {
-    this->radioSettings[this->sheetIdx][radioButtonControl.id] = optionId;
+    this->radioSettings[this->sheetIdx][radioButtonControl.id] = Settings::Params::GetRadioOption(this->sheetIdx, radioButtonControl.id, optionId);
 }
 
 void SettingsPanel::OnRadioButtonChange(RadioButtonControl& radioButtonControl, u32 hudSlotId, u32 optionId) {
-    this->bottomText->SetMessage(this->bmgOffset + BMG_RADIO_SETTINGS + (this->catIdx << 12) + (radioButtonControl.id + 1 << 8) + optionId);
+    const u32 option = Settings::Params::GetRadioOption(this->sheetIdx, radioButtonControl.id, optionId);
+    this->bottomText->SetMessage(this->bmgOffset + BMG_RADIO_SETTINGS + (this->catIdx << 12) + GetRadioBottomBmg(radioButtonControl.id, option));
 }
 
-void SettingsPanel::OnUpDownClick(UpDownControl& upDownControl, u32 hudSlotId) {
-    PushButton& okButton = *this->externControls[0];
-    okButton.Select(0);
+//Rows 0-5 keep (row + 1) << 8; 7 << 8 is where the scrollers start (BMG_SCROLLER_SETTINGS), so rows 6-7 use 0x90/0xA0, right after the labels
+u32 SettingsPanel::GetRadioBottomBmg(u32 rowIdx, u32 optionId) {
+    if(rowIdx < 6) return (rowIdx + 1 << 8) + optionId;
+    return 0x90 + (rowIdx - 6 << 4) + optionId;
 }
 
-void SettingsPanel::OnTextChange(TextUpDownValueControl::TextControl& text, u32 optionId) {
+u32 SettingsPanel::GetRadioCount() const {
+    const u32 count = Settings::Params::radioCount[this->sheetIdx];
+    return count < this->radioControlCount ? count : this->radioControlCount;
+}
 
-    const u32 bmgId = this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12) + optionId;
-    u32 id = this->GetTextId(text);
-    this->scrollerSettings[this->sheetIdx][id] = optionId;
+u32 SettingsPanel::GetScrollerCount() const {
+    const u32 count = Settings::Params::scrollerCount[this->sheetIdx];
+    return count < this->scrollerControlCount ? count : this->scrollerControlCount;
+}
 
-    text.SetMessage(bmgId + (id + 1 << 4));
-    if(!this->externControls[0]->IsSelected()) {
-        this->bottomText->SetMessage(bmgId + (id + 1 << 8));
+//a row's place, size (1: the brctr's) and opacity (255: opaque). Its option buttons, arrows and value box follow: CalcPositions gives a
+//child its parent's place plus its own offset times the parent's scale, and the parent's scale times its own
+static void SetRowPlace(UIControl& row, float y, u8 opacity, float scale = 1.0f) {
+    row.positionAndscale[0].position.y = y;
+    row.positionAndscale[0].scale.x = scale;
+    row.positionAndscale[0].scale.z = scale;
+    row.positionAndscale[0].opacity = opacity;
+    row.CalcPositions(); //also does the option buttons, arrows and value box
+}
+
+//The brctr spaces rows 40 apart from y 140, 6 of them fit above the SAVE button; 7 or 8 rows are squeezed between the title (y 150)
+//and SAVE (y -80). More rows (the host page has 11) are also made smaller, so they keep the 8-row layout's proportions, and they use a
+//little more room, from y 158 to -86: the SAVE and page buttons' top is at y -104, and a smaller row is less tall. Rows are scaled from
+//their middle (x 0), so the page stays centered. Returns the slots the rows take
+static u32 GetRowSlots(u32 rowCount, float& topRowY, float& spacing, float& scale) {
+    const float fullTopY = 150.0f;
+    const float fullBottomY = -80.0f;
+    const float smallTopY = 158.0f;
+    const float smallBottomY = -86.0f;
+    scale = 1.0f;
+    if(rowCount <= 6) {
+        topRowY = 140.0f;
+        spacing = 40.0f;
+        return 6;
     }
+    if(rowCount <= 8) {
+        topRowY = fullTopY;
+        spacing = (fullTopY - fullBottomY) / (rowCount - 1);
+        return rowCount;
+    }
+    topRowY = smallTopY;
+    spacing = (smallTopY - smallBottomY) / (rowCount - 1);
+    scale = spacing / ((fullTopY - fullBottomY) / 7.0f); //the 8-row spacing: 0.74 for 11 rows
+    return rowCount;
+}
+
+//HUD color page (SETTINGSTYPE_HUDCOLOR): a color's Red, Green and Blue rows are under its picker while it is on Custom. Going to Custom,
+//the rows below slide down to make room, then Red, Green and Blue fade in one after another; leaving Custom plays that backwards
+static const int hudPickerCount = 2;
+static const int hudPickers[hudPickerCount] ={ //their scrollers, top one first
+    SETTINGHUDCOLOR_SCROLL_TOP - Settings::Params::maxRadioCount, SETTINGHUDCOLOR_SCROLL_BOTTOM - Settings::Params::maxRadioCount
+};
+static const int hudSlideFrames = 10; //the rows below make room
+static const int hudFadeStart = 6; //Red starts fading in when they nearly have
+static const int hudFadeStagger = 2; //then Green, then Blue
+static const int hudFadeFrames = 6; //each one's fade
+static const int hudOpenFrameCount = hudFadeStart + 2 * hudFadeStagger + hudFadeFrames; //16 frames, about a quarter of a second
+//Groups of rows (Settings::Params::GetRowGroup, the host page's Player and Position Sounds and KO rows) open the same way, but as the
+//whole page gets smaller every row moves, the group's radio the most, so a group's rows only start fading in once the others are in
+//place, the first right under its radio; closing plays it backwards
+static const int groupFadeStart = hudSlideFrames;
+static u8 GetGroupOpenFrameCount(u32 page, u32 group) { //20 frames for 3 rows, 16 for 1
+    const u32 size = Settings::Params::GetGroupSize(page, group);
+    return static_cast<u8>(groupFadeStart + (size > 0 ? size - 1 : 0) * hudFadeStagger + hudFadeFrames);
+}
+
+//radios take the slots from the top and scrollers from the bottom (scroller 0 last); the HUD color page lists its rows from the top
+void SettingsPanel::PlaceRows() {
+    this->areHUDRowsShown = this->IsHUDColorSheet();
+    this->groupRowsSheet = -1;
+    if(this->areHUDRowsShown) {
+        //the page comes up with each color's Red, Green and Blue rows already open or closed
+        for(int i = 0; i < hudPickerCount; ++i) this->hudOpenFrames[hudPickers[i]] = this->IsCustomColor(hudPickers[i]) ? hudOpenFrameCount : 0;
+        this->PlaceHUDRows();
+        return;
+    }
+    //the page comes up with its groups of rows already open or closed
+    const u32 page = this->sheetIdx;
+    this->groupRowsSheet = page;
+    for(u32 group = 0; group < Settings::Params::rowGroupCount; ++group) {
+        this->groupOpenFrames[group] = this->IsGroupOpen(page, group) ? GetGroupOpenFrameCount(page, group) : 0;
+    }
+    this->PlaceSheetRows();
+}
+
+//a row of the current sheet that is in a layout with the groups in openGroups open: on the page (a scroller past the count isn't, like
+//every scroller on voting screens) and not in a closed group
+bool SettingsPanel::IsRowInLayout(bool isScroller, u32 idx, u32 openGroups) const {
+    if(isScroller ? idx >= this->GetScrollerCount() : !this->IsRadioOnPage(idx)) return false;
+    u32 place;
+    const s32 group = Settings::Params::GetRowGroup(this->sheetIdx, isScroller, idx, place);
+    return group < 0 || (openGroups >> group & 1);
+}
+
+//The current sheet's layout with the groups of rows in openGroups (bit = group) open and the others closed: the y of each of its radios
+//and scrollers, and the rows' scale (GetRowSlots). A page with its own order (Settings::Params::GetRowOrderCount) has its rows from the
+//top in that order; otherwise radios take the slots from the top by index, and scrollers from the bottom, scroller 0 last. A hidden row
+//leaves no gap; the rows of a closed group get no place
+void SettingsPanel::CalcRowLayout(u32 openGroups, float* radioY, float* scrollerY, float& scale) const {
+    const u32 page = this->sheetIdx;
+    const u32 radioCount = this->GetRadioCount();
+    const u32 scrollerCount = this->GetScrollerCount();
+    for(u32 i = 0; i < Settings::Params::maxRadioCount; ++i) radioY[i] = 0.0f; //a row the page's order would leave out
+    for(u32 i = 0; i < Settings::Params::maxScrollerCount; ++i) scrollerY[i] = 0.0f;
+    u32 rowCount = 0;
+    for(u32 i = 0; i < radioCount; ++i) if(this->IsRowInLayout(false, i, openGroups)) ++rowCount;
+    for(u32 i = 0; i < scrollerCount; ++i) if(this->IsRowInLayout(true, i, openGroups)) ++rowCount;
+    float topRowY;
+    float spacing;
+    const u32 slotCount = GetRowSlots(rowCount, topRowY, spacing, scale);
+    const u32 orderCount = Settings::Params::GetRowOrderCount(page);
+    if(orderCount > 0) {
+        u32 slot = 0;
+        for(u32 place = 0; place < orderCount; ++place) {
+            const u32 setting = Settings::Params::GetRowAt(page, place);
+            const bool isScroller = setting >= Settings::Params::maxRadioCount;
+            const u32 idx = isScroller ? setting - Settings::Params::maxRadioCount : setting;
+            if(!this->IsRowInLayout(isScroller, idx, openGroups)) continue;
+            (isScroller ? scrollerY : radioY)[idx] = topRowY - spacing * slot++;
+        }
+        return;
+    }
+    u32 slot = 0;
+    for(u32 i = 0; i < radioCount; ++i) {
+        if(this->IsRowInLayout(false, i, openGroups)) radioY[i] = topRowY - spacing * slot++;
+    }
+    u32 bottomSlot = slotCount;
+    for(u32 i = 0; i < scrollerCount; ++i) {
+        if(this->IsRowInLayout(true, i, openGroups)) scrollerY[i] = topRowY - spacing * --bottomSlot;
+    }
+}
+
+//Places the current sheet's rows (not the HUD color page's). With groups of rows, a row's place and size mix the layouts of every group
+//being open or closed, weighted by how far each has slid open (smoothly: slow at both ends), like the HUD color page's 2 pickers. A group's
+//rows sit where they go when their group is open and fade in there once the others have made room. A page without groups has one layout
+void SettingsPanel::PlaceSheetRows() {
+    const u32 layoutCount = 1 << Settings::Params::rowGroupCount; //bit = group open
+    float radioY[layoutCount][Settings::Params::maxRadioCount];
+    float scrollerY[layoutCount][Settings::Params::maxScrollerCount];
+    float scales[layoutCount];
+    for(u32 layout = 0; layout < layoutCount; ++layout) this->CalcRowLayout(layout, radioY[layout], scrollerY[layout], scales[layout]);
+    float slide[Settings::Params::rowGroupCount];
+    for(u32 group = 0; group < Settings::Params::rowGroupCount; ++group) {
+        float x = static_cast<float>(this->groupOpenFrames[group]) / hudSlideFrames;
+        if(x > 1.0f) x = 1.0f;
+        slide[group] = x * x * (3.0f - 2.0f * x);
+    }
+    float weights[layoutCount];
+    for(u32 layout = 0; layout < layoutCount; ++layout) {
+        float weight = 1.0f;
+        for(u32 group = 0; group < Settings::Params::rowGroupCount; ++group) weight *= (layout >> group & 1) ? slide[group] : 1.0f - slide[group];
+        weights[layout] = weight;
+    }
+    const u32 page = this->sheetIdx;
+    u32 place;
+    for(u32 i = 0; i < this->radioControlCount; ++i) {
+        if(!this->IsRadioOnPage(i)) continue;
+        const s32 group = Settings::Params::GetRowGroup(page, false, i, place);
+        const u32 ownGroup = group >= 0 ? 1 << group : 0; //placed as if its group were open
+        float y = 0.0f;
+        float scale = 0.0f;
+        for(u32 layout = 0; layout < layoutCount; ++layout) {
+            if(weights[layout] <= 0.0f) continue;
+            y += weights[layout] * radioY[layout | ownGroup][i];
+            scale += weights[layout] * scales[layout | ownGroup];
+        }
+        RadioButtonControl& row = this->radioButtonControls[i];
+        const u8 opacity = group >= 0 ? this->GetGroupRowOpacity(group, place) : 255;
+        SetRowPlace(row, y, opacity, scale);
+        if(group >= 0) row.isHidden = opacity == 0;
+    }
+    //opaque again: the HUD color page fades some
+    for(u32 i = 0; i < this->GetScrollerCount(); ++i) {
+        const s32 group = Settings::Params::GetRowGroup(page, true, i, place);
+        const u32 ownGroup = group >= 0 ? 1 << group : 0;
+        float y = 0.0f;
+        float scale = 0.0f;
+        for(u32 layout = 0; layout < layoutCount; ++layout) {
+            if(weights[layout] <= 0.0f) continue;
+            y += weights[layout] * scrollerY[layout | ownGroup][i];
+            scale += weights[layout] * scales[layout | ownGroup];
+        }
+        UpDownControl& row = this->upDownControls[i];
+        const u8 opacity = group >= 0 ? this->GetGroupRowOpacity(group, place) : 255;
+        SetRowPlace(row, y, opacity, scale);
+        if(group >= 0) {
+            row.isHidden = opacity == 0;
+            this->textUpDown[i].isHidden = opacity == 0;
+        }
+    }
+}
+
+//a group's first row starts fading in when the others are in place, then the next ones (groupFadeStart)
+u8 SettingsPanel::GetGroupRowOpacity(u32 group, u32 place) const {
+    int frames = this->groupOpenFrames[group] - (groupFadeStart + static_cast<int>(place) * hudFadeStagger);
+    if(frames < 0) frames = 0;
+    else if(frames > hudFadeFrames) frames = hudFadeFrames;
+    return static_cast<u8>(255 * frames / hudFadeFrames);
+}
+
+//Every frame (BeforeControlUpdate) a group of rows whose radio is on opens by a frame, and one whose radio is off closes. Its rows can be
+//used as soon as they start opening, and no longer once they start closing; the cursor is on the radio then. Only while the sheet's rows
+//are up: leaving it, sheetIdx already names the next sheet, whose rows OnActivate places
+void SettingsPanel::AnimateRowGroups() {
+    if(this->groupRowsSheet < 0 || this->groupRowsSheet != static_cast<s32>(this->sheetIdx)) return;
+    const u32 page = this->sheetIdx;
+    bool hasMoved = false;
+    u32 place;
+    for(u32 group = 0; group < Settings::Params::rowGroupCount; ++group) {
+        if(Settings::Params::GetGroupSetting(page, group) < 0) continue;
+        const bool isOpen = this->IsGroupOpen(page, group);
+        u8& frames = this->groupOpenFrames[group];
+        if(isOpen && frames < GetGroupOpenFrameCount(page, group)) {
+            ++frames;
+            hasMoved = true;
+        }
+        else if(!isOpen && frames > 0) {
+            --frames;
+            hasMoved = true;
+        }
+        for(u32 i = 0; i < this->radioControlCount; ++i) {
+            if(Settings::Params::GetRowGroup(page, false, i, place) != static_cast<s32>(group)) continue;
+            RadioButtonControl& row = this->radioButtonControls[i];
+            if(row.manipulator.inaccessible == isOpen) SetRowUsableNow(row, isOpen);
+        }
+        for(u32 i = 0; i < this->GetScrollerCount(); ++i) {
+            if(Settings::Params::GetRowGroup(page, true, i, place) != static_cast<s32>(group)) continue;
+            UpDownControl& row = this->upDownControls[i];
+            if(row.manipulator.inaccessible == isOpen) SetRowUsableNow(row, isOpen);
+        }
+    }
+    if(hasMoved) this->PlaceSheetRows();
+}
+
+//Where a HUD color page row goes when the pickers in openPickers (bit = scroller) have their Red, Green and Blue rows open: listed from
+//the top, scroller 7 down to 0, so each picker is above its rows (SettingsParam.hpp), and spread as GetRowSlots says. A closed row is
+//placed where it goes when open, so it fades in and out there
+static float GetHUDRowY(int scroller, u32 openPickers) {
+    const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
+    const s32 ownPicker = Settings::Params::GetCustomColorPicker(page, scroller);
+    if(ownPicker >= 0) openPickers |= 1 << ownPicker;
+    u32 rowCount = 0;
+    u32 rowIdx = 0;
+    for(int i = Settings::Params::scrollerCount[page] - 1; i >= 0; --i) {
+        const s32 picker = Settings::Params::GetCustomColorPicker(page, i);
+        if(picker >= 0 && (openPickers >> picker & 1) == 0) continue;
+        if(i == scroller) rowIdx = rowCount;
+        ++rowCount;
+    }
+    float topRowY;
+    float spacing;
+    float scale; //1: the page has at most 8 rows
+    GetRowSlots(rowCount, topRowY, spacing, scale);
+    return topRowY - spacing * rowIdx;
+}
+
+//A row's place mixes the 4 layouts of the 2 pickers being open or closed, weighted by how far each one's rows have slid open (smoothly:
+//slow at both ends); a picker's rows fade in at their places when they have room, Red, the closest to it, first
+void SettingsPanel::PlaceHUDRows() {
+    float slide[hudPickerCount];
+    for(int i = 0; i < hudPickerCount; ++i) {
+        float x = static_cast<float>(this->hudOpenFrames[hudPickers[i]]) / hudSlideFrames;
+        if(x > 1.0f) x = 1.0f;
+        slide[i] = x * x * (3.0f - 2.0f * x);
+    }
+    const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
+    for(int scroller = 0; scroller < Settings::Params::scrollerCount[page]; ++scroller) {
+        float y = 0.0f;
+        for(int layout = 0; layout < 1 << hudPickerCount; ++layout) { //bit i set: hudPickers[i] is open
+            float weight = 1.0f;
+            u32 openPickers = 0;
+            for(int i = 0; i < hudPickerCount; ++i) {
+                if(layout >> i & 1) {
+                    weight *= slide[i];
+                    openPickers |= 1 << hudPickers[i];
+                }
+                else weight *= 1.0f - slide[i];
+            }
+            if(weight > 0.0f) y += weight * GetHUDRowY(scroller, openPickers);
+        }
+        int opacity = 255;
+        const s32 picker = Settings::Params::GetCustomColorPicker(page, scroller);
+        if(picker >= 0) {
+            int frames = this->hudOpenFrames[picker] - (hudFadeStart + (picker - scroller - 1) * hudFadeStagger); //Red is 1 row under it
+            if(frames < 0) frames = 0;
+            else if(frames > hudFadeFrames) frames = hudFadeFrames;
+            opacity = 255 * frames / hudFadeFrames;
+        }
+        UpDownControl& row = this->upDownControls[scroller];
+        SetRowPlace(row, y, opacity);
+        row.isHidden = opacity == 0;
+        this->textUpDown[scroller].isHidden = opacity == 0;
+    }
+}
+
+//Every frame (BeforeControlUpdate) a picker on Custom opens its Red, Green and Blue rows by a frame, and one that isn't closes them. They
+//can be used as soon as they start opening, and no longer once they start closing; the cursor is on the picker then.
+//Only while the rows are the HUD color page's: going to it, the last sheet's rows were moved and shown here as they left
+void SettingsPanel::AnimateHUDRows() {
+    if(!this->areHUDRowsShown) return;
+    const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
+    bool hasMoved = false;
+    for(int i = 0; i < hudPickerCount; ++i) {
+        const int picker = hudPickers[i];
+        const bool isOpen = this->IsCustomColor(picker);
+        u8& frames = this->hudOpenFrames[picker];
+        if(isOpen && frames < hudOpenFrameCount) {
+            ++frames;
+            hasMoved = true;
+        }
+        else if(!isOpen && frames > 0) {
+            --frames;
+            hasMoved = true;
+        }
+        for(int scroller = 0; scroller < Settings::Params::scrollerCount[page]; ++scroller) {
+            if(Settings::Params::GetCustomColorPicker(page, scroller) != picker) continue;
+            UpDownControl& row = this->upDownControls[scroller];
+            if(row.manipulator.inaccessible == isOpen) SetRowUsableNow(row, isOpen);
+        }
+    }
+    if(hasMoved) this->PlaceHUDRows();
+}
+
+bool SettingsPanel::IsHUDColorSheet() const {
+    return this->sheetIdx == Settings::SETTINGSTYPE_HUDCOLOR
+        && this->GetScrollerCount() == Settings::Params::scrollerCount[Settings::SETTINGSTYPE_HUDCOLOR];
+}
+
+//the HUD color page's settings, not sheetIdx's: leaving the page, sheetIdx names the next sheet while the HUD color rows are still up
+bool SettingsPanel::IsCustomColor(u32 picker) const {
+    const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
+    return this->scrollerSettings[page][picker] == Settings::Params::optionsPerPagePerScroller[page][picker] - 1;
+}
+
+bool SettingsPanel::IsRadioOnPage(u32 rowIdx) const {
+    return rowIdx < this->GetRadioCount() && !Settings::Params::IsRadioHidden(this->sheetIdx, rowIdx);
+}
+
+bool SettingsPanel::IsRadioShown(u32 rowIdx) const {
+    u32 place;
+    const s32 group = Settings::Params::GetRowGroup(this->sheetIdx, false, rowIdx, place);
+    return this->IsRadioOnPage(rowIdx) && (group < 0 || this->IsGroupOpen(this->sheetIdx, group));
+}
+
+bool SettingsPanel::IsScrollerShown(u32 scrollerIdx) const {
+    if(scrollerIdx >= this->GetScrollerCount()) return false;
+    u32 place;
+    const s32 group = Settings::Params::GetRowGroup(this->sheetIdx, true, scrollerIdx, place);
+    if(group >= 0) return this->IsGroupOpen(this->sheetIdx, group);
+    const s32 picker = Settings::Params::GetCustomColorPicker(this->sheetIdx, scrollerIdx);
+    return picker < 0 || this->IsCustomColor(picker);
+}
+
+//the group's setting, a radio or a scroller, is on one of the options that open the group (Game Mode on Online TT, or on KO). The page's
+//settings, not sheetIdx's (like IsCustomColor). A scroller's value changes as it scrolls, so its groups open and close then
+bool SettingsPanel::IsGroupOpen(u32 page, u32 group) const {
+    const s32 setting = Settings::Params::GetGroupSetting(page, group);
+    if(setting < 0) return false;
+    const u8 value = setting < Settings::Params::maxRadioCount ? this->radioSettings[page][setting]
+        : this->scrollerSettings[page][setting - Settings::Params::maxRadioCount];
+    return Settings::Params::IsGroupOpenOption(page, group, value);
+}
+
+//the scroller arrow (0 right, 1 left) the pointer is on or next to: within twice the width and 1.5 times the height of its hit box,
+//which the pointer check worked out this frame; -1 for neither
+static s32 GetArrowNearPointer(const ControlManipulator& manipulator, const Vec2& pointer) {
+    for(u32 i = 0; i < manipulator.childrenBoundingBoxCount; ++i) {
+        const ControlBoundingBox& arrow = manipulator.childrenControlsBoundingBoxArray[i];
+        float dx = pointer.x - arrow.boundingBoxOrigin.x;
+        float dy = pointer.z - arrow.boundingBoxOrigin.y; //a Vec2's second coordinate is z
+        if(dx < 0.0f) dx = -dx;
+        if(dy < 0.0f) dy = -dy;
+        if(dx <= arrow.boundingBoxSize.x * 2.0f && dy <= arrow.boundingBoxSize.z * 1.5f) return i; //half sizes
+    }
+    return -1;
+}
+
+//A on a scroller, in place of the game's UpDownControl::HandleClick, which this then calls. A click the game gave to the row itself
+//(child -1, which opens the number pad or goes to Save) counts as a click on an arrow when the pointer is on or next to that arrow:
+//players clicking an arrow were getting the number pad
+void SettingsPanel::OnScrollerPress(u32 hudSlotId, u32 childId) {
+    const ControlManipulatorHolder& holder = this->controlsManipulatorManager.holders[hudSlotId];
+    for(int i = 0; i < this->scrollerControlCount; ++i) {
+        UpDownControl& scroller = this->upDownControls[i];
+        if(holder.curManipulator != &scroller.manipulator) continue;
+        s32 child = static_cast<s32>(childId);
+        if(child < 0 && holder.info.isPointerActive) child = GetArrowNearPointer(scroller.manipulator, holder.info.pointerPosition);
+        scroller.HandleClick(hudSlotId, static_cast<u32>(child));
+        return;
+    }
+}
+
+//A on a scroller, or a click on it outside its arrows: on to Save, or the number pad for a scroller whose options are numbers
+void SettingsPanel::OnUpDownClick(UpDownControl& upDownControl, u32 hudSlotId) {
+    if(Settings::Params::IsNumberScroller(this->sheetIdx, upDownControl.id)) this->OpenNumberPad(upDownControl);
+    else this->externControls[0]->Select(0);
+}
+
+void SettingsPanel::OpenNumberPad(const UpDownControl& scroller) {
+    NumberPad* pad = ExpSection::GetSection()->GetPulPage<NumberPad>();
+    if(pad == nullptr) return; //a section without it, see ExpSection::CreatePulPages
+    const u32 labelBmg = this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12) + scroller.id;
+    pad->Prepare(labelBmg, scroller.curSelectedOption, scroller.optionsCount - 1, SettingsPanel::id, this->onNumberPickHandler);
+    this->numberPadScroller = scroller.id; //OnActivate puts the cursor back on it
+    this->nextPageId = static_cast<PageId>(NumberPad::id);
+    this->EndStateAnimated(0, 0.0f);
+}
+
+//the number pad's OK, before the panel comes back (OnActivate then shows the value)
+void SettingsPanel::OnNumberPick(u32 value) {
+    if(this->numberPadScroller < 0) return;
+    u8& setting = this->scrollerSettings[this->sheetIdx][this->numberPadScroller];
+    if(setting == value) return;
+    setting = value;
+    this->ApplyScrollerValue(this->numberPadScroller);
+    this->UseCustomColor(this->numberPadScroller);
+}
+
+//A scroller's value takes effect at once, so the HUD colors change on the page while they are picked; radios wait for SaveSettings,
+//which also writes the file
+void SettingsPanel::ApplyScrollerValue(u32 scrollerIdx) {
+    const u32 page = this->sheetIdx;
+    const u8 value = this->scrollerSettings[page][scrollerIdx];
+    const u32 setting = scrollerIdx + Settings::Params::maxRadioCount;
+    Settings::Mgr* settings = Settings::Mgr::sInstance;
+    if(page < Settings::Params::pulsarPageCount) settings->SetSettingValue(static_cast<Settings::Type>(page), setting, value);
+    else settings->SetUserSettingValue(static_cast<Settings::UserType>(page - Settings::Params::pulsarPageCount), setting, value);
+}
+
+//A changed Red, Green or Blue sets its color's picker to Custom, the picker's last option, so that the change shows on the HUD
+//(Params::GetCustomColorPicker). The picker's row shows it now if the page is up, else when OnActivate runs
+void SettingsPanel::UseCustomColor(u32 scrollerIdx) {
+    const s32 picker = Settings::Params::GetCustomColorPicker(this->sheetIdx, scrollerIdx);
+    if(picker < 0) return;
+    const u8 custom = Settings::Params::optionsPerPagePerScroller[this->sheetIdx][picker] - 1;
+    if(this->scrollerSettings[this->sheetIdx][picker] == custom) return;
+    this->scrollerSettings[this->sheetIdx][picker] = custom;
+    this->ApplyScrollerValue(picker);
+    if(this->currentState == STATE_ACTIVE) {
+        UpDownControl& pickerRow = this->upDownControls[picker];
+        pickerRow.curSelectedOption = custom;
+        pickerRow.text->SetMessage(custom); //OnTextChange shows it
+    }
+}
+
+//a scroller's value: the text of its option, or the number itself for a scroller whose options are numbers
+void SettingsPanel::SetScrollerText(LayoutUIControl& text, u32 scrollerIdx, u32 option) const {
+    if(Settings::Params::IsNumberScroller(this->sheetIdx, scrollerIdx)) {
+        Text::Info info;
+        info.intToPass[0] = option;
+        text.SetMessage(BMG_NUMBER_RACE, &info); //just the number
+    }
+    else text.SetMessage(this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12) + (scrollerIdx + 1 << 4) + option);
+}
+
+//a scroller's description: one per option, or one for every value of a scroller whose options are numbers
+u32 SettingsPanel::GetScrollerBottomBmg(u32 scrollerIdx, u32 option) const {
+    if(Settings::Params::IsNumberScroller(this->sheetIdx, scrollerIdx)) option = 0;
+    return this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12) + (scrollerIdx + 1 << 8) + option;
+}
+
+//the scroller's value changed, or is shown again: every scroller's Init comes here with its value when the page opens
+void SettingsPanel::OnTextChange(TextUpDownValueControl::TextControl& text, u32 optionId) {
+    const u32 id = this->GetTextId(text);
+    u8& setting = this->scrollerSettings[this->sheetIdx][id];
+    const bool isChange = setting != optionId;
+    setting = optionId;
+    this->ApplyScrollerValue(id);
+
+    this->SetScrollerText(text, id, optionId);
+    //the description follows the scroller the cursor is on
+    if(this->controlsManipulatorManager.holders[0].curManipulator == &this->upDownControls[id].manipulator) {
+        this->bottomText->SetMessage(this->GetScrollerBottomBmg(id, optionId));
+    }
+    if(isChange) this->UseCustomColor(id);
 };
 
 void SettingsPanel::OnUpDownSelect(UpDownControl& upDownControl, u32 hudSlotId) {
-    const u32 bmgId = this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12) + (upDownControl.id + 1 << 8) + upDownControl.curSelectedOption;
-    this->bottomText->SetMessage(bmgId);
+    this->bottomText->SetMessage(this->GetScrollerBottomBmg(upDownControl.id, upDownControl.curSelectedOption));
 }
 
 int SettingsPanel::GetNextSheetIdx(s32 direction) {
-    return (this->sheetIdx + direction + Settings::Params::pageCount) % Settings::Params::pageCount;
+    return GetSheetAfter(this->sheetIdx, direction);
+}
+
+void SettingsPanel::SetSheet(u32 sheetIdx) {
+    this->sheetIdx = sheetIdx;
+    if(sheetIdx < Settings::Params::pulsarPageCount) {
+        this->catIdx = sheetIdx;
+        this->bmgOffset = 0;
+    }
+    else {
+        this->catIdx = sheetIdx - Settings::Params::pulsarPageCount; //5 becomes 0 if pulsarPageCount is 5
+        this->bmgOffset = BMG_USERSETTINGSOFFSET;
+    }
 }
 
 int SettingsPanel::GetNextBMGOffset(s32 direction) {

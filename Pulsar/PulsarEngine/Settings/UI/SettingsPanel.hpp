@@ -30,7 +30,7 @@ public:
     static const PulPageId id = PULPAGE_SETTINGS;
 
     static inline void CreatePanels(Section* section);
-    SettingsPanel(); //max 8 radios and 8 scrollers per page
+    SettingsPanel(); //8 rows per page at full size (Settings::Params::maxRowCount), radios and scrollers in any mix; more are made smaller
     ~SettingsPanel() override;
     void OnInit() override; //To be defined
     void OnActivate() override; //TO BE DEFINED
@@ -55,13 +55,39 @@ private:
     void OnRadioButtonClick(RadioButtonControl& radioButtonControl, u32 r5, u32 optionId);
     void OnRadioButtonChange(RadioButtonControl& radioButtonControl, u32 r5, u32 optionId);
 
+    void OnScrollerPress(u32 hudSlotId, u32 childId);
     void OnUpDownClick(UpDownControl& upDownControl, u32 hudSlotId);
     void OnUpDownSelect(UpDownControl& upDownControl, u32 hudSlotId);
+    void OpenNumberPad(const UpDownControl& scroller);
+    void OnNumberPick(u32 value);
+    void ApplyScrollerValue(u32 scrollerIdx);
+    void UseCustomColor(u32 scrollerIdx);
+    void SetScrollerText(LayoutUIControl& text, u32 scrollerIdx, u32 option) const;
+    u32 GetScrollerBottomBmg(u32 scrollerIdx, u32 option) const;
 
     void OnTextChange(TextUpDownValueControl::TextControl& text, u32 optionId);
     void LoadPrevMenuAndSaveSettings(PushButton& button);
     int GetNextSheetIdx(s32 direction); //1 for right, -1 for left
     int GetNextBMGOffset(s32 direction);
+    void SetSheet(u32 sheetIdx); //the page the panel shows (OnActivate fills its rows), and where its texts are
+    u32 GetRadioCount() const; //of the current sheet, capped to the radios that were created
+    u32 GetScrollerCount() const;
+    bool IsRadioOnPage(u32 rowIdx) const; //a row of the current sheet: not the hidden ones (Settings::Params::IsRadioHidden)
+    bool IsRadioShown(u32 rowIdx) const; //on the page and not in a closed group of rows (Settings::Params::GetRowGroup)
+    bool IsScrollerShown(u32 scrollerIdx) const; //the HUD color page only shows a color's Red, Green and Blue while its picker is on Custom
+    bool IsCustomColor(u32 picker) const; //a HUD color picker is on Custom
+    bool IsGroupOpen(u32 page, u32 group) const; //the setting opening a group of rows is on an option that does (Settings::Params::GetGroupSetting)
+    bool IsHUDColorSheet() const;
+    void PlaceRows(); //spreads the current sheet's rows over the panel
+    void PlaceSheetRows(); //the same for any sheet but the HUD color one, for how far its groups of rows are open (groupOpenFrames)
+    //where the rows go with the groups in openGroups (bit = group) open and the others closed, and their scale
+    void CalcRowLayout(u32 openGroups, float* radioY, float* scrollerY, float& scale) const;
+    bool IsRowInLayout(bool isScroller, u32 idx, u32 openGroups) const; //a row CalcRowLayout gives a place
+    u8 GetGroupRowOpacity(u32 group, u32 place) const; //a group's row fades in when the other rows have made room for it
+    void PlaceHUDRows(); //places the HUD color page's rows for how far each color's Red, Green and Blue rows are open (hudOpenFrames)
+    void AnimateHUDRows(); //every frame: opens or closes a color's Red, Green and Blue rows when its picker goes to or leaves Custom
+    void AnimateRowGroups(); //every frame: opens or closes a group of rows when its radio goes on or off
+    static u32 GetRadioBottomBmg(u32 rowIdx, u32 optionId); //description of a radio option, from the category's radio base
     u32 GetTextId(const TextUpDownValueControl::TextControl& text) const {
         TextUpDownValueControl* valueControl = static_cast<TextUpDownValueControl*>(text.parentGroup->parentControl);
         return static_cast<int>(reinterpret_cast<u32>(valueControl) - reinterpret_cast<u32>(&this->textUpDown[0])) / sizeof(TextUpDownValueControl);
@@ -79,9 +105,20 @@ private:
     //u32 scrollersCount; //0x72c
     PtmfHolder_2A<MenuInteractable, void, PushButton&, u32> onRightButtonClickHandler; //0x738
     PtmfHolder_2A<MenuInteractable, void, PushButton&, u32> onLeftButtonClickHandler; //0x74c
+    PtmfHolder_2A<SettingsPanel, void, u32, u32> onScrollerPressHandler; //A on a scroller, in place of UpDownControl::HandleClick
+    PtmfHolder_1A<SettingsPanel, void, u32> onNumberPickHandler; //the number pad's OK
+    s32 numberPadScroller; //the scroller the number pad is editing, -1 when it isn't open
 
     u8 radioSettings[Settings::Params::pageCount][Settings::Params::maxRadioCount];
     u8 scrollerSettings[Settings::Params::pageCount][Settings::Params::maxScrollerCount];
+    u8 radioControlCount; //radios and scrollers actually created: as many as the fullest sheet needs
+    u8 scrollerControlCount;
+    u8 hudOpenFrames[Settings::Params::maxScrollerCount]; //by HUD color picker: frames its Red, Green and Blue rows have been open, 0 when closed
+    //the rows are the HUD color page's: OnActivate laid them out for it. Not sheetIdx, which the arrows set to the next sheet while the
+    //last one's rows are still leaving
+    bool areHUDRowsShown;
+    s32 groupRowsSheet; //the same for a sheet with groups of rows: the sheet PlaceRows laid them out for, -1 for none
+    u8 groupOpenFrames[Settings::Params::rowGroupCount]; //frames each group of rows has been open, 0 when closed
 
     u32 bmgOffset;
 public:

@@ -76,6 +76,12 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
 
     this->rawBin = buffer;
     this->AdjustSections();
+    if(!ret) { //a new file: every page is new
+        this->InitNewPages(0);
+        this->InitNewUserPages(0);
+    }
+    this->MoveExtendedTeamsSettings();
+    this->MoveSettings();
     io->Overwrite(this->rawBin->header.fileSize, this->rawBin);
     io->Close();
 }
@@ -108,20 +114,163 @@ bool Mgr::HasTrophy(PulsarId id, TTMode mode) const {
     return this->HasTrophy(CupsConfig::sInstance->GetCRC32(id), mode);
 }
 
+//Settings are numbered radios first, then scrollers from Params::maxRadioCount (the enums in SettingsParam.hpp).
+//A Page only saves 6 of each, so the 7th and 8th radio/scroller of every page go in MiscParams' extraSettings; older files keep their values
+static const u32 extraRadioCount = Params::maxRadioCount - Page::radioCount;
+static const u32 extraScrollerCount = Params::maxScrollerCount - Page::scrollerCount;
+static const u32 extraSettingsPerPage = extraRadioCount + extraScrollerCount;
+//the last extra byte belongs to no page: the settings Mgr::MoveSettings has moved (SettingsMove). No version wrote it before (0 in every file)
+static const u32 movedSettingsIdx = MiscParams::extraSettingsSize - 1;
+static_assert(Params::pageCount * extraSettingsPerPage <= movedSettingsIdx, "MiscParams has no room for every page's extra settings");
+
+u8& Mgr::GetSettingByte(u32 pageIdx, u32 setting) const {
+    Page& page = this->rawBin->GetSection<PagesHolder>().pages[pageIdx];
+    u32 extraIdx;
+    if(setting < Params::maxRadioCount) {
+        if(setting < Page::radioCount) return page.radioSetting[setting];
+        extraIdx = setting - Page::radioCount;
+    }
+    else {
+        const u32 scrollerIdx = setting - Params::maxRadioCount;
+        if(scrollerIdx < Page::scrollerCount) return page.scrollSetting[scrollerIdx];
+        extraIdx = extraRadioCount + scrollerIdx - Page::scrollerCount;
+    }
+    return this->rawBin->GetSection<MiscParams>().extraSettings[pageIdx * extraSettingsPerPage + extraIdx];
+}
+
 u8 Mgr::GetSettingValue(Type type, u32 setting) const {
-    return this->rawBin->GetSection<PagesHolder>().pages[type].settings[setting];
+    return this->GetSettingByte(type, setting);
 }
 u8 Mgr::GetUserSettingValue(UserType type, u32 setting) const {
-    const PagesHolder& pagesHolder = this->rawBin->GetSection<PagesHolder>();
-    return pagesHolder.pages[type + pagesHolder.pulsarPageCount].settings[setting];
+    return this->GetSettingByte(type + this->rawBin->GetSection<PagesHolder>().pulsarPageCount, setting);
 }
 
 void Mgr::SetSettingValue(Type type, u32 setting, u8 value) {
-    this->rawBin->GetSection<PagesHolder>().pages[type].settings[setting] = value;
+    this->GetSettingByte(type, setting) = value;
 }
 void Mgr::SetUserSettingValue(UserType type, u32 setting, u8 value) {
-    PagesHolder& pagesHolder = this->rawBin->GetSection<PagesHolder>();
-    pagesHolder.pages[type + pagesHolder.pulsarPageCount].settings[setting] = value;
+    this->GetSettingByte(type + this->rawBin->GetSection<PagesHolder>().pulsarPageCount, setting) = value;
+}
+
+//a HUD color's picker set to preset, and its Custom color (Red, Green and Blue) set to that preset's color, to start from
+static void SetHUDColor(u8& picker, u8& red, u8& green, u8& blue, u8 preset) {
+    picker = preset;
+    const u8* color = Params::hudColorPresets[preset];
+    red = color[0];
+    green = color[1];
+    blue = color[2];
+}
+
+//Gives the pages from firstPage on, which the file didn't have, their first values: 0 for every setting, except the HUD colors, which
+//keep the presets the player had picked on the menu 2 page before the HUD color page (White for a new file, whose menu 2 page is new too).
+//Pages added to the file come with whatever the memory held, so they need this
+void Mgr::InitNewPages(u32 firstPage) {
+    PagesHolder& pages = this->rawBin->GetSection<PagesHolder>();
+    MiscParams& params = this->rawBin->GetSection<MiscParams>();
+    for(u32 page = firstPage; page < pages.pulsarPageCount; ++page) {
+        memset(&pages.pages[page], 0, sizeof(Page));
+        memset(&params.extraSettings[page * extraSettingsPerPage], 0, extraSettingsPerPage);
+        if(page != SETTINGSTYPE_HUDCOLOR) continue;
+        u8 top = this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_COLOR2);
+        if(top >= Params::hudColorPresetCount) top = HUDCOLOR_WHITE; //what the HUD showed
+        u8 bottom = this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_COLOR);
+        if(bottom >= Params::hudColorPresetCount) bottom = HUDCOLOR_BLACK;
+        SetHUDColor(this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_TOP), this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_TOP_RED),
+            this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_TOP_GREEN), this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_TOP_BLUE), top);
+        SetHUDColor(this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_BOTTOM), this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_BOTTOM_RED),
+            this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_BOTTOM_GREEN), this->GetSettingByte(page, SETTINGHUDCOLOR_SCROLL_BOTTOM_BLUE), bottom);
+    }
+}
+
+//Gives the user pages from firstUserPage on, which the file didn't have, 0 for every setting (Extended Teams' old page: off, not moved
+//yet). They come after the Pulsar pages, and their 7th/8th settings too, by the page's index
+void Mgr::InitNewUserPages(u32 firstUserPage) {
+    PagesHolder& pages = this->rawBin->GetSection<PagesHolder>();
+    MiscParams& params = this->rawBin->GetSection<MiscParams>();
+    for(u32 user = firstUserPage; user < pages.userPageCount; ++user) {
+        const u32 page = pages.pulsarPageCount + user;
+        memset(&pages.pages[page], 0, sizeof(Page));
+        memset(&params.extraSettings[page * extraSettingsPerPage], 0, extraSettingsPerPage);
+    }
+}
+
+//Extended Teams' settings had their own page (the user page SETTINGSTYPE_EXTENDEDTEAMS): on/off is on the host page now, Name Line and
+//Offline Team Size on menu 2. Once per file they take the values players had picked on the old page, 0 (Disabled, Team, 2 players) if
+//they never had it. That also clears what an older version had left in those bytes: the host page's row 4 was once "Start Worldwide", whose
+//OPTWW would read as Enabled, and Offline Team Size's scroller has the byte of menu 2's old HUD Color (Bottom) picker, which InitNewPages
+//has read by now if it needed it. Builds of 2026-12-10 moved them elsewhere first (OldExtendedTeamsMoved): a file one of them moved keeps
+//the values picked there. The old page keeps its values, after the Pulsar pages as before (Init has given the file its user pages)
+void Mgr::MoveExtendedTeamsSettings() {
+    const u32 oldPage = this->rawBin->GetSection<PagesHolder>().pulsarPageCount + SETTINGSTYPE_EXTENDEDTEAMS;
+    u8& moved = this->GetSettingByte(oldPage, OLDEXTENDEDTEAMS_RADIO_MOVED);
+    if(moved == OLDEXTENDEDTEAMS_MOVED) return;
+    u8& line = this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_EXTENDEDTEAMSLINE);
+    u8& players = this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_EXTENDEDTEAMSPLAYERS);
+    u8& hostLine = this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OLDEXTENDEDTEAMSLINE);
+    if(moved == OLDEXTENDEDTEAMS_MOVED_SIZE_RADIO) {
+        players = line; //Name Line's byte had the team size
+        line = hostLine;
+    }
+    else if(moved == OLDEXTENDEDTEAMS_MOVED_LINE_HOST) line = hostLine;
+    else {
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) = this->GetSettingByte(oldPage, OLDEXTENDEDTEAMS_RADIO_ENABLED);
+        line = this->GetSettingByte(oldPage, OLDEXTENDEDTEAMS_RADIO_LINE);
+        players = this->GetSettingByte(oldPage, OLDEXTENDEDTEAMS_SCROLL_PLAYERS);
+    }
+    hostLine = 0; //free again
+    moved = OLDEXTENDEDTEAMS_MOVED;
+}
+
+//A setting moved to another page takes, once per file, the value players had picked in its old place (0 in a new file). The old place
+//keeps it, so an older build still finds it there; a value picked since in the new place stays, as each move is marked done
+void Mgr::MoveSettings() {
+    u8& moved = this->rawBin->GetSection<MiscParams>().extraSettings[movedSettingsIdx];
+    if((moved & SETTINGSMOVE_INPUTDISPLAY) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_INPUT) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDINPUT);
+        moved |= SETTINGSMOVE_INPUTDISPLAY;
+    }
+    //Boot To Retro WFC takes the byte of menu 2's old HUD Color (Top) picker, which InitNewPages has read by now if it needed it
+    if((moved & SETTINGSMOVE_MISCPAGE) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_FASTMENUS) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDFASTMENUS);
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_DISABLEMUSIC) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDDISABLEMUSIC);
+        this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_BRSAR) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDBRSAR);
+        this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_BOOT) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_SCROLL_OLDBOOT);
+        moved |= SETTINGSMOVE_MISCPAGE;
+    }
+    //Host Online TT (in what became Game Mode's radio) takes the host page's row 5, where builds of 2026-12-10 had Name Line:
+    //MoveExtendedTeamsSettings, which Init runs first, has moved that out and cleared it
+    if((moved & SETTINGSMOVE_OTTPAGE) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OLDGAMEMODE) = this->GetSettingByte(SETTINGSTYPE_OTT, SETTINGOTT_OLDONLINE);
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO) = this->GetSettingByte(SETTINGSTYPE_OTT, SETTINGOTT_OLDALLOWCHANGECOMBO);
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTSOUNDS) = this->GetSettingByte(SETTINGSTYPE_OTT, SETTINGOTT_OLDMUTEPTANDPLAYERS);
+        moved |= SETTINGSMOVE_OTTPAGE;
+    }
+    //the KO radios take the bytes of the host page's old CC and Tracks settings, which nothing reads any more (Host KO in what is now
+    //SETTINGHOST_RADIO_OLDKO)
+    if((moved & SETTINGSMOVE_KOPAGE) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OLDKO) = this->GetSettingByte(SETTINGSTYPE_KO, SETTINGKO_OLDENABLED);
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_KOFINAL) = this->GetSettingByte(SETTINGSTYPE_KO, SETTINGKO_OLDFINAL);
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_KOPERRACE) = this->GetSettingByte(SETTINGSTYPE_KO, SETTINGKO_OLDKOPERRACE);
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_RACESPERKO) = this->GetSettingByte(SETTINGSTYPE_KO, SETTINGKO_OLDRACESPERKO);
+        moved |= SETTINGSMOVE_KOPAGE;
+    }
+    //Host Online TT and Host KO fused into Game Mode, in Host Online TT's byte: a bit for each that was on (an old Feather counts as on).
+    //After the two moves above, as it uses what they put there. Host KO's byte is free again
+    if((moved & SETTINGSMOVE_GAMEMODE) == 0) {
+        u8& gameMode = this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OLDGAMEMODE);
+        u8& hostKO = this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OLDKO);
+        gameMode = (gameMode != OTTSETTING_ONLINE_DISABLED ? HOSTGAMEMODE_OTT : 0) | (hostKO != KOSETTING_DISABLED ? HOSTGAMEMODE_KO : 0);
+        hostKO = 0;
+        moved |= SETTINGSMOVE_GAMEMODE;
+    }
+    //Game Mode from its radio to a scroller, after the fusion above: Normal, Online TT and KO keep their values, and anything else becomes
+    //Normal, OTT + KO (3: both bits), no longer offered, included, as 3 is Mogi on the scroller. The radio's byte is free again
+    if((moved & SETTINGSMOVE_GAMEMODESCROLLER) == 0) {
+        u8& oldGameMode = this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OLDGAMEMODE);
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_GAMEMODE) = oldGameMode <= HOSTGAMEMODE_KO ? oldGameMode : HOSTGAMEMODE_NORMAL;
+        oldGameMode = 0;
+        moved |= SETTINGSMOVE_GAMEMODESCROLLER;
+    }
 }
 
 void Mgr::AdjustSections() {
@@ -214,6 +363,8 @@ void Mgr::AdjustSectionsSizes() {
     MiscParams& srcParams = oldBin->GetSection<MiscParams>();
     TrophiesHolder& srcTrophiesHolder = oldBin->GetSection<TrophiesHolder>();
     GPSection& srcGp = oldBin->GetSection<GPSection>();
+    const u32 oldPulsarPageCount = srcPages.pulsarPageCount;
+    const u32 oldUserPageCount = srcPages.userPageCount;
 
     u32 newTrackCount = CupsConfig::sInstance->GetEffectiveTrackCount();
 
@@ -275,6 +426,8 @@ void Mgr::AdjustSectionsSizes() {
     buffer->header.fileSize = newSize;
     this->rawBin = buffer;
     delete oldBin;
+    if(this->pulsarPageCount > oldPulsarPageCount) this->InitNewPages(oldPulsarPageCount);
+    if(this->userPageCount > oldUserPageCount) this->InitNewUserPages(oldUserPageCount);
 }
 
 
@@ -282,40 +435,6 @@ Binary* Mgr::CreateFromOld(const Binary* old) {
     Binary* ret;
     const u32 version = old->header.version;
     if(version < 2) ret = nullptr;
-    /*
-        Da 4 a 5 il formato e' identico, e' cambiato solo il numero di pagine: e'
-        comparsa la prima user page (Extended Teams). Senza rigenerare il file,
-        GetUserSettingValue leggerebbe una pagina che nel salvataggio non esiste e
-        finirebbe dentro la sezione MISC.
-    */
-    else if(version == 4) {
-        const PagesHolder& oldPages = old->GetSection<PagesHolder>();
-        const MiscParams& oldParams = old->GetSection<MiscParams>();
-        const TrophiesHolder& oldTrophies = old->GetSection<TrophiesHolder>();
-        const GPSection& oldGp = old->GetSection<GPSection>();
-
-        const u32 keptPulsarPages = ut::Min(this->pulsarPageCount, oldPages.pulsarPageCount);
-        const u32 keptUserPages = ut::Min(this->userPageCount, oldPages.userPageCount);
-        const u32 trackCount = oldParams.trackCount;
-        const u32 size = this->GetSettingsBinSize(trackCount);
-
-        ret = IO::sInstance->Alloc<Binary>(size);
-        memset(ret, 0, size);
-        new(ret) Binary(this->pulsarPageCount, this->userPageCount, trackCount);
-
-        PagesHolder& pages = ret->GetSection<PagesHolder>();
-        memcpy(&pages.pages[0], &oldPages.pages[0], keptPulsarPages * sizeof(Page));
-        for(u32 i = 0; i < keptUserPages; ++i) {
-            pages.pages[this->pulsarPageCount + i] = oldPages.pages[oldPages.pulsarPageCount + i];
-        }
-
-        MiscParams& params = ret->GetSection<MiscParams>();
-        memcpy(&params, &oldParams, params.header.size);
-        TrophiesHolder& trophies = ret->GetSection<TrophiesHolder>();
-        memcpy(&trophies, &oldTrophies, trophies.header.size);
-        GPSection& gp = ret->GetSection<GPSection>();
-        memcpy(&gp, &oldGp, oldGp.header.size);
-    }
     else {
         const PagesHolderV1* oldPages;
         const MiscParams* oldParams;

@@ -16,7 +16,7 @@ public:
     void LoadAnimations(const char** animNames, const char* ctrName, const char* variant); //805c2f34
     BRCTRVariant* GetVariant(const char* variant); //805c3328 inlined
     void LoadVariant(BRCTRVariant* variants); //805c33a8
-    void LoadMessages(BRCTRVariant* variants); //805c2df8
+    void LoadMessages(BRCTRVariant* variants); //805c3470, called by Load at 805c2df8
     void LoadPictures(const char* folderName, BRCTRVariant* variants); //805c3550 inlined
     static int IsStringInArray(const char* str1, const char** stringArr, int* arrayIndex); //805c3218 returns 0 if match is found; arrayIndex will be the index of the match
     static int FindStringInArray(const char* str1, const char** stringArr); //805c32b0 returns -1 if no match, the index of the match if match is found

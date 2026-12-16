@@ -21,6 +21,8 @@ ExpVR::ExpVR() : comboButtonState(0) {
     this->onSettingsClick.ptmf = &ExpVR::OnSettingsButtonClick;
     this->onButtonSelectHandler.subject = this;
     this->onButtonSelectHandler.ptmf = &ExpVR::ExtOnButtonSelect;
+    this->onButtonDeselectHandler.subject = this;
+    this->onButtonDeselectHandler.ptmf = &ExpVR::ExtOnButtonDeselect;
 }
 
 kmWrite32(0x8064a61c, 0x60000000); //nop initControlGroup
@@ -50,6 +52,7 @@ void ExpVR::OnInit() {
     this->settingsButton.buttonId = 5;
     this->settingsButton.SetOnClickHandler(this->onSettingsClick, 0);
     this->settingsButton.SetOnSelectHandler(this->onButtonSelectHandler);
+    this->settingsButton.SetOnDeselectHandler(this->onButtonDeselectHandler);
     this->topSettingsPage = SettingsPanel::id;
 
     const Section* section = SectionMgr::sInstance->curSection;
@@ -148,6 +151,14 @@ void ExpVR::ExtOnButtonSelect(PushButton& button, u32 hudSlotId) {
     else {
         this->OnButtonClick(button, hudSlotId);
     }
+}
+
+//When the cursor leaves the settings button (for another button, or off them with the Wii Remote's pointer), the bottom bar gets back the
+//message VR::OnActivate gave it ("The next race is 150cc!" and such), which only the settings button's description replaces
+void ExpVR::ExtOnButtonDeselect(PushButton& button, u32 hudSlotId) {
+    if(button.buttonId != 5) return;
+    const Pages::SELECTStageMgr* stage = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
+    if(stage != nullptr) this->ctrlMenuBottomMessage.SetMessage(stage->GetInstructionBmgId());
 }
 
 void ExpVR::RandomizeComboVR(PushButton& randomComboButton, u32 hudSlotId) {
@@ -376,6 +387,8 @@ end:
 kmCall(0x8084e670, LoadCorrectPageAfterDrift);
 
 void SettingsPanel::BeforeControlUpdate() {
+    this->AnimateHUDRows(); //SettingsPanel.cpp
+    this->AnimateRowGroups();
     SectionId id = SectionMgr::sInstance->curSection->sectionId;
     bool isVotingSection = (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) 
     || (id == SECTION_P1_WIFI_VS_VOTING);

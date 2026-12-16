@@ -72,7 +72,7 @@ public:
     void CreateSectionPages(SectionId sectionId); //8062c3a4 idk why the gap in addresses
     void AddInitialLayers(SectionId sectionId); //80630094 initial layers for this section
     static SceneId GetSceneId(SectionId id); //80631588
-    static const char* GetArchiveName(); //80631734
+    static const char* GetArchiveName(SectionId id); //80631734 the section's UI archive without .szs ("/Scene/UI/MenuSingle" e.g.), nullptr for some
     static bool HasBackModel(SectionId id); //80631a58
     static bool HasDriverModel(); //80631af8
     static const char* GetPageName(PageId id); //80631bf0 doesn't seem to work
