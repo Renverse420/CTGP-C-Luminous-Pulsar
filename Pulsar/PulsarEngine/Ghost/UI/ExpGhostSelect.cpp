@@ -4,6 +4,7 @@
 #include <MarioKartWii/UI/Page/Menu/CourseSelect.hpp>
 #include <Ghost/UI/ExpGhostSelect.hpp>
 #include <Ghost/GhostManager.hpp>
+#include <Extensions/SP/SaveStateManager.hpp>
 #include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 
@@ -246,6 +247,12 @@ void BeforeEntranceAnimations(Pages::TTSplits* page) {
 
     //Finish Time Leaderboard check and request
     else {
+        //a run in which a state was loaded or the item wheel used: no record, no trophy and no ghost (Extensions/SP)
+        if (SP::IsRunUsed()) {
+            sectionParams->leaderboardPosition = -1;
+            page->savedGhostMessage.SetMessage(UI::BMG_SAVESTATE_NO_GHOST);
+            return;
+        }
         Ghosts::Mgr* manager = Ghosts::Mgr::sInstance;
         bool hasFlap = false;
         manager->entry = entry;

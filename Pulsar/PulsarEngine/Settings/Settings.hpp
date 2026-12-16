@@ -58,6 +58,7 @@ private:
 public:
     Mgr() : rawBin(nullptr) {}
     static const Mgr& Get() { return *sInstance; }
+    static bool IsLoaded() { return sInstance != nullptr && sInstance->rawBin != nullptr; } //the settings file is read: code that may run before it asks first
 
     bool HasTrophy(u32 crc32, TTMode mode) const;
     bool HasTrophy(PulsarId id, TTMode mode) const;
@@ -99,6 +100,12 @@ public:
     static void ChangeSetting(Type type, u32 setting, u8 value) {
         sInstance->SetSettingValue(type, setting, value);
         sInstance->Update();
+    }
+    //a setting no settings hook reads, changed mid-race (the time trial pause menu's Item Wheel): set and the file saved, without running the
+    //hooks (one of them sets the music's volume)
+    static void SaveSetting(Type type, u32 setting, u8 value) {
+        sInstance->SetSettingValue(type, setting, value);
+        sInstance->RequestSave();
     }
     static void Create();
 

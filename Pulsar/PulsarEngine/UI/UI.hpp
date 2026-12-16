@@ -287,6 +287,18 @@ enum BMG {
     BMG_ONLINE_MODE_DIRECTJOIN = 0x2b22,
     BMG_ONLINE_MODE_FAILED = 0x2b23, //the mode picked couldn't be set: the game stays on the main menu
 
+    //save states and the item wheel in time trials (Extensions/SP): the pause menu's buttons (RaceAssets' PauseMenuTimeAttackSP) and the
+    //time trial's end when the run used them
+    BMG_SAVESTATE_SAVE = 0x2c00,
+    BMG_SAVESTATE_LOAD = 0x2c01,
+    BMG_SAVESTATES_OFF = 0x2c02, //the pause menu's Save States & Item Wheel switch
+    BMG_SAVESTATES_ON = 0x2c03,
+    BMG_SAVESTATE_NO_GHOST = 0x2c04,
+    BMG_ITEMWHEEL_HELP_GCN = 0x2c05, //the pause menu's line under the buttons while Save States & Item Wheel is selected: the button on that controller
+    BMG_ITEMWHEEL_HELP_CLASSIC = 0x2c06,
+    BMG_ITEMWHEEL_HELP_NUNCHUCK = 0x2c07,
+    BMG_ITEMWHEEL_HELP_WHEEL = 0x2c08,
+
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
     BMG_OTTWW_START_MESSAGE = 0x6921,

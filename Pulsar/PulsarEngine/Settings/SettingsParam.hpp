@@ -173,6 +173,9 @@ enum Menu2Settings {
     //Name Line: ExtendedTeamsLine. A build of 2026-12-10 had Offline Team Size in this byte (Mgr::MoveExtendedTeamsSettings)
     SETTINGMENU2_RADIO_EXTENDEDTEAMSLINE = 4,
     SETTINGMENU2_RADIO_BRSAR = 5, //BRSAR Patching: MenuSettingBrsar, from the menu page (Mgr::MoveSettings)
+    //6: Save States in Beta 77 only (2026-12-15, taken out the same day): a save may still hold its 1 there, nothing reads it
+    //7: the time trial pause menu's Item Wheel (Betas 79-82), then its Save States & Wheel switch (Betas 83-84): a save may still hold
+    //its 1 there, nothing reads it (the switch is off at each game start since Beta 85, Extensions/SP)
 
     //Offline Team Size: ExtendedTeamsPlayers. It has the byte of HUD Color (Bottom)'s old picker, SETTINGMENU2_SCROLL_COLOR
     SETTINGMENU2_SCROLL_EXTENDEDTEAMSPLAYERS = 0 + Settings::Params::maxRadioCount,
