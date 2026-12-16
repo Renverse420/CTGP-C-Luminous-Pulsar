@@ -120,8 +120,15 @@ public:
     MatchingMessageWindow messageWindow; //0x54
     CountDownTimerControl countdownControl; //0x1c8
     CountDown countdown; //0x344
-    u8 unknown_0x350[0x360 - 0x350];
-    PageId nextPageId;
+    //OnActivate dispatches on roleState: 0 -> Controller::StartRoom(localPlayerCount),
+    //1 -> Controller::JoinRoom(friendIdx, localPlayerCount), 2/3 -> re-form room after a race
+    //(no network call). OnInit sets it to -1 (or 2/3 for the FROM_FROOM_RACE sections).
+    u32 roleState; //0x350 0 host, 1 guest, 2 host reconnect, 3 guest reconnect, -1 undecided
+    u32 friendIdx; //0x354 roster index handed to JoinRoom
+    u8 localPlayerCount; //0x358 set by OnInit from the section id
+    u8 padding[3];
+    u32 phase; //0x35c 0 hosting, 1 joining, 2 reconnect, 3 matched, 4 starting, 5 exiting, 6 cantJoin, 7 disconnect
+    PageId nextPageId; //0x360
 };
 size_assert(FriendRoomWaiting, 0x364);
 

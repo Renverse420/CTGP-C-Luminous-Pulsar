@@ -14,6 +14,7 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <core/egg/DVD/DvdRipper.hpp>
 #include <core/System/SystemManager.hpp>
+#include <core/rvl/os/OS.hpp>
 #include <Network/PacketExpansion.hpp>
 #include <IO/SZSFile.hpp>
 

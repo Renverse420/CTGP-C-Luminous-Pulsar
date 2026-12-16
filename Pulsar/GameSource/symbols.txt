@@ -1629,6 +1629,45 @@ OnModeButtonClick__Q25Pages18FriendRoomMessagesFR10PushButtonUi = 0x805dcd78
 #FriendRoomWaiting
 StartRoom__Q25Pages17FriendRoomWaitingFv = 0x805de090
 
+#Direct Join: the main menu's question (UI/OnlineModePopup, Network/OnlineMode)
+OSSleepTicks = 0x801aaca8
+OnButtonClick__Q25Pages8MainMenuFR10PushButtonUi = 0x8085110c
+
+#Direct Join (DirectJoin/, Network/DirectJoinHooks.cpp), as in the pack it comes from
+SOClose = 0x801ed0e4
+DWCi_GT2Startup = 0x800d2808
+DWC_SetupGameServer = 0x800d1984
+DWC_ConnectToGameServerAsync = 0x800d1ab4
+DWC_ConnectToGameServerFromGroupID = 0x800d2ba0
+DWCi_SendResvCommand = 0x800deddc
+DWCi_StartMatch = 0x800e73a8
+DWCi_GetMathRand32 = 0x800cded8
+DWCi_HandleSBError = 0x800e2990
+DWCi_HandleGT2Error = 0x800d2e4c
+ServerBrowserSendMessageToServerA = 0x8011e2ac
+CreateUserData__3DWCFPQ23DWC11AccUserDataUi = 0x800ebf9c
+CheckUserData__3DWCFPCQ23DWC11AccUserData = 0x800ebfd4
+ComputeSum__14NumericEditBoxFv = 0x805ca068
+AfterControlUpdate__Q25Pages17FriendRoomWaitingFv = 0x805dd7c4
+AddPageLayerAnimated__7SectionF6PageIdUi = 0x80623228
+RemovePageLayers__7SectionFUi = 0x806232e8
+OnDeactivate__Q25Pages10WFCConnectFv = 0x80646e00
+AfterControlUpdate__Q25Pages10WFCConnectFv = 0x80646eb0
+GetNextPage__Q25Pages10WFCConnectCFv = 0x806478c4
+OnDisconnect__Q25Pages10WFCConnectFv = 0x80647db8
+JoinRoom__Q25RKNet10ControllerFUiUi = 0x80656704
+StartRoom__Q25RKNet10ControllerFUi = 0x806567d8
+
+#GlobePage (vtable 808b93b0: these are all of its overrides, the rest is Page's)
+__ct__Q25Pages5GlobeFv = 0x805e422c
+__dt__Q25Pages5GlobeFv = 0x805e4318
+OnInit__Q25Pages5GlobeFv = 0x805e439c
+OnActivate__Q25Pages5GlobeFv = 0x805e45bc
+BeforeEntranceAnimations__Q25Pages5GlobeFv = 0x805e46c0
+BeforeExitAnimations__Q25Pages5GlobeFv = 0x805e46c4
+AfterControlUpdate__Q25Pages5GlobeFv = 0x805e46c8
+GetRuntimeTypeInfo__Q25Pages5GlobeCFv = 0x805e6b14
+
 #GhostManager
 __ct__Q25Pages12GhostManagerFv = 0x805e0c38
 __dt__Q25Pages12GhostManagerFv = 0x805e0cb8
