@@ -31,6 +31,7 @@
 - The menu archives (the 7 menu archives, Earth, the background model, the globe and the boot screen) are read from one file, `Binaries/LumMenus.pul`. Each is used only when the player's own file is the original.
 - Korean disc support: region map fixes, Korean menu archives, a font fallback, and Direct Join.
 - Less memory used at startup. The WiiLink payload's buffers are reserved after boot, which fixes a boot crash.
+- The loader (`Pulsar/loader/`, which builds Loader.pul; after Retro Rewind's) reads the code file into MEM2 and gives that memory back right away, so startup takes about half the system heap it did.
 ## 2026-12-11: Luminous Redux update
 
 ### Online play
