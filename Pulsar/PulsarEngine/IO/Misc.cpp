@@ -1,24 +1,468 @@
 #include <kamek.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <MarioKartWii/Scene/GameScene.hpp>
+#include <core/rvl/dvd/dvd.hpp>
+#include <core/rvl/OS/OS.hpp>
+#include <core/egg/Decomp.hpp>
+#include <core/egg/DVD/DvdRipper.hpp>
+#include <core/System/SystemManager.hpp>
+#include <core/nw4r/ut/Misc.hpp>
+#include <include/c_string.h>
 #include <PulsarSystem.hpp>
 
 namespace Pulsar {
 
-//Adds a 3rd UI (menu or race) and a 3rd common to the relevant archive holders, which will contain custom pulsar assets
+/*The pack's menu archives (2026-12-14): one file, Binaries\LumMenus.pul (/Binaries/LumMenus.pul, made by .claude\tools\packconfig\
+menu_container_build.ps1 from the archives in Desktop\Pulsar\input_menus), from which LoadFromMenus builds an archive when a menu
+needs one. Also the menus' background models (/Scene/Model/Backmodel.szs) and the globe's (/Scene/Model/Earth.szs), and the globe
+itself (/contents/globe.arc's earth.brres.LZ, which the game streams from the disc: LoadEarthLZ), each the pack's only when the
+disc's file is the original. The boot screen (Strap) too, since Beta 68: RipFromDiscHook. The 17 menu videos the pack leaves blank:
+RequestMovie. Until 2026-12-14 the XML put the pack's whole archives in the place of the game's, so a player's own archive and the pack's
+could not both be there. The UI holder has 4 archives, the common holder 3:
+  [0] the menu's own, /Scene/UI/<Menu>.szs      for Title, Race, Globe, Channel, MenuSingle, MenuOther the pack's when the disc's is the
+                                                 game's original, otherwise the disc's (the player's own, through My Stuff)
+  [1] its language one, <Menu>_<lang>.szs        for Title and Race the pack's (Language) when the disc's is an original
+  [2] /UIAssets.szs (menus), /RaceAssets.szs (race)
+  [3] when [0] or [1] is the player's own: what the pack's pages need on top of it (<Menu>Added, <Menu>LangAdded or <Menu>AllAdded,
+      files the game's archives lack); otherwise Empty (a layout link needs an archive)
+A player's own archive is used as it is: the game's archive and the pack's changes to it can't both be in memory (the Title menu's
+take about 8 MB more than it has free). The game's archives have the same size on the Japanese, European and US discs; another size
+is someone else's archive. Searching is as before: [3] only has paths the game's archives lack.
+The Korean disc (since 2026-12-15) names its menu archives <Menu>_R.szs (the base) and <Menu>_K.szs (Korean, loaded first), its own sizes,
+and keeps many of the base's files in its language archives instead. On it the pack's base archives (from the other discs' files) take
+the place of its _R ones as above, Language that of Title_K and Race_K, and for the other menus <Menu>Ko, the Korean archive's texts
+alone (message/*.bmg): the whole Korean archive next to the pack's base would hold its copies of the base's files twice (1.5 MB more
+in MenuSingle and Channel) and, searched before the base, would hide the pack's changes to them. The game finds the files it asks
+for in the last archive that has them ([3] first). Its fonts: the Korean game loads kart_font_korea.brfnt and its layouts still name
+kart_kanji_font.brfnt, as the pack's do; the Korean font has every ASCII character the pack's texts use
+Without LumMenus.pul (an older pack), the game's archives and UIAssets in [3].*/
 kmWrite32(0x8052a108, 0x38800003); //Add one archive to CommonArchiveHolder
-kmWrite32(0x8052a188, 0x38800003); //Add one archive to UIArchiveHolder
+kmWrite32(0x8052a188, 0x38800004); //Add two archives to UIArchiveHolder
+
+struct PackMenu {
+    const char* name;
+    u32 originalSize;
+    bool hasLanguage; //the pack's Language takes the place of its language archives
+    u32 koreanSize; //the Korean disc's <Menu>_R.szs
+    u32 koreanLanguageSize; //and its <Menu>_K.szs: Language or <Menu>Ko in its place
+};
+static const PackMenu packMenus[] = {
+    { "Title", 1721264, true, 1679455, 399685 }, { "Race", 999175, true, 999175, 269565 }, { "Globe", 685243, false, 641695, 94220 },
+    { "Channel", 2202957, false, 1753919, 529915 }, { "MenuSingle", 1331300, false, 1131230, 416092 },
+    { "MenuOther", 1922488, false, 1878801, 116923 }
+};
+static bool IsKoreanDisc() { return *reinterpret_cast<const char*>(0x80000003) == 'K'; } //the disc's id, RMCK
+//Title_<lang> and Race_<lang>: E F G I S (Europe), U M Q (US), J
+static const u32 titleLanguageSizes[] = { 307364, 308140, 309190, 308234, 308199, 307162, 308556, 309266, 306065 };
+static const u32 raceLanguageSizes[] = { 238902, 319398, 234886, 272955, 283517, 238490, 289275, 327504, 235166 };
+
+static const char uiAssets[] = "/UIAssets.szs";
+static const char raceAssets[] = "/RaceAssets.szs";
+
+static const PackMenu* loadingMenu = nullptr; //the pack's menu whose archives the UI holder is loading
+static bool isPlayersBase = false; //its [0] is the player's own
+static bool isPlayersLanguage = false; //its [1] is
+
+//LumMenus.pul (big endian): a header, the archives, the runs (each a Yaz0 stream unpacked at an offset of the archive), then the data
+static const char menusFile[] = "/Binaries/LumMenus.pul"; //Binaries\LumMenus.pul, through the XML's Binaries folder (LumMenus.bin with an XML line of its own in Betas 63-68)
+static const u32 menusMagic = 0x4C554D4D; //LUMM
+struct MenusHeader {
+    u32 magic;
+    u32 version;
+    u32 archiveCount;
+    u32 runCount;
+};
+struct MenusArchive {
+    char name[16];
+    u32 headerOffset; //the U8 header and file table, read as they are to the archive's start
+    u32 headerSize;
+    u32 imageSize; //the archive in memory
+    u32 firstRun;
+    u32 runCount;
+    u32 maxRunSize; //its largest run, packed
+    u32 padding[2];
+};
+struct MenusRun {
+    u32 srcOffset; //in LumMenus.pul, packed
+    u32 srcSize;
+    u32 dstOffset; //in the archive, unpacked
+    u32 dstSize;
+};
+//a run stored as it is (not Yaz0): the top bit of srcSize (version 2)
+static const u32 storedRun = 0x80000000;
+static const u32 u8Magic = 0x55AA382D;
+static const u32 yaz0Magic = 0x59617A30;
+
+//Builds the archive called name from LumMenus.pul in file's place, as ArchiveFile::Load would have loaded an .szs: the archive from
+//mountHeap (freed by ArchiveFile::Unmount), the packed runs one at a time in workHeap as the game's compressed file was. False without
+static bool LoadFromMenus(ArchiveFile* file, const char* name, EGG::Heap* mountHeap, s32 allocDirection, EGG::Heap* workHeap) {
+    if(file->status != ARCHIVE_STATUS_NONE) return false; //as ArchiveFile::Load, which loads nothing then
+    DVD::FileInfo info;
+    if(!DVD::Open(menusFile, &info)) return false;
+    EGG::Heap* work = workHeap != nullptr ? workHeap : mountHeap;
+    bool isDone = false;
+    u8* tables = nullptr;
+    u8* image = nullptr;
+    u8* packed = nullptr;
+    const MenusArchive* archive = nullptr;
+    MenusHeader* header = EGG::Heap::alloc<MenusHeader>(0x20, -0x20, work);
+    if(header != nullptr && DVD::ReadPrio(&info, header, 0x20, 0, 2) >= 0x20 && header->magic == menusMagic && (header->version == 1 || header->version == 2)
+        && header->archiveCount <= 64 && header->runCount <= 4096) {
+        const u32 tablesSize = nw4r::ut::RoundUp(sizeof(MenusHeader) + header->archiveCount * sizeof(MenusArchive) + header->runCount * sizeof(MenusRun), 0x20);
+        tables = EGG::Heap::alloc<u8>(tablesSize, -0x20, work);
+        if(tables != nullptr && DVD::ReadPrio(&info, tables, tablesSize, 0, 2) >= static_cast<s32>(tablesSize)) {
+            const MenusArchive* archives = reinterpret_cast<const MenusArchive*>(tables + sizeof(MenusHeader));
+            const MenusRun* runs = reinterpret_cast<const MenusRun*>(&archives[header->archiveCount]);
+            for(u32 i = 0; i < header->archiveCount; ++i) if(strncmp(archives[i].name, name, sizeof(archives[i].name)) == 0) archive = &archives[i];
+            if(archive != nullptr && archive->firstRun + archive->runCount <= header->runCount && archive->headerSize <= archive->imageSize
+                && (archive->headerSize & 0x1F) == 0 && (archive->imageSize & 0x1F) == 0) {
+                image = EGG::Heap::alloc<u8>(archive->imageSize, allocDirection < 0 ? -0x20 : 0x20, mountHeap);
+                if(archive->maxRunSize > 0) packed = EGG::Heap::alloc<u8>(archive->maxRunSize, -0x20, work);
+                if(image != nullptr && (packed != nullptr || archive->maxRunSize == 0)
+                    && DVD::ReadPrio(&info, image, archive->headerSize, archive->headerOffset, 2) >= static_cast<s32>(archive->headerSize)
+                    && *reinterpret_cast<const u32*>(image) == u8Magic) {
+                    isDone = true;
+                    for(u32 r = archive->firstRun; r < archive->firstRun + archive->runCount; ++r) {
+                        const MenusRun& run = runs[r];
+                        const bool isStored = (run.srcSize & storedRun) != 0;
+                        const u32 srcSize = run.srcSize & ~storedRun;
+                        if((srcSize & 0x1F) != 0 || (run.dstOffset & 0x1F) != 0 || run.dstOffset < archive->headerSize || run.dstSize > archive->imageSize - run.dstOffset) {
+                            isDone = false;
+                            break;
+                        }
+                        if(isStored) { //straight into place
+                            if(srcSize != run.dstSize || DVD::ReadPrio(&info, image + run.dstOffset, srcSize, run.srcOffset, 2) < static_cast<s32>(srcSize)) {
+                                isDone = false;
+                                break;
+                            }
+                            continue;
+                        }
+                        if(srcSize > archive->maxRunSize || DVD::ReadPrio(&info, packed, srcSize, run.srcOffset, 2) < static_cast<s32>(srcSize)
+                            || reinterpret_cast<const u32*>(packed)[0] != yaz0Magic || reinterpret_cast<const u32*>(packed)[1] != run.dstSize) {
+                            isDone = false;
+                            break;
+                        }
+                        EGG::Decomp::decodeSZS(packed, image + run.dstOffset);
+                    }
+                }
+            }
+        }
+    }
+    if(packed != nullptr) EGG::Heap::free(packed, work);
+    if(tables != nullptr) EGG::Heap::free(tables, work);
+    if(header != nullptr) EGG::Heap::free(header, work);
+    DVD::Close(&info);
+    if(!isDone) {
+        if(image != nullptr) EGG::Heap::free(image, mountHeap);
+        if(archive != nullptr) OS::Report("Pulsar: %s in %s could not be read\n", name, menusFile);
+        return false;
+    }
+    file->rawArchive = image;
+    file->archiveSize = archive->imageSize;
+    file->archiveHeap = mountHeap;
+    file->Mount(mountHeap);
+    OS::Report("Pulsar: %s from %s\n", name, menusFile);
+    return true;
+}
+
+//The models and the globe: the pack's from LumMenus.pul when the disc's file has the original's size (the same on the three discs)
+struct PackFile {
+    const char* path; //the end of the path the game asks for, case ignored
+    const char* name; //in LumMenus.pul
+    u32 originalSize;
+};
+static const PackFile packFiles[] = {
+    { "Scene/Model/Backmodel.szs", "Backmodel", 238583 }, { "Scene/Model/Earth.szs", "Earth", 156240 }
+};
+static char ToLower(char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; }
+static const PackFile* GetPackFile(const char* path) {
+    const u32 length = strlen(path);
+    for(u32 i = 0; i < sizeof(packFiles) / sizeof(packFiles[0]); ++i) {
+        const u32 end = strlen(packFiles[i].path);
+        if(length < end) continue;
+        const char* tail = path + length - end;
+        u32 j = 0;
+        while(j < end && ToLower(tail[j]) == ToLower(packFiles[i].path[j])) ++j;
+        if(j == end && (tail == path || tail[-1] == '/')) return &packFiles[i];
+    }
+    return nullptr;
+}
+static u32 GetDiscSize(const char* path);
+static bool LoadPackFile(ArchiveFile* file, const char* path, EGG::Heap* mountHeap, s32 allocDirection, EGG::Heap* workHeap) {
+    const PackFile* pack = GetPackFile(path);
+    if(pack == nullptr || GetDiscSize(path) != pack->originalSize) return false; //not one of them, or the player's own
+    return LoadFromMenus(file, pack->name, mountHeap, allocDirection, workHeap);
+}
+
+//Where a file of an archive of LumMenus.pul lies in LumMenus.pul: only in a run stored as it is (the globe's earth.brres.LZ, already
+//compressed), so that the game can read it from there itself. The file by its name, in any folder, case ignored
+static bool FindInMenus(const char* archiveName, const char* fileName, EGG::Heap* work, u32& offset, u32& size) {
+    DVD::FileInfo info;
+    if(!DVD::Open(menusFile, &info)) return false;
+    bool isFound = false;
+    u8* tables = nullptr;
+    u8* fst = nullptr;
+    MenusHeader* header = EGG::Heap::alloc<MenusHeader>(0x20, -0x20, work);
+    if(header != nullptr && DVD::ReadPrio(&info, header, 0x20, 0, 2) >= 0x20 && header->magic == menusMagic && header->version == 2
+        && header->archiveCount <= 64 && header->runCount <= 4096) {
+        const u32 tablesSize = nw4r::ut::RoundUp(sizeof(MenusHeader) + header->archiveCount * sizeof(MenusArchive) + header->runCount * sizeof(MenusRun), 0x20);
+        tables = EGG::Heap::alloc<u8>(tablesSize, -0x20, work);
+        if(tables != nullptr && DVD::ReadPrio(&info, tables, tablesSize, 0, 2) >= static_cast<s32>(tablesSize)) {
+            const MenusArchive* archives = reinterpret_cast<const MenusArchive*>(tables + sizeof(MenusHeader));
+            const MenusRun* runs = reinterpret_cast<const MenusRun*>(&archives[header->archiveCount]);
+            const MenusArchive* archive = nullptr;
+            for(u32 i = 0; i < header->archiveCount; ++i) if(strncmp(archives[i].name, archiveName, sizeof(archives[i].name)) == 0) archive = &archives[i];
+            if(archive != nullptr && archive->firstRun + archive->runCount <= header->runCount && (archive->headerSize & 0x1F) == 0 && archive->headerSize >= 0x40) {
+                fst = EGG::Heap::alloc<u8>(archive->headerSize, -0x20, work);
+                if(fst != nullptr && DVD::ReadPrio(&info, fst, archive->headerSize, archive->headerOffset, 2) >= static_cast<s32>(archive->headerSize)
+                    && *reinterpret_cast<const u32*>(fst) == u8Magic) {
+                    const u32 rootOffset = reinterpret_cast<const u32*>(fst)[1];
+                    const u32* nodes = reinterpret_cast<const u32*>(fst + rootOffset);
+                    const u32 count = nodes[2];
+                    const char* names = reinterpret_cast<const char*>(fst + rootOffset + count * 12);
+                    const u32 nameLength = strlen(fileName);
+                    for(u32 n = 1; n < count && !isFound && rootOffset + (count * 12) <= archive->headerSize; ++n) {
+                        const u32* node = &nodes[n * 3];
+                        if((node[0] >> 24) != 0) continue; //a folder
+                        const char* name = names + (node[0] & 0xFFFFFF);
+                        if(reinterpret_cast<const u8*>(name) >= fst + archive->headerSize - nameLength) continue;
+                        u32 j = 0;
+                        while(j < nameLength && ToLower(name[j]) == ToLower(fileName[j])) ++j;
+                        if(j != nameLength || name[j] != '\0') continue;
+                        for(u32 r = archive->firstRun; r < archive->firstRun + archive->runCount; ++r) {
+                            const MenusRun& run = runs[r];
+                            if((run.srcSize & storedRun) == 0 || node[1] < run.dstOffset || node[1] + node[2] > run.dstOffset + run.dstSize) continue;
+                            offset = run.srcOffset + (node[1] - run.dstOffset);
+                            size = node[2];
+                            isFound = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if(fst != nullptr) EGG::Heap::free(fst, work);
+    if(tables != nullptr) EGG::Heap::free(tables, work);
+    if(header != nullptr) EGG::Heap::free(header, work);
+    DVD::Close(&info);
+    return isFound;
+}
+
+//The globe: ArchiveMgr::LoadEarthBrres (3 of them) reads /contents/globe.arc's file table from the disc and streams its earth.brres.LZ
+//from there, unpacking it as it reads. When the disc's globe.arc is the original, the pack's from LumMenus.pul instead
+static const u32 globeArcSize = 10328143;
+static void* LoadEarthLZ(const char* path, EGG::StreamDecompLZ* stream, void* buffer, EGG::Heap* heap, EGG::DvdRipper::EAllocDirection allocDirection,
+    u32 offset, u32 size, u32 r10) {
+    u32 menusOffset = 0, menusSize = 0;
+    if(GetDiscSize(path) == globeArcSize && FindInMenus("GlobeArc", "earth.brres.LZ", heap, menusOffset, menusSize)) {
+        OS::Report("Pulsar: the globe from %s\n", menusFile);
+        path = menusFile;
+        offset = menusOffset;
+        size = menusSize;
+    }
+    return EGG::DvdRipper::LoadToMainRAMLZDecomp(path, stream, buffer, heap, allocDirection, offset, size, r10);
+}
+//The menus' videos the pack leaves blank (until Beta 66 the XML put menus\Noview.thp, random bytes, in their place, so that the movie
+//player couldn't prepare them and nothing showed): MovieManager::RequestPrepare copies the path it is given (its strncpy, here) for its
+//task thread, which opens it; it gets /LumMenus.pul instead, no THP either, and gives up the same way. Only when the disc's video is the
+//game's original (the same size on the Japanese, European and US discs): a video of the player's own still plays
+struct BlankVideo {
+    const char* path; //the end of the path, case ignored
+    u32 originalSize;
+};
+static const BlankVideo blankVideos[] = {
+    { "thp/battle/battle_cup_select.thp", 24902032 }, { "thp/battle/battle_retro.thp", 40236880 }, { "thp/battle/battle_select.thp", 19430320 },
+    { "thp/battle/battle_wii.thp", 40324144 }, { "thp/button/indiv_team.thp", 26297744 }, { "thp/button/multi_top.thp", 44987792 },
+    { "thp/button/single_top.thp", 30509776 }, { "thp/course/banana.thp", 20162128 }, { "thp/course/cup_select.thp", 41433232 },
+    { "thp/course/flower.thp", 20236976 }, { "thp/course/kinoko.thp", 20223184 }, { "thp/course/konoha.thp", 20284816 },
+    { "thp/course/koura.thp", 20207216 }, { "thp/course/special.thp", 20215984 }, { "thp/course/star.thp", 20188240 },
+    { "thp/course/thunder.thp", 20185360 }, { "thp/title/top_menu.thp", 29089296 }
+};
+static bool PathEndsWith(const char* path, const char* tail) {
+    const u32 length = strlen(path), end = strlen(tail);
+    if(length < end) return false;
+    const char* from = path + length - end;
+    for(u32 j = 0; j < end; ++j) if(ToLower(from[j]) != ToLower(tail[j])) return false;
+    return from == path || from[-1] == '/';
+}
+static char* RequestMovie(char* dest, const char* path, size_t size) {
+    for(u32 i = 0; i < sizeof(blankVideos) / sizeof(blankVideos[0]); ++i) {
+        if(!PathEndsWith(path, blankVideos[i].path)) continue;
+        if(GetDiscSize(path) == blankVideos[i].originalSize && GetDiscSize(menusFile) != 0) path = menusFile;
+        break;
+    }
+    return strncpy(dest, path, size);
+}
+kmCall(0x80529e24, RequestMovie);
+
+//The boot screen: StrapScene::enter reads /Boot/Strap/<region>/<language>.szs (Yaz0) with SystemManager::RipFromDisc before the game's
+//module is linked. This code is there already (the loader takes it in at the end of EGG::TSystem::InitMemory and applies its patches to
+//main.dol at once, those to StaticR after the link), but nothing of StaticR may be used yet: only main.dol's functions below. When the
+//disc's file is an original (until Beta 68 the XML put menus\Strap.szs in the place of all 10), LumMenus.pul's strap.szs, stored as it
+//is, in a buffer of the size and heap RipFromDisc would have given; a boot screen of the player's own is read as usual
+static const u32 strapSizes[] = { //Europe: Dutch, English, French, German, Italian, Spanish; US: English (French and Spanish as Europe's); Japan;
+    304878, 299969, 317803, 326932, 305184, 305751, 290147, 318534, 141552 //Korea (kr/Korean.szs: 4:3 pictures only, the pack's has both)
+};
+static bool IsStrapPath(const char* path) {
+    static const char folder[] = "/boot/strap/";
+    for(const char* c = path; *c != '\0'; ++c) {
+        u32 j = 0;
+        while(folder[j] != '\0' && ToLower(c[j]) == folder[j]) ++j;
+        if(folder[j] == '\0') return true;
+    }
+    return false;
+}
+//SystemManager::RipFromDisc(path, heap, allocFromHead, size), whole: the game's goes straight on to RipFromDiscImpl, as this does
+static void* RipFromDiscHook(const char* path, EGG::Heap* heap, bool allocFromHead, u32* size) {
+    if(IsStrapPath(path)) {
+        const u32 discSize = GetDiscSize(path);
+        bool isOriginal = false;
+        for(u32 i = 0; i < sizeof(strapSizes) / sizeof(strapSizes[0]); ++i) if(strapSizes[i] == discSize) isOriginal = true;
+        u32 offset = 0, length = 0;
+        DVD::FileInfo info;
+        if(isOriginal && FindInMenus("Strap", "strap.szs", heap, offset, length) && DVD::Open(menusFile, &info)) {
+            const u32 rounded = nw4r::ut::RoundUp(length, 0x20);
+            void* buffer = EGG::Heap::alloc(rounded, allocFromHead ? 0x20 : -0x20, heap);
+            const bool isRead = buffer != nullptr && DVD::ReadPrio(&info, buffer, rounded, offset, 2) >= static_cast<s32>(length);
+            DVD::Close(&info);
+            if(isRead) {
+                if(size != nullptr) *size = length;
+                OS::Report("Pulsar: the boot screen from %s\n", menusFile);
+                return buffer;
+            }
+            if(buffer != nullptr) EGG::Heap::free(buffer, heap);
+        }
+    }
+    return SystemManager::sInstance->RipFromDiscImpl(path, heap, allocFromHead, size, nullptr);
+}
+kmBranch(0x8000b5c8, RipFromDiscHook);
+
+/*
+The boot screen ends at the first button press after its first second (StrapScene::calc, which asks StrapScene::CheckInput), or after about
+20 seconds. With the loader used until 2026-12-15 the game saw a press there without any button being pressed, so the screen was gone 1.5
+seconds after the game's code was loaded; with the loader after it, it saw none and stayed its 20 seconds (the two leave different things on
+the stack the check runs on, and nothing else differs between them there). The early end is kept on purpose now, so that starting the game
+takes no longer than it did. Only main.dol is loaded this early: the function may call nothing else
+*/
+static bool EndBootScreen(void* strapScene) { return true; }
+kmBranch(0x800077c8, EndBootScreen);
+
+kmCall(0x8054250c, LoadEarthLZ);
+kmCall(0x80542668, LoadEarthLZ);
+kmCall(0x80542728, LoadEarthLZ);
+
+static u32 GetDiscSize(const char* path) { //0 when the disc has no such file
+    DVD::FileInfo info;
+    if(!DVD::Open(path, &info)) return 0;
+    const u32 size = info.length;
+    DVD::Close(&info);
+    return size;
+}
+
+//"/Scene/UI/Title_E.szs" -> "Title" (and isLanguage), nullptr for a menu the pack has no archive of; on the Korean disc "Title_R.szs" is the base
+static const PackMenu* GetPackMenu(const char* path, bool& isLanguage) {
+    const char* name = path;
+    for(const char* c = path; *c != '\0'; ++c) if(*c == '/') name = c + 1;
+    u32 length = strlen(name);
+    if(length <= 4 || strcmp(&name[length - 4], ".szs") != 0) return nullptr;
+    length -= 4;
+    isLanguage = length > 2 && name[length - 2] == '_';
+    if(isLanguage) {
+        if(name[length - 1] == 'R' && IsKoreanDisc()) isLanguage = false; //the Korean disc's base archives are <Menu>_R.szs
+        length -= 2;
+    }
+    for(u32 i = 0; i < sizeof(packMenus) / sizeof(packMenus[0]); ++i) {
+        const char* packName = packMenus[i].name;
+        u32 j = 0;
+        while(j < length && packName[j] != '\0' && packName[j] == name[j]) ++j;
+        if(j == length && packName[j] == '\0') return &packMenus[i];
+    }
+    return nullptr;
+}
+
+static bool IsOriginalLanguage(const PackMenu& menu, u32 size) {
+    const u32* sizes = menu.name[0] == 'T' ? titleLanguageSizes : raceLanguageSizes;
+    for(u32 i = 0; i < 9; ++i) if(sizes[i] == size) return true;
+    return false;
+}
+
+//The Korean disc's UI holder loads <Menu>_K.szs first ([0]) and <Menu>_R.szs second ([1]): its base is searched before its language
+//archive, the other discs' the other way round. When both are the originals, the pack's archives go in as on the other discs, the base
+//in [0] and Language (Title, Race) or <Menu>Ko (the Korean texts alone) in [1], so that they are searched as they were made to be (the
+//title screen's pictures are in both Title and Language). Otherwise both stay the disc's, as the game loads them (a player's own Korean
+//archive and the game's other one belong together: the Korean base lacks files its language archive has), and [3] gets the pack's added
+//files. Returns true when it loaded the archive; path can change to the menu's other archive (Korean texts missing from LumMenus.pul)
+static bool isKoreanPackMenu = false; //this menu's two archives are the pack's
+static bool LoadKoreanMenu(ArchiveFile* file, const char*& path, const PackMenu& menu, bool isFirst, EGG::Heap* decompressedHeap,
+    s32 allocDirection, EGG::Heap* archiveHeap) {
+    static char otherPath[0x40];
+    const u32 length = strlen(path);
+    if(length < 6 || length >= sizeof(otherPath)) return false;
+    strcpy(otherPath, path);
+    char& letter = otherPath[length - 5]; //<Menu>_K.szs or <Menu>_R.szs
+    if(isFirst) {
+        letter = 'R';
+        isKoreanPackMenu = GetDiscSize(path) == menu.koreanLanguageSize && GetDiscSize(otherPath) == menu.koreanSize;
+        if(isKoreanPackMenu && LoadFromMenus(file, menu.name, decompressedHeap, allocDirection, archiveHeap)) return true;
+        isKoreanPackMenu = false;
+        isPlayersBase = true; //[3]: the pack's added files
+        isPlayersLanguage = menu.hasLanguage;
+        return false;
+    }
+    if(!isKoreanPackMenu) return false;
+    char name[0x10];
+    snprintf(name, sizeof(name), "%s", menu.hasLanguage ? "Language" : menu.name);
+    if(!menu.hasLanguage) strcat(name, "Ko");
+    if(LoadFromMenus(file, name, decompressedHeap, allocDirection, archiveHeap)) return true;
+    letter = 'K'; //no Korean texts in LumMenus.pul: the disc's whole language archive, which has them
+    path = otherPath;
+    return false;
+}
+
 void LoadAssetsFile(ArchiveFile* file, const char* path, EGG::Heap* decompressedHeap, bool isCompressed, s32 allocDirection,
     EGG::Heap* archiveHeap, EGG::Archive::FileInfo* info) {
     const ArchiveMgr* archiveMgr = ArchiveMgr::sInstance;
-    if(file == &archiveMgr->archivesHolders[ARCHIVE_HOLDER_UI]->archives[2]) {
-        const char* fileType = "UI";
-        if(GameScene::GetCurrent()->id == SCENE_ID_RACE) fileType = "Race";
-        char newPath[0x20];
-        snprintf(newPath, 0x20, "%sAssets.szs", fileType);
-        path = newPath;
+    const ArchivesHolder* ui = archiveMgr->archivesHolders[ARCHIVE_HOLDER_UI];
+    const ArchivesHolder* common = archiveMgr->archivesHolders[ARCHIVE_HOLDER_COMMON];
+    if(LoadPackFile(file, path, decompressedHeap, allocDirection, archiveHeap)) return; //the models
+    if(ui != nullptr && (file == &ui->archives[0] || file == &ui->archives[1])) {
+        bool isLanguage = false;
+        const PackMenu* menu = GetPackMenu(path, isLanguage);
+        const bool isKorean = IsKoreanDisc();
+        if(file == &ui->archives[0]) {
+            loadingMenu = isLanguage && !isKorean ? static_cast<const PackMenu*>(nullptr) : menu; //the Korean disc's [0] is its language one
+            isPlayersBase = false;
+            isPlayersLanguage = false;
+        }
+        if(menu != nullptr && menu == loadingMenu) {
+            if(isKorean) {
+                if(LoadKoreanMenu(file, path, *menu, file == &ui->archives[0], decompressedHeap, allocDirection, archiveHeap)) return;
+            }
+            else {
+                const u32 size = GetDiscSize(path);
+                if(!isLanguage) {
+                    if(size != menu->originalSize) isPlayersBase = true;
+                    else if(LoadFromMenus(file, menu->name, decompressedHeap, allocDirection, archiveHeap)) return;
+                }
+                else if(menu->hasLanguage) {
+                    if(!IsOriginalLanguage(*menu, size)) isPlayersLanguage = true;
+                    else if(LoadFromMenus(file, "Language", decompressedHeap, allocDirection, archiveHeap)) return;
+                }
+            }
+        }
     }
-    else if(file == &archiveMgr->archivesHolders[ARCHIVE_HOLDER_COMMON]->archives[2]) path = System::CommonAssets;
+    else if(ui != nullptr && file == &ui->archives[2]) path = GameScene::GetCurrent()->id == SCENE_ID_RACE ? raceAssets : uiAssets;
+    else if(ui != nullptr && file == &ui->archives[3]) {
+        if(loadingMenu != nullptr && (isPlayersBase || isPlayersLanguage)) {
+            char name[0x20];
+            snprintf(name, sizeof(name), "%s%s", loadingMenu->name, !isPlayersLanguage ? "Added" : isPlayersBase ? "AllAdded" : "LangAdded");
+            if(LoadFromMenus(file, name, decompressedHeap, allocDirection, archiveHeap)) return;
+        }
+        if(LoadFromMenus(file, "Empty", decompressedHeap, allocDirection, archiveHeap)) return;
+        path = uiAssets; //without LumMenus.pul
+    }
+    else if(common != nullptr && file == &common->archives[2]) path = System::CommonAssets;
     file->Load(path, decompressedHeap, isCompressed, allocDirection, archiveHeap, info);
 }
 kmCall(0x8052aa2c, LoadAssetsFile);
