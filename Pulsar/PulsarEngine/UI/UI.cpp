@@ -92,8 +92,10 @@ void ExpSection::CreatePulPages() {
                 Pages::RaceHUD::sInstance->nextPageId = PAGE_GPVS_LEADERBOARD_UPDATE;
             }
             break;
-            case SECTION_P1_WIFI_VS_VOTING:   
-            case SECTION_P2_WIFI_VS_VOTING:                   
+            case SECTION_P1_WIFI_VS_VOTING:            //0x58
+            case SECTION_P1_WIFI_BATTLE_VOTING:        //0x59
+            case SECTION_P2_WIFI_VS_VOTING:            //0x5e
+            case SECTION_P2_WIFI_BATTLE_VOTING:        //0x5f
             case SECTION_P1_WIFI_FROOM_VS_VOTING:      //0x60
             case SECTION_P1_WIFI_FROOM_TEAMVS_VOTING:  //0x61
             case SECTION_P1_WIFI_FROOM_BALLOON_VOTING: //0x62
@@ -102,7 +104,8 @@ void ExpSection::CreatePulPages() {
             case SECTION_P2_WIFI_FROOM_TEAMVS_VOTING:  //0x65
             case SECTION_P2_WIFI_FROOM_BALLOON_VOTING: //0x66
             case SECTION_P2_WIFI_FROOM_COIN_VOTING:    //0x67
-            this->CreateAndInitPage(*this, SettingsPanel::id); //no number pad: voting hides the settings' number rows
+            this->CreateAndInitPage(*this, SettingsPanel::id); //the VR page's Settings button (ExpVR)
+            this->CreateAndInitPage(*this, NumberPad::id); //the HUD colors' Red, Green and Blue open it
             //a friend room's GP points, over the VR page (ExpVR opens it)
             if(this->sectionId >= SECTION_P1_WIFI_FROOM_VS_VOTING) this->CreateAndInitPage(*this, EventTablePage::id);
             break;

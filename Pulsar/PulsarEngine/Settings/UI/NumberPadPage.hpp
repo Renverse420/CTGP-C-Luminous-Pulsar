@@ -20,6 +20,7 @@ public:
 
     NumberPad();
     void OnActivate() override;
+    void BeforeControlUpdate() override; //closes when the time of the vote it is open in ends
     int GetActivePlayerBitfield() const override;
     int GetPlayerBitfield() const override;
     ManipulatorManager& GetManipulatorManager() override;
