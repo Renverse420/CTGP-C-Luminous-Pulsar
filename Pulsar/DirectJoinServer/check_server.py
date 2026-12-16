@@ -22,6 +22,11 @@ NAMES = {REGISTER_ACK: "REGISTER_ACK", LOOKUP_ACK: "LOOKUP_ACK", LOOKUP_FAIL: "L
          PUNCH_REQUEST: "PUNCH_REQUEST", REGISTER_TAKEN: "REGISTER_TAKEN"}
 TEST_ROOM_KEY = 0x7E57  # not a game build's key: a game never finds this test room
 
+WW_MAGIC = 0x50554C57
+WW_PACKET = struct.Struct(">IBBBBIIIIIHHIIHHI")
+WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
+WW_NAMES = {WW_PEER: "PEER", WW_NONE: "NONE", WW_PUNCH: "PUNCH", WW_OK: "OK"}
+WW_HOST, WW_CLOSED, WW_WANT = 1, 2, 4
 
 def packet(ptype, pid, code, ip="0.0.0.0", port=0):
     ip_value = int.from_bytes(socket.inet_aton(ip), "big")
@@ -41,6 +46,105 @@ def receive(sock, expected):
     if fields[2] != expected:
         return None, "%s instead of %s" % (NAMES.get(fields[2], fields[2]), NAMES[expected])
     return fields, None
+
+
+class Game:
+    """A game for the worldwide check: its socket, and the STATUS messages it sends."""
+
+    def __init__(self, server, pool):
+        self.server, self.pool = server, pool
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(3.0)
+        self.sock.bind(("0.0.0.0", 0))
+        self.port = self.sock.getsockname()[1]
+        self.pid = random.randrange(1, 2 ** 31)
+        self.token = random.randrange(1, 2 ** 32)
+
+    def status(self, flags, players):
+        self.sock.sendto(WW_PACKET.pack(WW_MAGIC, 1, WW_STATUS, players, flags, TEST_ROOM_KEY, self.pid, self.pool, 0,
+                                        0, self.port, self.port, 0, 0, 0, 0, self.token), self.server)
+
+    def receive(self, expected):
+        """The answer's fields as a dict, or None and what went wrong."""
+        try:
+            data, _ = self.sock.recvfrom(64)
+        except socket.timeout:
+            return None, "no answer"
+        except OSError:
+            return None, "no answer (the port is closed)"
+        if len(data) != WW_PACKET.size:
+            return None, "a %d-byte answer" % len(data)
+        f = WW_PACKET.unpack(data)
+        if f[0] != WW_MAGIC or f[1] != 1:
+            return None, "an answer of another protocol"
+        if f[2] != expected:
+            return None, "%s instead of %s" % (WW_NAMES.get(f[2], f[2]), WW_NAMES[expected])
+        return {"players": f[3], "flags": f[4], "pid": f[6], "count": f[15]}, None
+
+
+def check_worldwide(server, report):
+    """Three games look for a worldwide room: the newer ones are sent to the oldest, and wait while its room is closed."""
+    pool = random.randrange(1, 2 ** 31)  # a pool of its own: real games never see these
+    a, b, c = Game(server, pool), Game(server, pool), Game(server, pool)
+
+    def named(fields, error, game, what):
+        if error or fields["pid"] == game.pid:
+            return error
+        return "it named another game than %s" % what
+
+    a.status(WW_WANT | WW_HOST, 1)
+    fields, error = a.receive(WW_NONE)
+    if error == "no answer":
+        error += " - this djserver.py is an older one, without worldwide rooms: copy the new one over and restart it"
+    report("worldwide: the first game that looks is told to wait", fields, error)
+    if error:
+        return
+    b.status(WW_WANT | WW_HOST, 1)
+    fields, error = b.receive(WW_PEER)
+    report("worldwide: a second game is sent to the first", fields, named(fields, error, a, "the first"))
+    fields, error = a.receive(WW_PUNCH)
+    report("worldwide: the first game is told the second is coming", fields, named(fields, error, b, "the second"))
+    a.status(WW_WANT | WW_HOST, 1)
+    fields, error = a.receive(WW_NONE)
+    report("worldwide: the first game is never sent to the newer one", fields, error)
+    # somebody else says "that one left" with the first game's profile id, but not its token
+    stranger = Game(server, pool)
+    stranger.pid = a.pid
+    stranger.status(0, 1)
+    time.sleep(0.3)
+    c.status(WW_WANT | WW_HOST, 1)
+    fields, error = c.receive(WW_PEER)
+    error = named(fields, error, a, "the first")
+    if error:
+        error += OLD_SERVER
+    report("worldwide: nobody else can take a game off the list", fields, error)
+    (b if error else a).receive(WW_PUNCH)  # whoever was named is told that the third is coming
+    c.status(0, 1)
+    c.receive(WW_OK)
+    a.status(WW_HOST, 2)  # the first two are a room now, hosted by the first
+    fields, error = a.receive(WW_OK)
+    report("worldwide: a room's host is noted", fields, error)
+    b.status(0, 2)
+    fields, error = b.receive(WW_OK)
+    report("worldwide: a game that joined is forgotten", fields, error)
+    c.status(WW_WANT | WW_HOST, 1)
+    fields, error = c.receive(WW_PEER)
+    error = named(fields, error, a, "the room's host")
+    if not error and fields["players"] != 2:
+        error = "it said the room has %d players instead of 2" % fields["players"]
+    report("worldwide: a third game is sent to the room", fields, error)
+    a.receive(WW_PUNCH)
+    a.status(WW_HOST | WW_CLOSED, 2)  # the room's race is starting
+    a.receive(WW_OK)
+    time.sleep(0.3)
+    c.status(WW_WANT | WW_HOST, 1)
+    fields, error = c.receive(WW_NONE)
+    if not error and not fields["flags"] & 1:
+        error = "it didn't say that a room exists"
+    report("worldwide: while the room is closed, the third game waits for it", fields, error)
+    for game in (a, c):  # leave nothing behind
+        game.status(0, 1)
+        game.receive(WW_OK)
 
 
 def endpoint(fields):
@@ -138,6 +242,8 @@ def main():
         if not error:
             break
     report("close the room", fields, error)
+
+    check_worldwide(server, report)
 
     print("\nAll good: the server works." if ok else "\nSomething failed (see above).")
     return 0 if ok else 1
