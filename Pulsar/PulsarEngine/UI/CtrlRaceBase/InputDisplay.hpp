@@ -61,7 +61,13 @@ public:
     void OnUpdate() override;
     static u32 Count();
     static void Create(Page& page, u32 index, u32 count);
+    //the first local player's input display on the race HUD, null when the HUD has none; set while the HUD creates its controls
+    static const CtrlRaceInputViewer* GetFirstPlayerViewer() { return sFirstPlayerViewer; }
+    //left and right edges of what the input display draws when nothing is pressed, on the screen (centered, 608 wide in 4:3 and
+    //832 in 16:9); usable as soon as the control is loaded, before Init. False if none of its panes were found
+    bool GetScreenSpan(float& left, float& right) const;
 private:
+    static CtrlRaceInputViewer* sFirstPlayerViewer;
     void Load(const char* variant, u8 id);
     void setDpad(DpadState state);
     void setAccel(AccelState state);
