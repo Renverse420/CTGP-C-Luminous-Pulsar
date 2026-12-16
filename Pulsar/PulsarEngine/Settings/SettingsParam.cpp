@@ -24,13 +24,13 @@ u8 Params::radioCount[Params::pageCount] ={
 };
 u8 Params::scrollerCount[Params::pageCount] ={ 0, 1, 4, 0, 0, 2, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
 
-u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (5)
+u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (6)
 {
     //Menu, not shown: only the CT order is still used here, by its popup (Alphabetical, the pack's, Retros Only, CTs Only)
     { 0, 4, 0, 0, 0, 0, 0, 0 },
-    //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer, Input Display (Disabled, Enabled, Standard Only),
-    //Fast Menus, Disable Music
-    { 2, 2, 2, 0, 5, 3, 2, 2 },
+    //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer (6 since 2026-12-16: MKW-SP), Input Display (Disabled,
+    //Enabled, Standard Only), Fast Menus, Disable Music
+    { 2, 2, 2, 0, 6, 3, 2, 2 },
     //Host: Host Always Wins, Battle Type (Balloon, Coin; in Host KO's old place), Mii Heads, Force 1v1 Final (in the old Tracks setting's
     //byte), Extended Teams, Worldwide Type (Normal, Online TT; in Game Mode's old radio), and the Online TT page's Combo Change After Vote
     //and Player and Position Sounds
@@ -50,7 +50,8 @@ struct RadioOrder {
 };
 static const RadioOrder radioOrders[] ={
     { SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM,
-      { RACESETTING_SOM_DISABLED, RACESETTING_SOM_CLASSIC_LEFT, RACESETTING_SOM_CLASSIC_RIGHT, RACESETTING_SOM_LEFT, RACESETTING_SOM_RIGHT } },
+      { RACESETTING_SOM_DISABLED, RACESETTING_SOM_CLASSIC_LEFT, RACESETTING_SOM_CLASSIC_RIGHT, RACESETTING_SOM_LEFT, RACESETTING_SOM_RIGHT,
+        RACESETTING_SOM_SP } },
     //CT Order: the pack's own order ("Random") last
     { SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT,
       { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT } },

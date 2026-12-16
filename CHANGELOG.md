@@ -6,6 +6,9 @@
 - **Save states and item wheel** (ported from mkw-sp): the time trial pause menu has a "Save States & Item Wheel: Off/On" switch. It is off whenever a time trial starts, restarts or is left for another. When on, Save State and Load State slide out under it. A Classic Controller's − also saves (tap) or loads (hold 1 s). Each press of GameCube Y, Classic ZL, Nunchuk D-Pad Down or Wii Wheel − gives the next item. A run in which a state was loaded or the wheel was used saves no ghost, record or trophy, and the HUD says so.
 - Fixed a crash on the first solo run of a track. Retry races the best ghost, and ghosts save correctly on track variants.
 
+### Race HUD
+- **Speedometer: MKW-SP**, a 6th option on the Speedometer row: "SPEED 123.45" on mkw-sp's line under the timer, ending under the timer's end at mkw-sp's size, with mkw-sp's own SPEED label (github.com/mkw-sp/mkw-sp, MIT). The lap counter moves down a line for it, as in mkw-sp. Its layout (PULSpeedoSP) and the label texture are in the pack's RaceAssets.szs. A settings row can now have 6 buttons, spread over the width of 5.
+
 ### Online play
 - **Direct Join**:
   - Packets from other players are checked the way Retro WFC's server payload checks them (`DirectJoin/DirectSecurity.cpp`, re-implemented from WiiLink's wfc-patcher-wii, GPL v2 or later). The host disconnects a player who sends a harmful one.

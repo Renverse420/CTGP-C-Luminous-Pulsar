@@ -33,6 +33,9 @@ void CtrlRaceSpeedo::Create(Page& page, u32 index, u32 count) {
         } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_RIGHT) {
             pos = 1; 
             snprintf(variant, 0x20, "Speedo4_%1d_%1d", 4, 3);
+        } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_SP) {
+            pos = 1;
+            snprintf(variant, 0x20, "SpeedoSP_%1d_%1d", 1, 0); //PULSpeedoSP.brctr, on mkw-sp's line under the timer
         } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_DISABLED){
             snprintf(variant, 0x20, "Speedo3_%1d_%1d", 4, 2);
         } else { //also the left classic speedometer, which Init mirrors
@@ -47,6 +50,7 @@ static CustomCtrlBuilder SOM(CtrlRaceSpeedo::Count, CtrlRaceSpeedo::Create);
 void CtrlRaceSpeedo::Load(const char* variant, u8 id) {
     this->hudSlotId = id;
     this->somLayout = SOM_LAYOUT_SLOTS;
+    this->hasLapBaseY = false;
     ControlLoader loader(this);
     const char* anims[] ={
         "Hundreds", "Hundreds", nullptr,
@@ -72,6 +76,9 @@ void CtrlRaceSpeedo::Load(const char* variant, u8 id) {
     } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_RIGHT) {
         loader.Load(UI::raceFolder, "PULSpeedo4", variant, anims);
         this->somLayout = SOM_LAYOUT_RIGHT; //set up in Init
+    } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_SP) {
+        loader.Load(UI::raceFolder, "PULSpeedoSP", variant, anims); //the right speedometer's layout with mkw-sp's SPEED label in km/h's pane
+        this->somLayout = SOM_LAYOUT_SP; //set up in Init
     } else if (id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_DISABLED) {
         loader.Load(UI::raceFolder, "PULSpeedo3", variant, anims);
     } else {
@@ -345,6 +352,71 @@ void CtrlRaceSpeedo::PlaceRightSpeedo(const u32* chars, u32 count, const u32* re
     this->kmhPane->trans.x = numberRight + this->kmhOffset;
 }
 
+//mkw-sp's place (github.com/mkw-sp/mkw-sp, assets/game_image/ctrl/speed_number.brctr's CtrlRaceSpeed_1_0): the line under the timer,
+//with the timer's x and size (x 188 at full size in 16:9, x 135 at 0.8 in 4:3, 44 lower). Its "SPEED 123.45" ends 176.5 right of that:
+//its last digit, speed_04, at 166 and 32 wide, the glyph's last column 53 of 64. Its brlyt has race_null at x -81, but CtrlRaceBase takes
+//race_null over and that never applies (the user's mkw-sp screenshot, 2026-12-16: the speed ends right under the timer's end). The number
+//ends there and grows to the left. The height and size are SpeedoSP_1_0's, in PULSpeedoSP.brctr: mkw-sp's digit size, 0.5 in 16:9 and
+//0.4 in 4:3 (its 32 and 25.6 a digit; this layout's digit panes are 64)
+static const float SP_READOUT_RIGHT_169 = 188.0f + 176.5f;
+static const float SP_READOUT_RIGHT_43 = 135.0f + 0.8f * 176.5f;
+//its label, mkw-sp's own SPEED texture (tt_speed.tpl, MIT license, (c) Pablo Stebler), in PULSpeedoSP's km/h pane at the texture's shape
+//(240x80, scale 1.4: twice mkw-sp's 0.7, as the digit panes are twice its 32). The letters are at its right: columns 99 to 236. mkw-sp puts
+//them 2.6 before its first digit slot's glyph (5 texels of its digits), and its digits sit in fixed slots, blank ones in front of a short
+//number: here the label is as far before where the widest number (3 digits before the dot) would start, so it holds still as well
+static const float SPEED_TEX_WIDTH = 240.0f;
+static const float SPEED_INK_RIGHT = 237.0f; //right edge of column 236
+static const float SP_LABEL_GAP = 5.0f; //in texels of the digit textures
+void CtrlRaceSpeedo::SetupSPSpeedo() {
+    if(!this->InitCharLayout()) {
+        this->somLayout = SOM_LAYOUT_SLOTS;
+        return;
+    }
+    this->edgeX = this->ScreenToDigitX(SystemManager::sInstance->isWideScreen == 1 ? SP_READOUT_RIGHT_169 : SP_READOUT_RIGHT_43);
+    this->MoveLapCounterForSP();
+}
+
+//"SPEED 123.45": the number's last glyph ends on edgeX; the label (kmhPane) ends SP_LABEL_GAP before the widest number's first glyph
+void CtrlRaceSpeedo::PlaceSPSpeedo(const u32* chars, u32 count, u32 decimals) {
+    float offsets[7];
+    this->GetCharOffsets(chars, count, offsets);
+    const float start = this->edgeX - (DIGIT_INK_RIGHT - DIGIT_TEX_WIDTH / 2.0f) * this->digitTexel - offsets[count - 1];
+    for(u32 i = 0; i < count; ++i) this->digitPanes[i]->trans.x = start + offsets[i];
+
+    u32 widest[7];
+    const u32 widestCount = GetSpeedChars(888888, decimals, widest);
+    float widestOffsets[7];
+    this->GetCharOffsets(widest, widestCount, widestOffsets);
+    const float widestLeft = this->edgeX - widestOffsets[widestCount - 1] - (DIGIT_INK_RIGHT - DIGIT_INK_LEFT) * this->digitTexel;
+    const float labelTexel = this->kmhPane->size.x * this->kmhPane->scale.x / SPEED_TEX_WIDTH;
+    this->kmhPane->trans.x = widestLeft - SP_LABEL_GAP * this->digitTexel - (SPEED_INK_RIGHT - SPEED_TEX_WIDTH / 2.0f) * labelTexel;
+}
+
+//That line is the lap counter's ("LAP 1/3" under the timer), and mkw-sp moves the lap counter down for its speedometer: its own
+//game_image_lap.brlyt has a "position" pane over race_null, which CtrlRaceLap moves with game_image_lap_position.brlan (one player: 43.75
+//down in 16:9, 76.667 in 4:3, in the lap counter's units, so 35 and 46 at its 0.8 and 0.6). The same here: the first player's lap counter
+//(the game's CtrlRaceLap, in the speedometer's group as the race position is) goes that much lower than its brctr places it. None in battles
+static const float SP_LAP_DROP_169 = 43.75f;
+static const float SP_LAP_DROP_43 = 76.667f;
+void CtrlRaceSpeedo::MoveLapCounterForSP() {
+    const ControlGroup* group = this->parentGroup;
+    if(group == nullptr || group->controlArray == nullptr) return;
+    for(u32 i = 0; i < group->controlCount; ++i) {
+        UIControl* control = group->controlArray[i];
+        if(control == nullptr || strcmp(control->GetClassName(), "CtrlRaceLap") != 0) continue;
+        if(static_cast<CtrlRaceBase*>(control)->hudSlotId != 0) continue;
+        PositionAndScale& placement = control->positionAndscale[0];
+        if(!this->hasLapBaseY) {
+            this->lapBaseY = placement.position.y;
+            this->hasLapBaseY = true;
+        }
+        const float drop = SystemManager::sInstance->isWideScreen == 1 ? SP_LAP_DROP_169 : SP_LAP_DROP_43;
+        placement.position.y = this->lapBaseY - drop * placement.scale.x;
+        control->CalcPositions();
+        return;
+    }
+}
+
 void CtrlRaceSpeedo::Init() {
     this->HudSlotColorEnable("speed0", true);
     this->HudSlotColorEnable("speed1", true);
@@ -360,6 +432,7 @@ void CtrlRaceSpeedo::Init() {
     else if(this->somLayout == SOM_LAYOUT_CLASSIC_LEFT) this->SetupClassicLeftSpeedo();
     else if(this->somLayout == SOM_LAYOUT_LEFT) this->SetupLeftSpeedo();
     else if(this->somLayout == SOM_LAYOUT_RIGHT) this->SetupRightSpeedo();
+    else if(this->somLayout == SOM_LAYOUT_SP) this->SetupSPSpeedo();
     return;
 }
 
@@ -391,6 +464,7 @@ void CtrlRaceSpeedo::OnUpdate() {
     for (u32 i = 0; i < 7; ++i) args.values[i] = i < count ? chars[i] : BLANK_FRAME;
     if (this->somLayout == SOM_LAYOUT_CLASSIC) this->PlaceClassicSpeedo(chars, count);
     else if (this->somLayout == SOM_LAYOUT_CLASSIC_LEFT) this->PlaceClassicLeftSpeedo(chars, count, decimals);
+    else if (this->somLayout == SOM_LAYOUT_SP) this->PlaceSPSpeedo(chars, count, decimals);
     else if (this->somLayout != SOM_LAYOUT_SLOTS) {
         //the readout at the kart's usual top speed, as its engine class makes it (200cc already scales baseSpeed), is the one centered
         const Kart::Movement* movement = pointers.kartMovement;

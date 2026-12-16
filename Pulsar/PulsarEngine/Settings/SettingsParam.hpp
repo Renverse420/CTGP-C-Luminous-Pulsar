@@ -25,7 +25,9 @@ public:
     static const int maxRowCount = 8;
     static const int maxRadioCount = 8; //per page, UIAssets' RadioBase.brctr has Row0-7
     static const int maxScrollerCount = 8; //per page, UIAssets' UpDownBase.brctr has UpDown0-7
-    static const int maxButtonsPerRow = 5; //option buttons per radio row, UIAssets' RadioOption.brctr has Row%dOption0-4 for them
+    //option buttons per radio row. UIAssets' RadioOption.brctr has Row%dOption0-4 for them: a 6th loads Option4's and the panel spreads the
+    //6 over the 5's width (SettingsPanel's PlaceOptionButtons; Speedometer since 2026-12-16)
+    static const int maxButtonsPerRow = 6;
     //a scroller option's text is the BMG ((scroller + 1) << 4) + option, so 16 fit; a 17th takes the next scroller's first one, so a
     //scroller with 17 options is the last or comes before a number scroller, which has no option texts
     static const int maxNamedScrollerOptions = 16;
@@ -448,7 +450,8 @@ enum RaceSettingSOM {
     RACESETTING_SOM_LEFT = 0x1, //Pulsar Left
     RACESETTING_SOM_RIGHT = 0x2, //Pulsar Right
     RACESETTING_SOM_DISABLED = 0x3,
-    RACESETTING_SOM_CLASSIC_LEFT = 0x4
+    RACESETTING_SOM_CLASSIC_LEFT = 0x4,
+    RACESETTING_SOM_SP = 0x5 //mkw-sp's place, under the timer (2026-12-16): the Pulsar Right look there
 };
 
 enum RaceSettingSOMDigits {
