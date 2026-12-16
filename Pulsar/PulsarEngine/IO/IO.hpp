@@ -48,7 +48,9 @@ public:
     virtual void ReadFolder(const char* path) = 0;
 
     static IO* sInstance;
-    static IO* CreateInstance(IOType type, EGG::Heap* heap, EGG::TaskThread* const taskThread);
+    static IO* CreateInstance(IOType type, EGG::Heap* heap, EGG::TaskThread* const taskThread); //sInstance
+    //one of its own, not sInstance: for a file that can be open while the settings or a ghost are (Network/Rating/VRating.cpp)
+    static IO* CreateSeparate(IOType type, EGG::Heap* heap, EGG::TaskThread* const taskThread);
     template<typename T>
     T* Alloc(u32 size) const { return EGG::Heap::alloc<T>(nw4r::ut::RoundUp(size, 0x20), 0x20, this->heap); }
     s32 GetFileSize();

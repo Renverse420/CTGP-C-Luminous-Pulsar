@@ -125,6 +125,7 @@ PPCMfmsr__Fv = 0x8012e564
 Shutdown__13SystemManagerFv = 0x8000b154
 RestartGame__13SystemManagerFv = 0x8000b1bc
 RipFromDiscAsync__13SystemManagerFPcPvUiUiPv = 0x8000b308
+RipFromDiscImpl__13SystemManagerFPCcPQ23EGG4HeapbPUiPv = 0x8000b370
 sInstance__13SystemManager = 0x80386000
 
 ##RVL##
@@ -764,6 +765,8 @@ MountFromRawArchive__11ArchiveFileFPvUiPQ23EGG4Heapb = 0x80518fbc
 Dump__11ArchiveFileFPCcPQ23EGG4Heapi = 0x805190f0
 Decompress__11ArchiveFileFPCcPQ23EGG4HeapPQ33EGG7Archive8FileInfo = 0x80519508
 Unmount__11ArchiveFileFv = 0x805192cc
+GetFile__11ArchiveFileCFPCcPUi = 0x80519420
+Mount__11ArchiveFileFPQ23EGG4Heap = 0x80518dcc
 Unmount__10ArchiveMgrFP14ArchivesHolder = 0x805411e4
 DumpArchive__14ArchivesHolderFPcPQ23EGG4Heap = 0x8052ab6c
 LoadCourseArchive__10ArchiveMgrF8CourseIdPQ23EGG4Heapb = 0x80540760
@@ -800,6 +803,7 @@ DecompressTo__3RKGCFR3RKG = 0x8051d1b4
 #Decomp
 getExpandSize__Q23EGG6DecompFPUc = 0x8021997c
 decodeSZS__Q23EGG6DecompFPUcPUc = 0x80218c2c
+LoadToMainRAMLZDecomp__Q23EGG9DvdRipperFPCcPQ23EGG14StreamDecompLZPvPQ23EGG4HeapQ33EGG9DvdRipper15EAllocDirectionUiUiUi = 0x8022293c
 DCStoreRange__2OSFPvUi = 0x801a165c
 
 #GhostGroup
