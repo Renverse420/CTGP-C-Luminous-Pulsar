@@ -151,6 +151,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
         case PAGE_CUP_SELECT:
             page = new ExpCupSelect;
             break;
+        case PAGE_COURSE_SELECT: //its cup strip has the cup select's 10 cups
+            page = new ExpCourseSelect;
+            break;
         case PAGE_GHOST_SELECT:
             page = new ExpGhostSelect;
             break;

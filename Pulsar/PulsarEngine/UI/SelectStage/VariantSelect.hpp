@@ -2,6 +2,7 @@
 
 #include <kamek.hpp>
 #include <MarioKartWii/UI/Page/Menu/CourseSelect.hpp>
+#include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <UI/UI.hpp>
 #include <Config.hpp>
 #include <MarioKartWii/UI/Ctrl/UIControl.hpp>
@@ -13,11 +14,13 @@ namespace UI {
 /*
     Second CourseSelect page: the four course buttons list the variants of the track that was
     just clicked (button 0 is the main track, 1..n its variants) instead of the tracks of a cup.
-    Everything else on the page - cup strip, title, extern controls - is hidden while it is up.
+    Everything else on the page - cup strip, title, extern controls - is hidden while it is up. An ExpCourseSelect, as every course
+    select: its strip's Load adds the 2 cup icons it keeps
 */
-class VariantSelect : public Pages::CourseSelect {
+class VariantSelect : public ExpCourseSelect {
    public:
     static const u32 id = static_cast<u32>(PULPAGE_VARIANTSELECT);
+    static const u32 maxButtons = 4; //the course list's rows: the main track and its first 3 variants
 
     VariantSelect();
 

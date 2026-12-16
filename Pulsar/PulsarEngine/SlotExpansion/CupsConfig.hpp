@@ -27,6 +27,10 @@ public:
         else return static_cast<PulsarId>(alphabeticalArray[(pulsarCupId - 0x40) * 4 + rowIdx] + 0x100);
     }
 
+    //the cup select's cup buttons: 5 columns of 2, numbered column after column, top then bottom (ExpCupSelect adds 2 to the game's 8).
+    //lastSelectedCupButtonIdx is one of them; the course select's cup strip shows 8 of them (ExtCourseSelectCupInitSelf)
+    static const u32 cupButtonCount = 10;
+
     //Cup Functions
     int GetTotalCupCount() const { return ctsCupCount + HasRegs() * 8; } //good
     int GetCtsTrackCount() const { return ctsCupCount * 4; } //used by random, good, but also by settings and path

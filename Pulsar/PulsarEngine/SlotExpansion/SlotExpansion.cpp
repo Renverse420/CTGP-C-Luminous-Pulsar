@@ -4,6 +4,7 @@
 #include <MarioKartWii/UI/Page/Other/Votes.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/UI/ExpCupSelect.hpp>
 
 namespace Pulsar {
 
@@ -48,8 +49,9 @@ void UpdateLastSelCup(Pages::CupSelect* page, CtrlMenuCupSelectCup& cups, PushBu
         cupsConfig->lastSelectedCup = static_cast<PulsarCupId>(button.buttonId);
         cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, 0));
     }
-    PushButton** buttons = reinterpret_cast<PushButton**>(cups.childrenGroup.controlArray);
-    for (int i = 0; i < 8; ++i) if (buttons[i] == &button) cupsConfig->lastSelectedCupButtonIdx = i;
+    for (u32 i = 0; i < CupsConfig::cupButtonCount; ++i) { //the game's 8 and the 2 ExpCupSelect adds
+        if (&UI::ExpCupSelect::GetCupButton(cups, i) == &button) cupsConfig->lastSelectedCupButtonIdx = i;
+    }
     page->LoadNextPage(cups, button, hudSlotId);
     Racedata::sInstance->menusScenario.settings.cupId = cupsConfig->lastSelectedCup % 8;
 }

@@ -9,6 +9,7 @@
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
+#include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
 #include <Network/PacketExpansion.hpp>
 #include <core/nw4r/lyt/TextBox.hpp>
@@ -41,9 +42,21 @@ bool IsTrackBlocked(PulsarId id) {
 // Change brctr names
 kmWrite24(0x808a85ef, 'PUL'); //used by 807e5754
 
+//The course select's cup strip shows the cup select's 10 cups (ExpCourseSelect): its Load makes 8 icons, room for 2 more...
+static void InitCourseCupChildren(UIControl* strip, u32 count) {
+    strip->InitControlGroup(count + CupsConfig::cupButtonCount - 8);
+}
+kmCall(0x807e44b0, InitCourseCupChildren);
+
 static void LoadCtrlMenuCourseSelectCupBRCTR(ControlLoader& loader, const char* folderName, const char* ctrName,
                                              const char* variant, const char** animNames) {
     loader.Load(UI::buttonFolder, "PULrseSelectCup", variant, animNames);  // Move to button to avoid duplication of cup icon tpls
+    //...which come right after its last icon, with the same animations, and all 10 are placed in the cup select's 5 columns
+    UIControl* icon = loader.layoutUIControl;
+    CtrlMenuCourseSelectCup* strip = static_cast<CtrlMenuCourseSelectCup*>(icon->parentGroup->parentControl);
+    if (icon == &strip->cupIcons[7]) {
+        static_cast<ExpCourseSelect*>(strip->parentGroup->GetParentPage<Pages::CourseSelect>())->AddExtraCupIcons(animNames);
+    }
 }
 kmCall(0x807e4538, LoadCtrlMenuCourseSelectCupBRCTR);
 
@@ -328,35 +341,35 @@ kmCall(0x80644344, WinningTrackBMG);
 //Rewrote InitSelf to start with correct TPLs
 static void ExtCupSelectCupInitSelf(CtrlMenuCupSelectCup* cups) {
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
-    PulsarCupId selCup = cupsConfig->lastSelectedCup;
-    cups->curCupID = selCup;
-    PushButton** buttons = reinterpret_cast<PushButton**>(cups->childrenGroup.controlArray);
-
-    for (int i = 0; i < 8; ++i) {
-        const PulsarCupId id = cupsConfig->GetNextCupId(selCup, i - cupsConfig->lastSelectedCupButtonIdx);
-        buttons[i]->buttonId = id;
-        ExpCupSelect::UpdateCupData(id, *buttons[i]);
-        buttons[i]->SetOnClickHandler(cups->onCupButtonClickHandler, 0);
-        buttons[i]->SetOnSelectHandler(cups->onCupButtonSelectHandler);
-        buttons[i]->SetPlayerBitfield(SectionMgr::sInstance->curSection->Get<Pages::CupSelect>()->GetPlayerBitfield());
+    cups->curCupID = cupsConfig->lastSelectedCup;
+    for (u32 i = 0; i < ExpCupSelect::cupButtonCount; ++i) { //the game's 8 and the 2 ExpCupSelect adds
+        PushButton& button = ExpCupSelect::GetCupButton(*cups, i);
+        button.SetOnClickHandler(cups->onCupButtonClickHandler, 0);
+        button.SetOnSelectHandler(cups->onCupButtonSelectHandler);
     }
-    buttons[cupsConfig->lastSelectedCupButtonIdx]->SelectInitial(0);
+    ExpCupSelect::SetCupButtons(*cups, SectionMgr::sInstance->curSection->Get<Pages::CupSelect>()->GetPlayerBitfield());
+    ExpCupSelect::GetCupButton(*cups, cupsConfig->lastSelectedCupButtonIdx).SelectInitial(0);
 };
 kmWritePointer(0x808d324c, ExtCupSelectCupInitSelf); //807e5894
 
+//The strip shows the cup select's cups as it does: all its icons (10, ExpCourseSelect adds 2 to the game's 8) in the same 5 columns, the
+//clicked cup at lastSelectedCupButtonIdx; past the cup count (a small pack or layout) they are hidden, as the cup select's buttons
 static void ExtCourseSelectCupInitSelf(CtrlMenuCourseSelectCup* courseCups) {
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
-    for (int i = 0; i < 8; ++i) {
-        CtrlMenuCourseSelectCupSub& cur = courseCups->cupIcons[i];
-        const PulsarCupId id = cupsConfig->GetNextCupId(cupsConfig->lastSelectedCup, i - cupsConfig->lastSelectedCupButtonIdx);
+    const u32 selIdx = cupsConfig->lastSelectedCupButtonIdx;
+    const u32 cupCount = static_cast<u32>(cupsConfig->GetTotalCupCount());
+    for (u32 i = 0; i < courseCups->childrenGroup.controlCount; ++i) {
+        CtrlMenuCourseSelectCupSub& cur = *static_cast<CtrlMenuCourseSelectCupSub*>(courseCups->childrenGroup.controlArray[i]);
+        const PulsarCupId id = cupsConfig->GetNextCupId(cupsConfig->lastSelectedCup, static_cast<s32>(i) - static_cast<s32>(selIdx));
         ExpCupSelect::UpdateCupData(id, cur);
         cur.animator.GetAnimationGroupById(0).PlayAnimationAtFrame(0, 0.0f);
-        const bool clicked = cupsConfig->lastSelectedCupButtonIdx == i ? true : false;
+        const bool clicked = selIdx == i;
         cur.animator.GetAnimationGroupById(1).PlayAnimationAtFrame(!clicked, 0.0f);
         cur.animator.GetAnimationGroupById(2).PlayAnimationAtFrame(!clicked, 0.0f);
         cur.animator.GetAnimationGroupById(3).PlayAnimationAtFrame(clicked, 0.0f);
         cur.selected = clicked;
         cur.SetRelativePosition(courseCups->positionAndscale[1]);
+        cur.isHidden = i >= cupCount;
     }
     const Section* curSection = SectionMgr::sInstance->curSection;
     Pages::CupSelect* cup = curSection->Get<Pages::CupSelect>();
