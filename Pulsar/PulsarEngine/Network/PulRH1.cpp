@@ -3,6 +3,7 @@
 #include <MarioKartWii/RKNet/RH1.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <PulsarSystem.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
@@ -19,6 +20,10 @@ void BeforeRH1Send(RKNet::PacketHolder<PulRH1>& packetHolder, PulRH1* packet, u3
         packetHolder.packet->pulsarTrackId = static_cast<u16>(CupsConfig::sInstance->GetWinning());
         packetHolder.packet->variantIdx = CupsConfig::sInstance->GetCurVariantIdx();
     }
+    //A custom battle arena runs on its slot's course id (SlotExpansion/BattleArenas.hpp), which is what the game put in the packet. A
+    //console joining to watch has to know the place: ReturnCorrectId gives it to the live view, whose own race set-up finds the slot
+    const CourseId place = BattleArenas::GetCurrentPlace();
+    if(place != COURSEID_NONE) packetHolder.packet->trackId = static_cast<u8>(place);
 }
 kmCall(0x80655458, BeforeRH1Send);
 kmCall(0x806550e4, BeforeRH1Send);

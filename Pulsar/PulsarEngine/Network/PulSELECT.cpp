@@ -9,6 +9,7 @@
 #include <Network/PulSELECT.hpp>
 #include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <Network/GPReport.hpp>
 
 
@@ -171,7 +172,7 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
     if (mode == RKNet::ONLINEMODE_PRIVATE_VS && Settings::Mgr::Get().IsHostAlwaysWins() && !system->IsContext(PULSAR_MODE_KO)) {
         self.toSendPacket.winningVoterAid = hostAid;
         u16 hostVote = self.toSendPacket.pulVote;
-        if (hostVote == 0xFF) hostVote = cupsConfig->RandomizeTrack();
+        if (hostVote == 0xFF) hostVote = isFriendBattle ? DELFINO_PIER + random.NextLimited(BattleArenas::placeCount) : cupsConfig->RandomizeTrack();
         self.toSendPacket.pulWinningTrack = hostVote;
         if(self.toSendPacket.pulVote == 0xFF) self.toSendPacket.variantIdx = cupsConfig->RandomizeVariant(static_cast<PulsarId>(hostVote));
         else self.toSendPacket.variantIdx = self.toSendPacket.voteVariantIdx[0];
@@ -199,10 +200,9 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
                     const bool isVS = (mode == RKNet::ONLINEMODE_PRIVATE_VS || mode == RKNet::ONLINEMODE_PUBLIC_VS);
                     const bool isBattle = (mode == RKNet::ONLINEMODE_PRIVATE_BATTLE || mode == RKNet::ONLINEMODE_PUBLIC_BATTLE);
                     u32 next;
-                    if (isBattle) {
-                        const u32 battleTrackCount = 10;
-                        next = random.NextLimited(battleTrackCount);
-                        next += 0x20;
+                    if (isBattle) { //any of the arenas' places, 0x20 to 0x33 (SlotExpansion/BattleArenas.hpp)
+                        next = random.NextLimited(BattleArenas::placeCount);
+                        next += DELFINO_PIER;
                     } else {
                         const u32 trackCount = isVS ? 32 : 10;
                         next = random.NextLimited(trackCount);
@@ -294,7 +294,11 @@ static void SetCorrectTrack(ArchiveMgr* root, PulsarId winningCourse) {
     }
 
     cupsConfig->SetWinning(winningCourse, select->variantIdx);
-    root->RequestLoadCourseAsync(static_cast<CourseId>(winningCourse));
+    //A battle arena's place can be an id the game has no course for (past 0x29, SlotExpansion/BattleArenas.hpp): this early load asks the
+    //game's course name of the id it's given, so it gets the slot's. The race doesn't reuse it anyway (SlotExpansion.cpp, 0x805407d4)
+    CourseId preload = static_cast<CourseId>(winningCourse);
+    if (BattleArenas::IsArena(winningCourse)) preload = BattleArenas::GetSlot(winningCourse);
+    root->RequestLoadCourseAsync(preload);
 }
 kmCall(0x80644414, SetCorrectTrack);
 

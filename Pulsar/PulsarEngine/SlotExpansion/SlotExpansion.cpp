@@ -4,6 +4,7 @@
 #include <MarioKartWii/UI/Page/Other/Votes.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 
 namespace Pulsar {

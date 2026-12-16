@@ -25,6 +25,7 @@
 #include <Settings/UI/NumberPadPage.hpp>
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
 #include <SlotExpansion/UI/ExpCourseSelect.hpp>
+#include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
 #include <UI/EventTable/EventTable.hpp>
 
 namespace Pulsar {
@@ -163,6 +164,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case PAGE_COURSE_SELECT: //its cup strip has the cup select's 10 cups
             page = new ExpCourseSelect;
+            break;
+        case PAGE_BATTLE_CUP_SELECT: //4 battle cups: it has the 2 cup buttons the game's control doesn't
+            page = new ExpBattleCupSelect;
             break;
         case PAGE_GHOST_SELECT:
             page = new ExpGhostSelect;
