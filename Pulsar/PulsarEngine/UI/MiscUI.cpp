@@ -12,6 +12,10 @@
 #include <UI/UI.hpp>
 #include <MarioKartWii/Kart/KartLink.hpp>
 #include <Settings/Settings.hpp>
+#include <MarioKartWii/UI/Page/Menu/MainMenu.hpp>
+#include <Dolphin/DolphinIOS.hpp>
+#include <UI/OnlineModePopup.hpp>
+#include <Network/OnlineMode.hpp>
 
 
 
@@ -42,6 +46,36 @@ static void LaunchRiivolutionButton(SectionMgr* sectionMgr) {
     else sectionMgr->LoadSection();
 }
 kmCall(0x80553a60, LaunchRiivolutionButton);
+
+//On Dolphin, the main menu's Homebrew Channel button (the game's Mario Kart Channel button) would only restart the game (see
+//Debug::LaunchSoftware), so it isn't shown there, and Retro WFC, alone on the bottom row then, moves to its middle; consoles keep the
+//game's layout. The Channel frame, which draws the button, is hidden, and the button can't take the cursor: inaccessible for the
+//D-pad, and no player may use it, as the pointer skips only such buttons
+static void MainMenuOnActivate(Pages::MainMenu* page) {
+    page->Pages::MainMenu::OnActivate(); //what the page's vtable held
+    OnlineModePopup::OnMainMenuActivate(*page); //the Retro WFC buttons ask first: Retro WFC or Direct Join
+    if(!Dolphin::IsEmulator()) return;
+    page->buttonTitles[3].isHidden = true; //the Channel frame, the button's parent
+    PushButton& channel = *page->topMenuChannel;
+    channel.isHidden = true;
+    channel.manipulator.inaccessible = true;
+    channel.SetPlayerBitfield(0); //PushButton::Init, which runs after OnActivate, keeps it
+    if(channel.IsSelected()) page->SelectButton(*page->topMenuSingle); //OnActivate picked the button last used
+
+    //the Retro WFC frame, with its buttons (its children), centered under the Single Player and Multiplayer frames
+    LayoutUIControl& wifi = page->buttonTitles[2];
+    wifi.positionAndscale[0].position.x = (page->buttonTitles[0].positionAndscale[0].position.x
+        + page->buttonTitles[1].positionAndscale[0].position.x) / 2.0f;
+    wifi.CalcPositions();
+}
+kmWritePointer(0x808da0d0, MainMenuOnActivate); //Pages::MainMenu's vtable, OnActivate
+
+//the main menu is back in front: the Retro WFC or Direct Join question has closed, if that is what was over it
+static void MainMenuOnResume(Pages::MainMenu* page) {
+    page->Pages::Menu::OnResume(); //what the page's vtable held
+    OnlineModePopup::OnMainMenuResume(*page);
+}
+kmWritePointer(0x808da0f4, MainMenuOnResume); //Pages::MainMenu's vtable, OnResume
 
 //Top left message when a race is about to start in a froom
 static void FixStartMessageFroom(CtrlRaceWifiStartMessage* startMsg, u32 bmgId, Text::Info* info) {
