@@ -1,4 +1,5 @@
 #include <Ghost/GhostManager.hpp>
+#include <Extensions/SP/SaveStateManager.hpp>
 #include <Settings/Settings.hpp>
 #include <IO/IO.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
@@ -223,8 +224,8 @@ void Mgr::LoadAllGhosts(u32 maxGhosts, bool isGhostRace) {
 }
 
 bool Mgr::SaveGhost(const RKSYS::LicenseLdbEntry& entry, u32 ldbPosition, bool isFlap) {
-    //Compare against leaderboard and save
-    if(!areGhostsSaving) return false;
+    //Compare against leaderboard and save; no ghost from a time trial in which a state was loaded or the item wheel used (Extensions/SP)
+    if(!areGhostsSaving || SP::IsRunUsed()) return false;
     if(isFlap) this->leaderboard.Update(ENTRY_FLAP, this->entry, -1);
     GhostData data;
     data.Fill(0);

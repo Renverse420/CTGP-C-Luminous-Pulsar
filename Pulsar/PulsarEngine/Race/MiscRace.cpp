@@ -10,6 +10,7 @@
 #include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <PulsarSystem.hpp>
 #include <Race/MiscRace.hpp>
+#include <Extensions/SP/SaveStateManager.hpp>
 
 namespace Pulsar {
 namespace Race {
@@ -102,7 +103,8 @@ static void BattleGlitchEnable() {
             toggleInput = WPAD::WPAD_BUTTON_Z;
             break;
         }
-        if ((newInputs & toggleInput) == toggleInput) system->ottHideNames = !system->ottHideNames;
+        //not while the time trial's item wheel is on: it uses the same buttons (Extensions/SP)
+        if ((newInputs & toggleInput) == toggleInput && !SP::TakesButton(controllerType, toggleInput)) system->ottHideNames = !system->ottHideNames;
         if (system->ottHideNames) maxDistance -= maxDistance;
     }
     RaceBalloons::maxDistanceNames = maxDistance;

@@ -2042,6 +2042,10 @@ BeforeExitAnimations__Q25Pages8RaceMenuFv = 0x80859f34
 OnDeactivate__Q25Pages8RaceMenuFv = 0x80859fa0
 OnDispose__Q25Pages8RaceMenuFv = 0x80859fa4
 GetRuntimeTypeInfo__Q25Pages8RaceMenuCFv = 0x8085bd58
+OnButtonClick__Q25Pages8RaceMenuFR10PushButtonUi = 0x8085a0f4
+GetButtonsBRCTRName__Q25Pages7TTPauseCFv = 0x80633478
+GetVariantsIdxArray__Q25Pages7TTPauseCFv = 0x80633484
+GetButtonCount__Q25Pages7TTPauseCFv = 0x80633490
 
 ##LEADERBOARD
 #LeaderboardPages
