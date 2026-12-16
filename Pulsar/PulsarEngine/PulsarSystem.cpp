@@ -24,8 +24,19 @@ namespace Pulsar {
 System* System::sInstance = nullptr;
 System::Inherit* System::inherit = nullptr;
 
+//The loader has just given the memory of its copy of the code file back to this heap, with the file still in it. The game's task threads (their current
+//task) and several classes of the mod never set every field and count on memory nobody used before, all zeros
+static void ClearFreeMemory(EGG::ExpHeap& heap) {
+    const u32 size = heap.getAllocatableSize(0x20);
+    void* block = heap.alloc(size, 0x20);
+    if(block == nullptr) return;
+    memset(block, 0, size);
+    heap.free(block);
+}
+
 void System::CreateSystem() {
     if(sInstance != nullptr) return;
+    ClearFreeMemory(*RKSystem::mInstance.EGGSystem);
     EGG::Heap* heap = RKSystem::mInstance.EGGSystem;
     const EGG::Heap* prev = heap->BecomeCurrentHeap();
     System* system;

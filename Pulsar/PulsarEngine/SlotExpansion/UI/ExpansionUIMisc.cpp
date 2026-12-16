@@ -14,6 +14,7 @@
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
 #include <Network/PacketExpansion.hpp>
 #include <core/nw4r/lyt/TextBox.hpp>
+#include <core/RK/RKSystem.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -159,7 +160,23 @@ kmCall(0x807e6188, &GetTrackBMGByRowIdx);
 kmWrite32(0x807e6088, 0x7F63DB78);
 kmCall(0x807e608c, GetTrackBMGByRowIdx);
 
-static wchar_t s_blockedCupPreviewBuffer[4][0x100];
+//The red "blocked" names' texts: the cup select's 4 tracks, the course select's 4 buttons, the vote's 12 players. One block on the system
+//heap, made when the first section loads: as static buffers (10 KB) they counted against what the mod may take at startup (boot-memory note,
+//2026-12-15); a BootHook would change the order of the others (BootHook's positions are list indices)
+static wchar_t (*s_blockedCupPreviewBuffer)[0x100] = nullptr; //4
+static wchar_t (*s_blockedTrackNameBuffer)[0x100] = nullptr; //4
+static wchar_t (*s_blockedVoteNameBuffer)[0x100] = nullptr; //12
+
+static void CreateBlockedNameBuffers() {
+    if(s_blockedCupPreviewBuffer != nullptr) return;
+    wchar_t (*block)[0x100] = reinterpret_cast<wchar_t (*)[0x100]>(EGG::Heap::alloc(sizeof(wchar_t) * 0x100 * (4 + 4 + 12), 0x4,
+        RKSystem::mInstance.EGGSystem));
+    if(block == nullptr) return;
+    s_blockedCupPreviewBuffer = block;
+    s_blockedTrackNameBuffer = block + 4;
+    s_blockedVoteNameBuffer = block + 8;
+}
+static SectionLoadHook createBlockedNameBuffers(CreateBlockedNameBuffers);
 
 static void SetCupPreviewTrackMessageImpl(LayoutUIControl* control, u32 bmgId, const Text::Info* info, u32 trackIdx){
     const Pages::CupSelect* cup = SectionMgr::sInstance->curSection->Get<Pages::CupSelect>();
@@ -183,7 +200,7 @@ static void SetCupPreviewTrackMessageImpl(LayoutUIControl* control, u32 bmgId, c
     CupsConfig::IsReg(trackId) ? GetCommonMsg(bmgId, control) : GetCustomMsg(bmgId);
 
 
-        if (originalText != nullptr) {
+        if (originalText != nullptr && s_blockedCupPreviewBuffer != nullptr) {
             BuildBlockedTrackName(s_blockedCupPreviewBuffer[trackIdx], originalText, 0x100);
 
             Text::Info blockedInfo;
@@ -455,14 +472,12 @@ static void BuildBlockedTrackName(
     RemoveAllEscapeSequences(dest + COLOR_ESCAPE_RED_LEN, src, maxLen - COLOR_ESCAPE_RED_LEN);
 }
 
-static wchar_t s_blockedTrackNameBuffer[4][0x100];
-
 void SetCourseButtonMessage(PushButton& button, u32 bmgId, PulsarId trackId, u32 buttonIdx) {
     if (IsTrackBlocked(trackId)) {
     const wchar_t* originalText =
     CupsConfig::IsReg(trackId) ? GetCommonMsg(bmgId, &button) : GetCustomMsg(bmgId);
 
-        if (originalText != nullptr) {
+        if (originalText != nullptr && s_blockedTrackNameBuffer != nullptr) {
             BuildBlockedTrackName(s_blockedTrackNameBuffer[buttonIdx], originalText, 0x100);
 
             Text::Info info;
@@ -475,8 +490,6 @@ void SetCourseButtonMessage(PushButton& button, u32 bmgId, PulsarId trackId, u32
     button.SetMessage(bmgId);
 }
 
-static wchar_t s_blockedVoteNameBuffer[12][0x100];
-
 void SetVoteControlMessage(VoteControl& vote, u32 bmgId, PulsarId courseVote, u32 playerId) {
     if (IsTrackBlocked(courseVote) && playerId < 12) {
 
@@ -484,7 +497,7 @@ const wchar_t* originalText =
     CupsConfig::IsReg(courseVote) ? GetCommonMsg(bmgId, &vote) : GetCustomMsg(bmgId);
 
 
-        if (originalText != nullptr) {
+        if (originalText != nullptr && s_blockedVoteNameBuffer != nullptr) {
             BuildBlockedTrackName(s_blockedVoteNameBuffer[playerId], originalText, 0x100);
 
             Text::Info info;
