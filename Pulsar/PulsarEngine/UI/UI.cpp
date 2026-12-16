@@ -27,6 +27,8 @@
 #include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
 #include <UI/EventTable/EventTable.hpp>
+#include <UI/EventTable/RoomTable.hpp>
+
 
 namespace Pulsar {
 namespace UI {
@@ -161,6 +163,31 @@ void ExpSection::CreatePulPages() {
         //Not gated on the context: the section's pages are created when the friend room loads, while PULSAR_EXTENDEDTEAMS only comes
         //later, from the host's ROOM packet; gated, the page would be missing exactly when the race start asks for it
         this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMSELECT);
+        //the room's table of whole GPs (ExpFroom opens it after each GP): only in the room a GP comes back to (a room entered from the
+        //menus starts a new table), with only the lines its table needs (about 12.5 KB each, the first 35 KB), and only if the section's heap has
+        //the memory: the room after a GP has about 2.3 MB left since the pages ask for shorter texts (UI::TextBoxChars, 2026-12-15; it had 630 KB
+        //before), and no other heap can give it then.
+        //Without the memory for the teams' section, the players only (their rows keep their teams' colors)
+        if((this->sectionId == SECTION_P1_WIFI_FROM_FROOM_RACE || this->sectionId == SECTION_P2_WIFI_FROM_FROOM_RACE) && RoomTable::HasTable()) {
+            EGG::Heap* heap = System::sInstance->heap->BecomeCurrentHeap(); //(gives the current heap: the section's)
+            heap->BecomeCurrentHeap();
+            const s32 left = heap->getAllocatableSize(4);
+            static const u32 margin = 16 * 1024;
+            EventTablePage::isRoomTeamSectionDropped = false;
+            u32 needed = EventTablePage::GetRoomPageSize();
+            if(left < 0 || static_cast<u32>(left) < needed + margin) {
+                EventTablePage::isRoomTeamSectionDropped = true;
+                needed = EventTablePage::GetRoomPageSize();
+            }
+            if(left > 0 && static_cast<u32>(left) >= needed + margin) {
+                EventTablePage::isNextInRoom = true;
+                this->CreateAndInitPage(*this, EventTablePage::id);
+                EventTablePage::isNextInRoom = false;
+                OS::Report("Pulsar: room table page made%s: %d bytes, %d left\n", EventTablePage::isRoomTeamSectionDropped ? " without its teams" : "",
+                    left - heap->getAllocatableSize(4), heap->getAllocatableSize(4));
+            }
+            else OS::Report("Pulsar: no room table page here: %d bytes left, about %d needed\n", left, needed);
+        }
     }
     //The variant page is a second CourseSelect, so it only exists in sections that already have one: anywhere else nothing reaches it
     if(this->Get<Pages::CourseSelect>() != nullptr) {

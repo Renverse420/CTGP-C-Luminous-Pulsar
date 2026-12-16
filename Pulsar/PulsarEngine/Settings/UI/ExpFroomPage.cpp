@@ -5,6 +5,8 @@
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <Settings/UI/ModeBubble.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
+#include <UI/EventTable/EventTable.hpp>
+#include <UI/EventTable/RoomTable.hpp>
 #include <UI/TeamSelect/TeamSelect.hpp>
 #include <UI/UI.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
@@ -48,7 +50,7 @@ static void LoadRoomCode(LayoutUIControl& control) {
 
 ExpFroom::ExpFroom() : areControlsHidden(false), modeBubbleBmg(0), modeBubbleFrame(0), modeBubbleWidth(0.0f), modeBubbleX(0.0f),
     isModeBubblePlaced(false), serverBubbleBmg(0), serverBubbleFrame(0), serverBubbleWidth(0.0f), roomCodeShown(0), isRoomCodeSet(false),
-    startCheck(START_CHECK_NONE), heldStartMode(0), heldStartPacket(0) {
+    startCheck(START_CHECK_NONE), heldStartMode(0), heldStartPacket(0), isTableOpening(false) {
         this->onSettingsClickHandler.subject = this;
         this->onSettingsClickHandler.ptmf = &ExpFroom::OnSettingsButtonClick;
         this->onTeamsClickHandler.subject = this;
@@ -120,6 +122,11 @@ void ExpFroom::OnActivate() {
     this->startCheck = START_CHECK_NONE;
     ExpWFCModeSel::ClearModeContexts();
     System::sInstance->netMgr.region = 0x29A;
+    //the room's table (RoomTable): kept when the room comes back after a GP, which opens it; a new table in another room
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const u32 groupId = controller != nullptr ? controller->subs[controller->currentSub].groupId : 0;
+    RoomTable::OnRoomEntered(SectionMgr::sInstance->curSection->sectionId, groupId);
+    this->isTableOpening = RoomTable::IsPending();
     FriendRoom::OnActivate();
     //Without this the extended teams state stays DONE after the first race: coming back to the teams page, BeforeControlUpdate would
     //see it and start the race at once, which shows as a jump to the character select
@@ -268,6 +275,14 @@ void ExpFroom::AfterControlUpdate() {
             this->startCheck = START_CHECK_NONE;
             this->areControlsHidden = false;
         }
+    }
+    //the room's table over the room (as the settings panel): by itself after a GP, and with - / L / Z (the vote's Event Table buttons)
+    if(this->startCheck == START_CHECK_NONE && !this->areControlsHidden && section->GetTopLayerPage() == this
+        && ExpSection::GetSection()->GetPulPage<EventTablePage>() != nullptr && !EventTablePage::IsRoomClosing()
+        && (this->isTableOpening || (RoomTable::HasTable() && EventTablePage::IsTogglePressed()))) {
+        this->isTableOpening = false;
+        this->areControlsHidden = true;
+        this->AddPageLayer(static_cast<PageId>(EventTablePage::id), 0);
     }
     Pages::Globe* globe = section->Get<Pages::Globe>();
     Pages::FriendRoomWaiting* waiting = section->Get<Pages::FriendRoomWaiting>();
