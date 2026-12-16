@@ -76,11 +76,11 @@ kmWrite32(0x807eb15c, 0x60000000);
 kmWrite32(0x807eb160, 0x88de01b4);
 
 //credit to XeR for finding the float address
+//The Battle Glitch setting (names visible from very far, 75000) is gone at the user's request: names fade at the usual distance.
+//Online TT and time trials can still hide them with a button
 static void BattleGlitchEnable() {
-    const u8 val = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_BATTLE);
     const u32 gamemode = Racedata::sInstance->racesScenario.settings.gamemode;
     float maxDistance = 7500.0f;
-    if (val == RACESETTING_BATTLE_GLITCH_ENABLED) maxDistance = 75000.0f;
     System* system = System::sInstance;
     if (system->IsContext(PULSAR_MODE_OTT) || gamemode == MODE_TIME_TRIAL) {
         const Input::RealControllerHolder* controllerHolder = SectionMgr::sInstance->pad.padInfos[0].controllerHolder;
