@@ -444,27 +444,18 @@ const char* regCupNames[8] ={ "kinoko", "koura", "flower", "banana", "star", "ko
 void ExpCupSelect::UpdateCupData(PulsarCupId pulsarCupId, LayoutUIControl& control) {
     u32 bmgId;
     char tplName[0x20];
-    Text::Info info;
     u32 realCupId = CupsConfig::ConvertCup_PulsarIdToRealId(pulsarCupId);
     if (CupsConfig::IsRegCup(pulsarCupId)) {
         snprintf(tplName, 0x20, "tt_cup_icon_%s_00.tpl", &cupTPLs[realCupId][8]);
         bmgId = BMG_REGCUPS;
     }
     else {
-        u32 tplId = realCupId;
-        u16 iconCount = 138;
-        if (realCupId > iconCount - 1) {
-            wchar_t cupName[0x20];
-            swprintf(cupName, 0x20, L"Cup %d", realCupId);
-            info.strings[0] = cupName;
-            tplId = tplId % iconCount;
-            realCupId = 0;
-            bmgId = BMG_TEXT;
-        }
-        else bmgId = BMG_CUPS;
-        snprintf(tplName, 0x20, "icon_%03d.tpl", tplId);
+        //the cup icons in UIAssets (button/timg/icon_000-143.tpl), one per CT cup; the pack's INFO says 100. A cup past them gets an earlier one
+        const u32 iconCount = 144;
+        snprintf(tplName, 0x20, "icon_%03d.tpl", realCupId % iconCount);
+        bmgId = BMG_CUPS;
     }
-    control.SetMessage(bmgId + realCupId, &info);
+    control.SetMessage(bmgId + realCupId);
     ChangeImage(control, "icon", tplName);
     ChangeImage(control, "icon_light_01", tplName);
     ChangeImage(control, "icon_light_02", tplName);
