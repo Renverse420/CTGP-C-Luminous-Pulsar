@@ -288,30 +288,12 @@ static void SetCorrectTrack(ArchiveMgr* root, PulsarId winningCourse) {
 }
 kmCall(0x80644414, SetCorrectTrack);
 
-//Overwrites CC rules -> 10% 100, 65% 150, 25% mirror and/or in frooms, overwritten by host setting
+//Overwrites CC rules: every race in the pack's rooms (CT context: regionals and friend rooms) is 150cc, at the user's request. The host
+//page's CC setting is gone, and the pack's 100cc/150cc odds (Info::GetProb100/GetProb150) are no longer used. Other rooms (battles) keep
+//the game's own rule. The room's host decides, so a host on an older build can still pick another CC
 static void DecideCC(ExpSELECTHandler& handler) {
-    System* system = System::sInstance;
-    if (!system->IsContext(PULSAR_CT)) reinterpret_cast<RKNet::SELECTHandler&>(handler).DecideEngineClass();
-    else {
-        const u8 ccSetting = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_CC);
-        RKNet::Controller* controller = RKNet::Controller::sInstance;
-        const RKNet::RoomType roomType = controller->roomType;
-        u8 ccClass = 1; //1 100, 2 150, 3 mirror
-        if (roomType == RKNet::ROOMTYPE_VS_REGIONAL || roomType == RKNet::ROOMTYPE_JOINING_REGIONAL || 
-        (roomType == RKNet::ROOMTYPE_FROOM_HOST && ccSetting == HOSTSETTING_CC_NORMAL)) {
-            Random random;
-            const u32 result = random.NextLimited(100); //25
-            System* system = System::sInstance;
-            u32 prob100 = system->GetInfo().GetProb100(); //100
-            u32 prob150 = system->GetInfo().GetProb150(); //00
-            if (result < 100 - (prob100 + prob150)) ccClass = 3;
-            else if (result < 100 - prob100) ccClass = 2;
-        }
-        else if (ccSetting == HOSTSETTING_CC_150) ccClass = 2;
-        else if (ccSetting == HOSTSETTING_CC_MIRROR) ccClass = 3;
-        handler.toSendPacket.engineClass = ccClass;
-    }
-
+    if (!System::sInstance->IsContext(PULSAR_CT)) reinterpret_cast<RKNet::SELECTHandler&>(handler).DecideEngineClass();
+    else handler.toSendPacket.engineClass = 2; //1 100, 2 150, 3 mirror
 }
 kmCall(0x80661404, DecideCC);
 
