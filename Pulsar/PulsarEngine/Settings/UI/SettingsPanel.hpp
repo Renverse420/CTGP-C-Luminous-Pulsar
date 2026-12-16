@@ -47,6 +47,9 @@ public:
     void OnBackPress(u32 hudSlotId);
     void BeforeControlUpdate() override;
 
+    //on a voting screen (ExpVR's Settings button), the vote's timer has ended: this page and the number pad over it close, so the vote goes on
+    static bool IsVoteTimeUp();
+
     //Opened by the host's start in a friend room (ExpFroom): only the host page, without the arrows to the others. Its OK button, labelled
     //Start, starts the room; B goes back to the room without starting. Both save the settings, as usual
     void BeginStartCheck();
@@ -78,7 +81,7 @@ private:
 
     void OnTextChange(TextUpDownValueControl::TextControl& text, u32 optionId);
     void LoadPrevMenuAndSaveSettings(PushButton& button);
-    int GetNextSheetIdx(s32 direction); //1 for right, -1 for left
+    int GetNextSheetIdx(s32 direction); //1 for right, -1 for left; past the host page on a voting screen
     int GetNextBMGOffset(s32 direction);
     void SetSheet(u32 sheetIdx); //the page the panel shows (OnActivate fills its rows), and where its texts are
     u32 GetRadioCount() const; //of the current sheet, capped to the radios that were created

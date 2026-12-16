@@ -1,4 +1,5 @@
 #include <Settings/UI/NumberPadPage.hpp>
+#include <Settings/UI/SettingsPanel.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -94,6 +95,11 @@ void NumberPad::OnActivate() {
     MenuInteractable::OnActivate(); //shows titleBmg; can enable every key and select key 0 (Menu::OnControlsInitialized)
     this->keys[1].SelectInitial(0); //where the game's pad starts
     this->UpdateOkKey();
+}
+
+//the value typed so far isn't taken, as with B; the settings page it goes back to then closes too
+void NumberPad::BeforeControlUpdate() {
+    if(SettingsPanel::IsVoteTimeUp()) this->GoBack(0.0f);
 }
 
 int NumberPad::GetActivePlayerBitfield() const {

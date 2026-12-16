@@ -11,17 +11,17 @@
 namespace Pulsar {
 namespace UI {
 
-//the worldwide 1 player VS voting screen and the friend room ones
+//every voting screen: the worldwide ones (VS and battle, 1 or 2 players) and the friend room ones
 //(in the panel's members, a bare id is SettingsPanel::id, the panel's page id, not the section's)
 static bool IsVotingSection() {
     const SectionId id = SectionMgr::sInstance->curSection->sectionId;
-    return (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) || id == SECTION_P1_WIFI_VS_VOTING;
+    return id == SECTION_P1_WIFI_VS_VOTING || id == SECTION_P1_WIFI_BATTLE_VOTING
+        || (id >= SECTION_P2_WIFI_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING);
 }
 
-//the pages a voting screen skips: host (with Extended Teams, Online TT and KO, which the room already started with), and the HUD colors,
-//whose rows are all scrollers, which voting screens hide
+//the page a voting screen skips: host (with Extended Teams, Online TT and KO), which the room already started with
 static bool IsSkippedWhileVoting(u32 sheetIdx) {
-    return sheetIdx == Settings::SETTINGSTYPE_HOST || sheetIdx == Settings::SETTINGSTYPE_HUDCOLOR;
+    return sheetIdx == Settings::SETTINGSTYPE_HOST;
 }
 
 //the page after sheetIdx (direction 1) or before it (-1) in the order the arrows go through them (Settings::Params::pageOrder), wrapping around
@@ -49,7 +49,6 @@ SettingsPanel::SettingsPanel()
     }
     if(radios > Settings::Params::maxRadioCount) radios = Settings::Params::maxRadioCount;
     if(scrollers > Settings::Params::maxScrollerCount) scrollers = Settings::Params::maxScrollerCount;
-    if(IsVotingSection()) scrollers = 0; //voting screens hide every scroller (OnActivate), so they spare the memory
     radioControlCount = radios;
     scrollerControlCount = scrollers;
     internControlCount = radios + scrollers;
@@ -244,9 +243,6 @@ void SettingsPanel::OnActivate() {
     this->bottomText->SetMessage(this->isStartCheck ? BMG_START_CHECK_BOTTOM : BMG_SETTINGS_BOTTOM);
     this->externControls[0]->SetMessage(this->isStartCheck ? BMG_START_CHECK_BUTTON : BMG_SETTINGS_SAVE);
 
-    const bool isVotingSection = IsVotingSection();
-
-
     const u32 radioCount = this->GetRadioCount();
     const u32 scrollerCount = this->GetScrollerCount();
 
@@ -320,20 +316,10 @@ void SettingsPanel::OnActivate() {
         this->numberPadScroller = -1;
     }
 
-    if(isVotingSection && IsSkippedWhileVoting(this->sheetIdx)) return;
-        for(int i = 0; i < this->scrollerControlCount; ++i) {
-            UpDownControl& upDown = this->upDownControls[i];
-            TextUpDownValueControl& text = this->textUpDown[i];
-
-        if(isVotingSection) {
-            // Hide scrollers and make them completely inaccessible
-            ShowRow(upDown, false);
-            text.isHidden = true;
-        } else {
-            const bool isShown = this->IsScrollerShown(i);
-            ShowRow(upDown, isShown);
-            text.isHidden = !isShown;
-        }
+    for(int i = 0; i < this->scrollerControlCount; ++i) {
+        const bool isShown = this->IsScrollerShown(i);
+        ShowRow(this->upDownControls[i], isShown);
+        this->textUpDown[i].isHidden = !isShown;
     }
 
     for(int i = 0; i < this->radioControlCount; ++i) {
@@ -446,18 +432,8 @@ void SettingsPanel::OnLeftButtonClick(PushButton& button, u32 hudSlotId) {
 
 void SettingsPanel::OnButtonClick(PushButton& button, u32 direction) {
     if(this->isStartCheck) return; //its arrows are hidden: the start check stays on the host page
-    const bool isVotingSection = IsVotingSection();
-    int nextIdx = this->GetNextSheetIdx(direction);
-    
-    // Skip restricted pages in voting sections
-    if(isVotingSection) {
-        while(IsSkippedWhileVoting(nextIdx)) {
-            nextIdx = GetSheetAfter(nextIdx, direction);
-        }
-    }
-
     this->nextPageId = this->pageId;
-    this->SetSheet(nextIdx);
+    this->SetSheet(this->GetNextSheetIdx(direction));
 
     this->EndStateAnimated(0, button.GetAnimationFrameSize());
     this->SaveSettings(false);
@@ -484,7 +460,9 @@ u32 SettingsPanel::GetRadioCount() const {
     return count < this->radioControlCount ? count : this->radioControlCount;
 }
 
+//none on a voting screen, where only the HUD color page shows its scrollers
 u32 SettingsPanel::GetScrollerCount() const {
+    if(this->sheetIdx != Settings::SETTINGSTYPE_HUDCOLOR && IsVotingSection()) return 0;
     const u32 count = Settings::Params::scrollerCount[this->sheetIdx];
     return count < this->scrollerControlCount ? count : this->scrollerControlCount;
 }
@@ -955,9 +933,12 @@ u32 SettingsPanel::GetScrollerBottomBmg(u32 scrollerIdx, u32 option) const {
     return this->bmgOffset + BMG_SCROLLER_SETTINGS + (this->catIdx << 12) + (scrollerIdx + 1 << 8) + option;
 }
 
-//the scroller's value changed, or is shown again: every scroller's Init comes here with its value when the page opens
+//the scroller's value changed, or is shown again: every scroller's Init comes here with its value when the page opens. Two of these aren't
+//values to save: the 0 every scroller has when the panel is made (Page::Init also runs their Init; it set Speedometer Decimals, the first
+//page's scroller 0, back to 0 in every menu), and what a scroller the page doesn't show still has from another page
 void SettingsPanel::OnTextChange(TextUpDownValueControl::TextControl& text, u32 optionId) {
     const u32 id = this->GetTextId(text);
+    if(this->currentState == STATE_UNLOADED || id >= this->GetScrollerCount()) return;
     u8& setting = this->scrollerSettings[this->sheetIdx][id];
     const bool isChange = setting != optionId;
     setting = optionId;
@@ -976,7 +957,22 @@ void SettingsPanel::OnUpDownSelect(UpDownControl& upDownControl, u32 hudSlotId) 
 }
 
 int SettingsPanel::GetNextSheetIdx(s32 direction) {
-    return GetSheetAfter(this->sheetIdx, direction);
+    u32 nextIdx = GetSheetAfter(this->sheetIdx, direction);
+    if(IsVotingSection()) while(IsSkippedWhileVoting(nextIdx)) nextIdx = GetSheetAfter(nextIdx, direction);
+    return nextIdx;
+}
+
+//every frame
+void SettingsPanel::BeforeControlUpdate() {
+    this->AnimateHUDRows();
+    this->AnimateRowGroups();
+    if(IsVoteTimeUp()) this->OnBackPress(0);
+}
+
+bool SettingsPanel::IsVoteTimeUp() {
+    if(!IsVotingSection()) return false;
+    const Pages::SELECTStageMgr* stage = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
+    return stage != nullptr && stage->countdown.countdown <= 0.0f;
 }
 
 void SettingsPanel::SetSheet(u32 sheetIdx) {

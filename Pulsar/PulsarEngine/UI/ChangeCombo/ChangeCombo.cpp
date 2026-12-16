@@ -88,9 +88,6 @@ void ExpVR::OnInit() {
     Pages::SELECTStageMgr* selectStageMgr = section->Get<Pages::SELECTStageMgr>();
     CountDown* timer = &selectStageMgr->countdown;
 
-    SettingsPanel* settingsPanel = ExpSection::GetSection()->GetPulPage<SettingsPanel>();
-    settingsPanel->timer = timer;
-
     Pages::CharacterSelect* charPage = section->Get<Pages::CharacterSelect>();
     charPage->timer = timer;
     charPage->ctrlMenuCharSelect.timer = timer;
@@ -240,11 +237,10 @@ void ExpVR::SetEventTableUp(bool isUp) {
     if(isUp) this->eventTableHint.isHidden = true;
 }
 
+//the settings panel isn't here: ExpSection::CreatePages empties the list of Pulsar's pages after this, then CreatePulPages makes them
 static void AddChangeComboPages(Section* section, PageId id) {
     section->CreateAndInitPage(id);
     section->CreateAndInitPage(PAGE_CHARACTER_SELECT);
-
-    section->CreateAndInitPage(static_cast<PageId>(SettingsPanel::id));
 
     bool isBattle = IsBattle();
     PageId kartPage  = PAGE_KART_SELECT;
@@ -453,21 +449,6 @@ end:
         )
 }
 kmCall(0x8084e670, LoadCorrectPageAfterDrift);
-
-void SettingsPanel::BeforeControlUpdate() {
-    this->AnimateHUDRows(); //SettingsPanel.cpp
-    this->AnimateRowGroups();
-    SectionId id = SectionMgr::sInstance->curSection->sectionId;
-    bool isVotingSection = (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) 
-    || (id == SECTION_P1_WIFI_VS_VOTING);
-    if(isVotingSection) {
-        Pages::SELECTStageMgr* selectStageMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
-        CountDown* timer = &selectStageMgr->countdown;
-        if (timer->countdown <=0) {
-            this->OnBackPress(0);
-        }
-    }
-}
 
 }//namespace UI
 }//namespace Pulsar
