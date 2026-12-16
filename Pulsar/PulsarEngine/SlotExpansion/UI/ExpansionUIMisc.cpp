@@ -141,7 +141,7 @@ int GetTrackBMGByRowIdx(u32 cupTrackIdx) {
         PULSARCUPID_FIRSTREG;
 
     PulsarId trackId = CupsConfig::sInstance->ConvertTrack_PulsarCupToTrack(curCupId, cupTrackIdx);
-    if (trackId == PULSARID_NONE) return BMG_TEXT; //an empty place of a filtered layout's last cup: SetCupPreviewTrackMessageImpl blanks it
+    if (trackId == PULSARID_NONE) return BMG_TEXT; //an empty place of the cup: SetCupPreviewTrackMessageImpl blanks it
     return GetTrackBMGId(trackId, true);
 }
 
@@ -162,7 +162,7 @@ static void SetCupPreviewTrackMessageImpl(LayoutUIControl* control, u32 bmgId, c
     PulsarId trackId =
         CupsConfig::sInstance->ConvertTrack_PulsarCupToTrack(curCupId, trackIdx);
 
-    if (trackId == PULSARID_NONE) { //an empty place of a filtered layout's last cup: no name
+    if (trackId == PULSARID_NONE) { //an empty place of the cup: no name
         Text::Info emptyInfo;
         emptyInfo.strings[0] = s_emptyName;
         control->SetMessage(BMG_TEXT, &emptyInfo);
@@ -527,7 +527,7 @@ static void ExtCourseSelectCourseInitSelf(CtrlMenuCourseSelectCourse* course) {
         curButton.buttonId = i;
         PulsarId trackId = cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, i);
         /*
-            The empty places of a filtered layout's last cup (Retros Only, CTs Only) are hidden, and no player may use them: the
+            The empty places of a cup with fewer than 4 tracks are hidden, and no player may use them: the
             pointer check only skips those. The buttons' Init, right after this, applies their localPlayerBitfield, and a button
             that was hidden gets back the page's players, as ExtCupSelectCupInitSelf gives the cup buttons
         */

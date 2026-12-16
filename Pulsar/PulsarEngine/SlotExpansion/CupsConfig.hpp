@@ -22,9 +22,15 @@ public:
 
     CupsConfig(const CupsHolder& rawCups);
 
-    static const u16 emptyPlace = 0xFFFF; //in a filtered layout's last cup, past its tracks when they don't fill it
+    /*
+        A cup can have fewer than 4 tracks; the menus hide its empty places. The pack creator gives every cup 4, so a place to leave empty has
+        a file with nothing in it there (0 bytes), and a crc32 of 0 in Config.pul. In the creator that is any place left as it comes ("File",
+        "Name", "Author"), with an empty File.szs in its input folder. The lists the cups show (layoutTracks) have emptyPlace instead
+    */
+    bool IsEmptyTrack(u32 trackIdx) const { return this->mainTracks[trackIdx].crc32 == 0; }
+    static const u16 emptyPlace = 0xFFFF;
 
-    //PULSARID_NONE for an empty place (emptyPlace), which the menus hide
+    //PULSARID_NONE for an empty place, which the menus hide
     PulsarId ConvertTrack_PulsarCupToTrack(PulsarCupId pulsarCupId, u32 rowIdx) const {
         if (IsRegCup(pulsarCupId) || this->layoutTracks == nullptr) return static_cast<PulsarId>(pulsarCupId * 4 + rowIdx);
         //the layout's track at that place; a cup it doesn't have (Retros Only and CTs Only have fewer) wraps around, not past its list
@@ -41,8 +47,8 @@ public:
     //Cup Functions
     u32 GetShownCtsCupCount() const { return this->ctsCupCount == 0 ? 0 : this->layoutCupCount; } //the layout's CT cups, none while CTs are off
     int GetTotalCupCount() const { return GetShownCtsCupCount() + HasRegs() * 8; } //the cups the cup select goes through
-    int GetCtsTrackCount() const { return ctsCupCount * 4; } //used by random, good, but also by settings and path
-    int GetEffectiveTrackCount() const { return (definedCTsCupCount + HasRegs() * 8) * 4; } //settings and froom msgs
+    int GetCtsTrackCount() const { return this->ctsCupCount == 0 ? 0 : this->trackCount; } //the pack's CTs, none while they are off
+    int GetEffectiveTrackCount() const { return (definedCTsCupCount + HasRegs() * 8) * 4; } //settings: every place of the pack's file, the empty ones too
     void ToggleCTs(bool enabled);
     void FindRetros(); //the tracks Retros Only and CTs Only show; needs the track names, so after the BMGs are loaded
     static void SetLayout();
@@ -57,10 +63,7 @@ public:
     inline int GetCorrectMusicSlot() const;
 
     bool HasRegs() const { return hasRegs; }
-    bool HasOddCups() const { return hasOddCups; }
     bool IsAlphabetical() const { return isAlphabeticalLayout; }
-    const u16* GetAlphabeticalArray() const { return alphabeticalArray; }
-    const u16* GetInvertedArray() const { return invertedAlphabeticalArray; }
     //Validity
     bool IsValidCup(PulsarCupId id) {
         if (this->hasRegs && IsRegCup(id)) return true;
@@ -128,7 +131,6 @@ private:
 
     u8 curVariantIdx; //0x18
     bool hasRegs;      //0x10
-    bool hasOddCups;   //0x11
     bool isAlphabeticalLayout; //0x12
     const u8 regsMode;  //0x13
     u32 definedCTsCupCount; //0x14
@@ -140,26 +142,27 @@ private:
     Variant* variants;
     u16* variantsOffs;
 
-    u16* alphabeticalArray; //0x30
-    u16* invertedAlphabeticalArray;
+    u32 trackCount; //the pack's tracks, without the empty places
+    //the pack's cups as they are: each one's tracks, then emptyPlace if it has fewer than 4
+    u16* packTracks;
+    u32 packCupCount; //the ones with a track
+    //all the tracks by name, filling the cups one after the other, then emptyPlace up to the end of the last cup
+    u16* alphabeticalTracks;
+    u32 alphabeticalCount;
 
     u8* lastVariantIdxByTrack;
     u8 pendingVariantIdx;
     bool hasPendingVariant;
 
-    //the CT order the cups show (SetLayout): nullptr for the pack's order, else the track index at each place, cup * 4 + row
+    //the CT order the cups show (SetLayout): the track index at each place, cup * 4 + row, or emptyPlace; nullptr for a pack without CTs
     const u16* layoutTracks;
     u32 layoutCupCount; //the layout's CT cups
-    u32 layoutTrackCount; //its tracks, without the empty places at the end of a filtered layout's last cup
-    bool isFilteredLayout; //Retros Only or CTs Only, which leave tracks out
-    //Retros Only: the tracks whose name starts with a console (FindRetros), alphabetically, then emptyPlace up to the end of the last cup;
-    //CTs Only: all the others, the same way
+    u32 layoutTrackCount; //its tracks, without the empty places
+    //Retros Only: the tracks whose name starts with a console (FindRetros), like alphabeticalTracks; CTs Only: all the others, the same way
     u16* retroTracks;
     u16 retroCount;
     u16* ctOnlyTracks;
     u16 ctOnlyCount;
-    bool IsFilteredLayoutOn() const { return this->isFilteredLayout && this->ctsCupCount != 0; }
-    PulsarId RandomizeFilteredPosition() const;
 }; //0x28
 
 }//namespace Pulsar

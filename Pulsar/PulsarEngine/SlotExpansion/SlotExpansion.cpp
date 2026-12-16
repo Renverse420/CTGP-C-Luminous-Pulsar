@@ -63,7 +63,7 @@ kmCall(0x807e5da8, UpdateLastSelCup);
 //Loads correct file
 static void FormatTrackPath(char* path, u32 length, const char* format, const char* fileName) {
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
-    PulsarId pulsarId = cupsConfig->GetWinning(); //fileName already set through racedata's courseId, which has been set to slot before
+    const PulsarId pulsarId = cupsConfig->GetWinning(); //fileName already set through racedata's courseId, which has been set to slot before
     if (IsBattle() || CupsConfig::IsReg(pulsarId)) snprintf(path, 0x80, format, fileName);
     else {
 
@@ -72,23 +72,48 @@ static void FormatTrackPath(char* path, u32 length, const char* format, const ch
         if (variantIdx == 0) format = "Race/Course/%d";
         else format = "Race/Course/%d_%d";
 
-        if (cupsConfig->HasOddCups() && pulsarId >= (cupsConfig->GetCtsTrackCount() - 4)) pulsarId = static_cast<PulsarId>(pulsarId % 4);
         snprintf(path, 0x80, format, CupsConfig::ConvertTrack_PulsarIdToRealId(pulsarId), variantIdx);
     }
 }
-kmCall(0x80540820, FormatTrackPath);
-kmCall(0x80540870, FormatTrackPath);
-kmCall(0x80541bc4, FormatTrackPath);
+kmCall(0x80541bc4, FormatTrackPath); //the online vote's early load (AsyncCourseArchiveLoader), which the race doesn't reuse (0x805407d4)
+
+//The race's own load (ArchiveMgr::LoadCourseArchive, right after Racedata::InitRace): a custom battle arena has its own file, the
+//same for one screen and for split screen (the game asks for <name>_d first there), where the game would load its slot's
+static void FormatRaceTrackPath(char* path, u32 length, const char* format, const char* fileName) {
+    const BattleArenas::Arena* arena = BattleArenas::GetCurrent();
+    if (arena != nullptr) snprintf(path, 0x80, "Race/Course/%s", arena->name);
+    else FormatTrackPath(path, length, format, fileName);
+}
+kmCall(0x80540820, FormatRaceTrackPath);
+kmCall(0x80540870, FormatRaceTrackPath);
 kmWrite32(0x80531fbc, 0x38800000); //fix incorrect courseId array read
 kmWrite32(0x805407d4, 0x48000020); //prevent reuse of szs if same courseId
+
+//A Grand Prix always has 4 races: a cup with fewer tracks gets random ones of the layout for the others. Picked when the first race is set
+//up, as the game can set the same race up again (its intro, then itself)
+static PulsarId gpTracks[4];
+
+static void PickGPTracks(const CupsConfig& cupsConfig) {
+    for (int i = 0; i < 4; ++i) {
+        gpTracks[i] = cupsConfig.ConvertTrack_PulsarCupToTrack(cupsConfig.lastSelectedCup, i);
+        if (gpTracks[i] != PULSARID_NONE) continue;
+        bool isRepeat = true;
+        for (int tries = 0; isRepeat && tries < 50; ++tries) { //not forever: a small pack can be out of other tracks
+            gpTracks[i] = cupsConfig.RandomizeShownTrack();
+            isRepeat = false;
+            for (int j = 0; j < i; ++j) if (gpTracks[j] == gpTracks[i]) isRepeat = true;
+        }
+    }
+}
 
 //Fixes GP since it usually uses racedata's courseId which only holds the slot
 RacedataScenario* UseCorrectCourse(RacedataScenario* scenario) {
     CupsConfig* cupsConfig = CupsConfig::sInstance;
 
-    PulsarId id = cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, scenario->settings.raceNumber);
-    //a filtered layout's last cup can have fewer than 4 tracks: its other races are random tracks of the layout
-    if (id == PULSARID_NONE) id = cupsConfig->RandomizeShownTrack();
+    const u32 race = scenario->settings.raceNumber;
+    if (race == 0) PickGPTracks(*cupsConfig);
+    PulsarId id = cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, race);
+    if (id == PULSARID_NONE) id = gpTracks[race % 4];
     cupsConfig->SetWinning(id);
     scenario->settings.courseId = cupsConfig->GetCorrectTrackSlot();
     return scenario;
@@ -159,7 +184,7 @@ static void VSRaceOrderedFix(SectionParams* params) {
     u32 idx = 0;
     while (idx < 32) {
         const PulsarId id = cupsConfig->ConvertTrack_PulsarCupToTrack(cupId, rowIdx);
-        if (id != PULSARID_NONE) { //the empty end of a filtered layout's last cup is skipped
+        if (id != PULSARID_NONE) { //a cup's empty places are skipped
             params->vsTracks[idx] = static_cast<CourseId>(id);
             ++idx;
         }
