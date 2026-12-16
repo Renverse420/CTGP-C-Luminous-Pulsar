@@ -6,13 +6,47 @@
 #include <UI/TeamSelect/TeamSelect.hpp>
 #include <UI/UI.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
+#include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/JoinCode.hpp>
+#include <MarioKartWii/UI/Layout/ControlLoader.hpp>
+#include <MarioKartWii/UI/Text/Text.hpp>
+#include <include/c_wchar.h>
 
 namespace Pulsar {
 namespace UI {
 
 kmWrite32(0x805d8260, 0x60000000); //nop initcontrolgroup
 
-ExpFroom::ExpFroom() : areControlsHidden(false) {
+u8 ExpFroom::hostGameMode = ExpFroom::unknownHostGameMode;
+
+/*The Direct Join room code goes in the middle of the top bar (TopMenuOverlay's bg/MenuObiTop), right above the Mii heads: the friend room
+puts them in a row centered on x 0 at y 136 (FriendRoomManager::AfterControlUpdate, 50 apart), so a host alone has its head in the middle.
+Its look is the globe's friend code line under a Mii name (globe/NameWindow's user_id and its shadow, kart_kanji_font at 25.8), with the
+name and flag hidden. The text box is centered on the control: x 0 in both formats.
+Above the heads, the bar's teal line is at y 194 and the screen ends at 228. Left of the heads the line rises to a spike (y 205 at its top;
+x -107 in 16:9, where the bar is stretched, -79 in 4:3), so the text stays above y 207: at scale 0.75 the line's center is 12 x 0.75 under
+the control, its base line 8.4 x 0.75 under that center, and capitals about 13 tall. "Room Code: 1234-5678-9012" is 255 wide*/
+static const float roomCodeScale = 0.75f;
+static const float roomCodeY = 224.5f; //the text's center at 215.5: base line at 209.2, tops at about 222
+
+static void LoadRoomCode(LayoutUIControl& control) {
+    static const char* noAnimGroups[2] = { nullptr, nullptr }; //the brctr has no groups, but a nullptr list is never safe (ModeBubble.cpp)
+    ControlLoader loader(&control);
+    loader.Load("globe", "NameWindow", "Name", noAnimGroups);
+    control.SetPaneVisibility("mii_name_null", false);
+    control.SetPaneVisibility("flag_null", false);
+    PositionAndScale& place = control.positionAndscale[0];
+    place.position.x = 0.0f;
+    place.position.y = roomCodeY;
+    place.scale.x = roomCodeScale;
+    place.scale.z = roomCodeScale;
+    control.CalcPositions();
+    control.isHidden = true;
+}
+
+ExpFroom::ExpFroom() : areControlsHidden(false), modeBubbleBmg(0), modeBubbleFrame(0), modeBubbleWidth(0.0f), modeBubbleX(0.0f),
+    isModeBubblePlaced(false), serverBubbleBmg(0), serverBubbleFrame(0), serverBubbleWidth(0.0f), roomCodeShown(0), isRoomCodeSet(false),
+    startCheck(START_CHECK_NONE), heldStartMode(0), heldStartPacket(0) {
         this->onSettingsClickHandler.subject = this;
         this->onSettingsClickHandler.ptmf = &ExpFroom::OnSettingsButtonClick;
         this->onTeamsClickHandler.subject = this;
@@ -96,6 +130,12 @@ void ExpFroom::OnKickButtonClick(PushButton& button, u32 hudSlotId) {
 
 void ExpFroom::AfterControlUpdate() {
     FriendRoom::AfterControlUpdate();
+
+    //a Direct Join room has no friend roster to add to
+    if(DirectJoin::Mgr::IsActive()) {
+        this->addFriendsButton.isHidden = true;
+        this->addFriendsButton.manipulator.inaccessible = true;
+    }
     const Section* section = SectionMgr::sInstance->curSection;
     Pages::Globe* globe = section->Get<Pages::Globe>();
     Pages::FriendRoomWaiting* waiting = section->Get<Pages::FriendRoomWaiting>();

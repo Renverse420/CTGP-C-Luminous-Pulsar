@@ -167,6 +167,7 @@ u8 ModifyCheckRankings() {
     asm(mr ttEnd, r28;);
     register float animLength;
     asm(fmr animLength, f31;);
+    if(Network::IsDirectJoinPicked()) Network::SetOnlineMode(Network::ONLINEMODE_RWFC); //"Go to Retro WFC" is Retro WFC, not Direct Join
     ttEnd->ChangeSectionBySceneChange(SECTION_P1_WIFI, 0, animLength);
     return 0;
     //ttEnd->EndStateAnimated(0, animLength);
