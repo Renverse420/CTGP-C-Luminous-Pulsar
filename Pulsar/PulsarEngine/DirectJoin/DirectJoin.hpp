@@ -30,6 +30,7 @@
 #define _PUL_DIRECTJOIN_
 #include <kamek.hpp>
 #include <core/GS/GT2/GT2Socket.hpp>
+#include <core/rvl/DWC/DWCMatch.hpp>
 
 /*
 Direct-Join: serverless friend rooms, modelled on the Chadsoft LAN-multiplayer mod
@@ -57,8 +58,19 @@ migration, Pulsar's roomKey validation) is stock code running untouched.
 Not in the pack this comes from: the room server (DirectJoinServer/djserver.py, its address built in:
 DirectJoinEntry.cpp). The host registers its code there; a guest looks the code up,
 and the server tells each the other's public address, so both punch through their routers at
-once and the host needs no open port. In rooms of 3+, the host tells the guests already in
-the room to punch toward each newcomer (PEER_PUNCH). Without a server, nothing changes.
+once and the host needs no open port. Without a server, nothing changes.
+
+Rooms of 3+: the guests also connect to each other, on their own, a few seconds after a newcomer
+is in (DWC's mesh making: DirectMatch.cpp's routing hook). Each one's reservation opens its own
+router for the other's next one. Until then, or if they can't, the host relays between them.
+
+Not in the pack this comes from either: worldwide rooms (DirectWorldwide.cpp, 2026-12-13). The game's own public matching runs as it is
+(DWC's "anybody" type, started by the game's own search); only the server list it would ask is replaced: the room server names one console
+to join. See DirectWorldwide.cpp's notes.
+
+Not in the pack this comes from either (2026-12-13): who is believed. The room server knows a host by a random number that only the two
+of them have (Mgr::ServerToken), not by its profile id, which everybody it plays with can read. And a guest takes the host's answer only
+from where the host can be (Mgr::IsHostAddress): the address its code stands for, the one the room server gave, or the guest's own home.
 */
 
 namespace Pulsar {
@@ -100,9 +112,8 @@ struct ControlPacket {
     enum Type {
         HELLO = 1,  // guest->host: "is a direct room here?"
         HELLO_ACK = 2,  // host->guest: host pid + group id + the guest's observed endpoint
-        KEEP_ALIVE = 3, // Keep room alive during long Idle.
-        PUNCH = 4,  // peer->peer, not in the pack this comes from: opens the sender's router for the receiver; ignored on arrival
-        PEER_PUNCH = 5  // host->guest, same: ipA/portA = a newcomer to punch toward
+        // 3 (KEEP_ALIVE) and 5 (PEER_PUNCH) went to connected players, until 2026-12-12: don't reuse them
+        PUNCH = 4  // host->newcomer, not in the pack this comes from: opens the sender's router for the receiver; ignored on arrival
     };
     u32 magic;  // 'PULJ'
     u8 version;

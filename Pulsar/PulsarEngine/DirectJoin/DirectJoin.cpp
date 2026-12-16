@@ -264,10 +264,17 @@ void Mgr::Update() {
 
         case STAGE_HELLO: {
             if (hostIp == 0) break;  // code not typed yet
-            // A LAN beacon hands us the host's exact local endpoint.
+            // While the guest STUN task is in flight, hold the probes: the IOSSocket shim's
+            // buffers are shared, so the menu thread must not send while the task thread is
+            // mid-STUN (bounded: the STUN itself caps at ~3s and sets discoveryDone).
+            if (!discoveryDone && stageFrames < 8 * 60) break;
+            // A LAN beacon hands us the host's exact local endpoint. (Not in the pack this comes from: only while the host
+            // can be on our network at all, see IsHostAddress. Any host's beacon was taken for the code's host, and it was
+            // read before the hold above, when our own public address, which tells whether the host can be here, isn't known.)
             u32 beaconIp = 0;
             u16 beaconPort = 0;
-            if (hostLanIp == 0 && Net::BroadcastListenPoll(Network::HARD_CODED_ROOM_KEY, &beaconIp, &beaconPort, nullptr)) {
+            if (hostLanIp == 0 && HostMayBeHome() &&
+                Net::BroadcastListenPoll(Network::HARD_CODED_ROOM_KEY, &beaconIp, &beaconPort, nullptr)) {
                 if (beaconIp != 0 && beaconPort != 0) {
                     OS::Report("DJ: LAN beacon host=%08x port=%d\n", beaconIp, beaconPort);
                     hostLanIp = beaconIp;
@@ -275,10 +282,6 @@ void Mgr::Update() {
                     hostPort = beaconPort;
                 }
             }
-            // While the guest STUN task is in flight, hold the probes: the IOSSocket shim's
-            // buffers are shared, so the menu thread must not send while the task thread is
-            // mid-STUN (bounded: the STUN itself caps at ~3s and sets discoveryDone).
-            if (!discoveryDone && stageFrames < 8 * 60) break;
             if (helloCountdown == 0 || --helloCountdown == 0) {
                 helloCountdown = HELLO_INTERVAL_FRAMES;
                 if (stageFrames < HELLO_INTERVAL_FRAMES * 2) {
