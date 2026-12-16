@@ -288,8 +288,10 @@ void Mgr::AdjustSections() {
     u16* toberemovedCRCIndex = new (heap) u16[oldTrackCount]; //24
     memset(toberemovedCRCIndex, 0xFFFF, sizeof(u16) * oldTrackCount);
 
+    //A crc32 of 0 is no track: an empty place of a cup (CupsConfig::IsEmptyTrack), which needs no spot, or in the file a spot nothing uses yet
     TrackTrophy* trophies = trophiesHolder.trophies;
     for(int curNew = 0; curNew < trackCount; ++curNew) {
+        if(cupsConfig->GetCRC32(cupsConfig->ConvertTrack_IdxToPulsarId(curNew)) == 0) missingCRCIndex[curNew] = 0; //not missing
         for(int curOld = 0; curOld < oldTrackCount; ++curOld) {
             if(cupsConfig->GetCRC32(cupsConfig->ConvertTrack_IdxToPulsarId(curNew)) == trophies[curOld].crc32) {
                 missingCRCIndex[curNew] = curOld; //this new track crc32 is already in the file
@@ -299,6 +301,7 @@ void Mgr::AdjustSections() {
     }
 
     for(int curOld = 0; curOld < oldTrackCount; ++curOld) {
+        if(trophies[curOld].crc32 == 0) continue; //stays free
         for(int curNew = 0; curNew < trackCount; ++curNew) {
             if(trophies[curOld].crc32 == cupsConfig->GetCRC32(cupsConfig->ConvertTrack_IdxToPulsarId(curNew))) {
                 toberemovedCRCIndex[curOld] = curNew; //this old track still exists
@@ -338,6 +341,7 @@ void Mgr::AdjustSections() {
                 ++idx;
             }
         }
+        for(; idx < trackCount; ++idx) memset(&trophies[idx], 0, sizeof(TrackTrophy)); //more spots than tracks: free ones
         this->Save();
     }
     else if(oldTrackCount > trackCount) {
@@ -416,6 +420,8 @@ void Mgr::AdjustSectionsSizes() {
     //GP
     buffer->header.offsets[GPSection::index] += totalPageDiff + trophySizeDiff;
     memcpy(&buffer->GetSection<GPSection>(), &srcGp, srcGp.header.size);
+    //new cups: not played (0xFF, as a new file's), not whatever the heap held, which reads as trophies and ranks (0 is a gold trophy)
+    if(gpSizeDiff > 0) memset(reinterpret_cast<u8*>(&buffer->GetSection<GPSection>()) + srcGp.header.size, 0xFF, gpSizeDiff);
 
     //SIZES:
     buffer->GetSection<PagesHolder>().header.size += totalPageDiff;

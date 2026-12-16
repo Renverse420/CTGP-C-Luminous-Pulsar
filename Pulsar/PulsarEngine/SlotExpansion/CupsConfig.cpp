@@ -13,12 +13,35 @@ namespace Pulsar {
 
 CupsConfig* CupsConfig::sInstance = nullptr;
 
+//The cups a list of tracks takes when they are filled one after the other. An odd count is fine: the cup select's list wraps around from
+//the last cup to the first
+static u32 GetLayoutCupCount(u32 trackCount) {
+    return (trackCount + 3) / 4;
+}
+
+//those cups' places: the tracks, then emptyPlace for the rest of the last cup
+static u16* FillCups(const u16* tracks, u32 count) {
+    const u32 placeCount = GetLayoutCupCount(count) * 4;
+    u16* places = new u16[placeCount];
+    for(int place = 0; place < placeCount; ++place) places[place] = place < count ? tracks[place] : CupsConfig::emptyPlace;
+    return places;
+}
+
+//the place of the nth track among a list's places (the pack's own cups can have an empty place before the last cup)
+static u32 FindPlace(const u16* places, u32 placeCount, u32 n) {
+    for(u32 place = 0; place < placeCount; ++place) {
+        if(places[place] == CupsConfig::emptyPlace) continue;
+        if(n == 0) return place;
+        --n;
+    }
+    return 0;
+}
+
 CupsConfig::CupsConfig(const CupsHolder& rawCups) : regsMode(rawCups.regsMode),
 //Cup actions initialization
-hasOddCups(false),
 winningCourse(PULSARID_NONE), selectedCourse(PULSARID_FIRSTREG), lastSelectedCup(PULSARCUPID_FIRSTREG), lastSelectedCupButtonIdx(0), isAlphabeticalLayout(false),
 curVariantIdx(0), lastVariantIdxByTrack(nullptr), pendingVariantIdx(0), hasPendingVariant(false),
-layoutTracks(nullptr), isFilteredLayout(false), retroTracks(nullptr), retroCount(0), ctOnlyTracks(nullptr), ctOnlyCount(0)
+trackCount(0), packCupCount(0), alphabeticalCount(0), retroTracks(nullptr), retroCount(0), ctOnlyTracks(nullptr), ctOnlyCount(0)
 {
     memset(&this->cur, 0, sizeof(this->cur));
     lastVariantIdxByTrack = new u8[0x2000];
@@ -29,38 +52,52 @@ layoutTracks(nullptr), isFilteredLayout(false), retroTracks(nullptr), retroCount
     }
     hasRegs = regsMode > 0;
 
-    u32 count = rawCups.ctsCupCount;
-    if (count & 1) {
-        ++count;
-        hasOddCups = true;
-    }
+    //An odd count stays odd: the cup select's list wraps around from the last cup to the first. The file always holds an even number of cups
+    //(the pack creator repeats the first one after an odd count), so the repeated cup's tracks are skipped below
+    const u32 count = rawCups.ctsCupCount;
     definedCTsCupCount = count;
     ctsCupCount = count;
-    layoutCupCount = count;
-    layoutTrackCount = count * 4;
     for (int i = 0; i < 4; ++i) trophyCount[i] = rawCups.trophyCount[i];
 
-    u16 ctsCount = count * 4;
+    const u32 placeCount = count * 4;
+    const u32 filePlaceCount = (count + (count & 1)) * 4;
 
-
-    mainTracks = new Track[ctsCount];
+    mainTracks = new Track[placeCount];
     variants = new Variant[rawCups.totalVariantCount];
-    variantsOffs = new u16[ctsCount];
-    alphabeticalArray = new u16[ctsCount];
-    invertedAlphabeticalArray = new u16[ctsCount];
+    variantsOffs = new u16[placeCount];
 
-    memcpy(mainTracks, &rawCups.tracks, sizeof(Track) * ctsCount);
-    const u8* variantData = reinterpret_cast<const u8*>(&rawCups.tracks) + sizeof(Track) * ctsCount;
+    memcpy(mainTracks, &rawCups.tracks, sizeof(Track) * placeCount);
+    const u8* variantData = reinterpret_cast<const u8*>(&rawCups.tracks) + sizeof(Track) * filePlaceCount;
     memcpy(variants, variantData, sizeof(Variant) * rawCups.totalVariantCount);
-    const u8* alphaData = variantData + sizeof(Variant) * rawCups.totalVariantCount;
-    memcpy(alphabeticalArray, alphaData, sizeof(u16) * ctsCount);
 
     u16 cumulativeVarCount = 0;
-    for (int i = 0; i < ctsCount; ++i) {
-        invertedAlphabeticalArray[alphabeticalArray[i]] = i;
+    for (int i = 0; i < placeCount; ++i) {
         variantsOffs[i] = cumulativeVarCount; //* sizeof(Variant);
         cumulativeVarCount += mainTracks[i].variantCount;
     }
+
+    //the pack's cups: each one's tracks first, then its empty places. A cup without any track is left out
+    packTracks = new u16[placeCount];
+    for (int cup = 0; cup < count; ++cup) {
+        u16* const places = &packTracks[packCupCount * 4];
+        u32 row = 0;
+        for (int track = cup * 4; track < cup * 4 + 4; ++track) if (!IsEmptyTrack(track)) places[row++] = track;
+        if (row == 0) continue;
+        trackCount += row;
+        ++packCupCount;
+        for (; row < 4; ++row) places[row] = emptyPlace;
+    }
+
+    //all the tracks by name, as the pack creator sorted them (the repeated cup's come after all the others)
+    const u16* alphaData = reinterpret_cast<const u16*>(variantData + sizeof(Variant) * rawCups.totalVariantCount);
+    u16* byName = new u16[placeCount];
+    for (int i = 0; i < placeCount; ++i) if (!IsEmptyTrack(alphaData[i])) byName[alphabeticalCount++] = alphaData[i];
+    alphabeticalTracks = FillCups(byName, alphabeticalCount);
+    delete[] byName;
+
+    layoutTracks = packTracks; //until SetLayout
+    layoutCupCount = packCupCount;
+    layoutTrackCount = trackCount;
 }
 
 //Converts trackID to track slot using table
@@ -165,37 +202,27 @@ void CupsConfig::ToggleCTs(bool enabled) {
     ctsCupCount = count;
 }
 
-//the cups a filtered layout's tracks take. An odd count is fine: the cup select's list wraps around from the last cup to the first
-static u32 GetLayoutCupCount(u32 trackCount) {
-    return (trackCount + 3) / 4;
-}
-
-//The CT order setting: Alphabetical, the pack's order, Retros Only or CTs Only; a pack without any of a filtered layout's tracks shows
-//them all, like Alphabetical
+//The CT order setting: Alphabetical, the pack's order, Retros Only or CTs Only; a pack without any of the last two's tracks shows them
+//all, like Alphabetical
 void CupsConfig::SetLayout() {
     CupsConfig* self = CupsConfig::sInstance;
     const u8 layout = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT);
     self->isAlphabeticalLayout = layout == MENUSETTING_LAYOUT_ALPHABETICAL || layout == MENUSETTING_LAYOUT_RETROS || layout == MENUSETTING_LAYOUT_CTS;
-    self->layoutTracks = nullptr;
-    if(self->isAlphabeticalLayout) self->layoutTracks = self->alphabeticalArray;
-    self->layoutCupCount = self->definedCTsCupCount;
-    self->layoutTrackCount = self->definedCTsCupCount * 4;
-    self->isFilteredLayout = false;
-    const u16* filtered = nullptr;
-    u32 filteredCount = 0;
-    if(layout == MENUSETTING_LAYOUT_RETROS) {
-        filtered = self->retroTracks;
-        filteredCount = self->retroCount;
-    }
-    else if(layout == MENUSETTING_LAYOUT_CTS) {
-        filtered = self->ctOnlyTracks;
-        filteredCount = self->ctOnlyCount;
-    }
-    if(filteredCount > 0) {
-        self->layoutTracks = filtered;
-        self->layoutTrackCount = filteredCount;
-        self->layoutCupCount = GetLayoutCupCount(filteredCount);
-        self->isFilteredLayout = true;
+    self->layoutTracks = self->packTracks;
+    self->layoutTrackCount = self->trackCount;
+    self->layoutCupCount = self->packCupCount;
+    if(self->isAlphabeticalLayout) {
+        self->layoutTracks = self->alphabeticalTracks;
+        self->layoutTrackCount = self->alphabeticalCount;
+        if(layout == MENUSETTING_LAYOUT_RETROS && self->retroCount > 0) {
+            self->layoutTracks = self->retroTracks;
+            self->layoutTrackCount = self->retroCount;
+        }
+        else if(layout == MENUSETTING_LAYOUT_CTS && self->ctOnlyCount > 0) {
+            self->layoutTracks = self->ctOnlyTracks;
+            self->layoutTrackCount = self->ctOnlyCount;
+        }
+        self->layoutCupCount = GetLayoutCupCount(self->layoutTrackCount);
     }
     if(self->layoutCupCount == 0) self->layoutTracks = nullptr; //no CTs
 
@@ -229,25 +256,16 @@ static bool IsRetroName(const wchar_t* name) {
     return false;
 }
 
-//a filtered layout's places: its tracks, then emptyPlace for the rest of the last cup, which the menus hide
-static u16* FillCups(const u16* tracks, u32 count) {
-    const u32 placeCount = GetLayoutCupCount(count) * 4;
-    u16* places = new u16[placeCount];
-    for(int place = 0; place < placeCount; ++place) places[place] = place < count ? tracks[place] : CupsConfig::emptyPlace;
-    return places;
-}
-
-//The pack's alphabetical order (from Config.pul, sorted by name) split by the names the menus show: the retros for Retros Only, the
-//other tracks for CTs Only
+//The alphabetical order split by the names the menus show: the retros for Retros Only, the other tracks for CTs Only
 void CupsConfig::FindRetros() {
-    const u32 trackCount = this->definedCTsCupCount * 4;
-    if(trackCount == 0) return;
-    u16* retros = new u16[trackCount];
-    u16* others = new u16[trackCount];
+    const u32 count = this->alphabeticalCount;
+    if(count == 0) return;
+    u16* retros = new u16[count];
+    u16* others = new u16[count];
     u32 retroCount = 0;
     u32 otherCount = 0;
-    for(int i = 0; i < trackCount; ++i) {
-        const u16 track = this->alphabeticalArray[i];
+    for(int i = 0; i < count; ++i) {
+        const u16 track = this->alphabeticalTracks[i];
         if(IsRetroName(UI::GetCustomMsg(UI::BMG_TRACKS + track))) retros[retroCount++] = track;
         else others[otherCount++] = track;
     }
@@ -276,46 +294,30 @@ void CupsConfig::GetExpertPath(char* dest, PulsarId id, TTMode mode, u8 variantI
     }
 }
 
+//the regs first if the pack has them, then the CTs: never an empty place
 PulsarId CupsConfig::RandomizeTrack() const {
     Random random;
-    u32 pulsarId;
-    if (this->HasRegs()) {
-        pulsarId = random.NextLimited(this->GetCtsTrackCount() + 32);
-        if (pulsarId > 31) pulsarId += (0x100 - 32);
-    }
-    else pulsarId = random.NextLimited(this->GetCtsTrackCount()) + 0x100;
-    return static_cast<PulsarId>(pulsarId);
-}
-
-//Retros Only or CTs Only: a random place among the layout's tracks (not the empty places ending its last cup), after the regs' if the
-//pack has them
-PulsarId CupsConfig::RandomizeFilteredPosition() const {
-    Random random;
-    u32 place;
-    if (this->HasRegs()) {
-        place = random.NextLimited(this->layoutTrackCount + 32);
-        if (place > 31) place += PULSARID_FIRSTCT - 32;
-    }
-    else place = random.NextLimited(this->layoutTrackCount) + PULSARID_FIRSTCT;
-    return static_cast<PulsarId>(place);
+    const u32 regs = this->HasRegs() * 32;
+    const u32 n = random.NextLimited(regs + this->GetCtsTrackCount());
+    if (n < regs) return static_cast<PulsarId>(n);
+    return static_cast<PulsarId>(this->packTracks[FindPlace(this->packTracks, this->packCupCount * 4, n - regs)] + PULSARID_FIRSTCT);
 }
 
 PulsarId CupsConfig::RandomizeShownPosition() const {
-    if (!this->IsFilteredLayoutOn()) return this->RandomizeTrack(); //the other layouts show every track, so any track id is a place too
-    return this->RandomizeFilteredPosition();
+    Random random;
+    const u32 regs = this->HasRegs() * 32;
+    const u32 n = random.NextLimited(this->GetShownTrackCount());
+    if (n < regs) return static_cast<PulsarId>(n);
+    return static_cast<PulsarId>(FindPlace(this->layoutTracks, this->layoutCupCount * 4, n - regs) + PULSARID_FIRSTCT);
 }
 
 PulsarId CupsConfig::RandomizeShownTrack() const {
-    if (!this->IsFilteredLayoutOn()) return this->RandomizeTrack();
-    const PulsarId place = this->RandomizeFilteredPosition();
-    if (IsReg(place)) return place;
-    return static_cast<PulsarId>(this->layoutTracks[place - PULSARID_FIRSTCT] + PULSARID_FIRSTCT);
+    const PulsarId place = this->RandomizeShownPosition();
+    return this->ConvertTrack_PulsarCupToTrack(ConvertCup_PulsarTrackToCup(place), place % 4);
 }
 
 u32 CupsConfig::GetShownTrackCount() const {
-    const u32 regs = this->HasRegs() * 32;
-    if (this->IsFilteredLayoutOn()) return regs + this->layoutTrackCount;
-    return regs + this->GetCtsTrackCount();
+    return this->HasRegs() * 32 + (this->ctsCupCount == 0 ? 0 : this->layoutTrackCount);
 }
 
 /*
