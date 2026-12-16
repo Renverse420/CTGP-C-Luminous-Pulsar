@@ -206,6 +206,11 @@ enum BMG {
     BMG_EVENT_TABLE_RACES = 0x2878, //"{0}-{1}": a column's races, in the header
     BMG_EVENT_TABLE_UNKNOWN = 0x2879, //"-": points this console didn't see
     BMG_EVENT_TABLE_RANK = 0x2880, //+0 to +11: "1st" to "12th"
+    BMG_EVENT_TABLE_GP = 0x288c, //"GP {0}": the room table's columns (RoomTable)
+    BMG_EVENT_TABLE_AFTER_GP = 0x288d, //"After GP {0} of {1}"
+    BMG_EVENT_TABLE_AFTER_GP_PLUS = 0x288e, //"After GP {0} of {1}. Press + for the QR code": a Wii Remote or a Classic Controller
+    BMG_EVENT_TABLE_AFTER_GP_Y = 0x288f, //"After GP {0} of {1}. Press Y for the QR code": a GameCube controller
+    BMG_EVENT_TABLE_QR_CAPTION = 0x2890, //over the room table's QR code
 
     BMG_SETTINGSBUTTON_BOTTOM = 0x2901,
     BMG_TEAMS_BOTTOM = 0x2910,

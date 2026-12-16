@@ -81,6 +81,7 @@ private:
     u8 startCheck;
     u8 heldStartMode; //the mode list's button: 0 VS, 1 team VS (never sent now), 2 balloon battle, 3 coin runners
     u32 heldStartPacket;
+    bool isTableOpening; //a GP just ended: the room's table (EventTablePage's room mode, RoomTable) opens over the room once it can
 public:
     PulPageId topSettingsPage;
 
