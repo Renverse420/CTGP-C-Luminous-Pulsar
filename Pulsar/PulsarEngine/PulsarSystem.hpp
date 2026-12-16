@@ -53,6 +53,7 @@ private:
     void InitIO(IOType type) const;
     void InitCups(const ConfigFile& conf);
     void InitSettings(const u16* totalTrophyCount) const;
+    void InitAssetBMG();
 protected:
     //Virtual
     virtual void AfterInit() {};
@@ -82,7 +83,8 @@ public:
 
     //BMG
     const BMGHolder& GetBMG() const { return customBmgs; }
-    
+    const BMGHolder& GetAssetBMG() const { return assetBmgs; } //empty (no file) if the assets have no BMG
+
    /* #define PatchRegion(addr)\
         static inline u64 GetWiimmfiRegionStatic##addr(u64 src) {\
             register const Info *info = &System::sInstance->GetInfo();\
@@ -123,6 +125,9 @@ private:
     //Custom BMGS
     BMGHolder customBmgs;
     BMGHeader* rawBmg;
+    //message/Config.bmg from RaceAssets.szs, read at boot; looked up before customBmgs so its text can be edited without rebuilding Config.pul
+    BMGHolder assetBmgs;
+    BMGHeader* rawAssetBmg;
 
 public:
     //string pool

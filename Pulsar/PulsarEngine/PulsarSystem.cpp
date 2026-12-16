@@ -15,6 +15,7 @@
 #include <core/egg/DVD/DvdRipper.hpp>
 #include <core/System/SystemManager.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <IO/SZSFile.hpp>
 
 namespace Pulsar {
 
@@ -43,7 +44,7 @@ BootHook CreateSystem(System::CreateSystem, 0);
 System::System() :
     heap(RKSystem::mInstance.EGGSystem), taskThread(EGG::TaskThread::Create(8, 0, 0x4000, this->heap)),
     //Modes
-    koMgr(nullptr), ottHideNames(false) {
+    koMgr(nullptr), ottHideNames(false), rawAssetBmg(nullptr) {
 }
 
 void System::Init(const ConfigFile& conf) {
@@ -92,6 +93,60 @@ void System::Init(const ConfigFile& conf) {
     memcpy(this->rawBmg, confBMG, confBMG->fileLength);
     this->customBmgs.Init(*this->rawBmg);
     this->AfterInit();
+}
+
+//BMG
+static const char assetBMGArchive[] = "/RaceAssets.szs";
+static const char assetBMGPath[] = "message/Config.bmg";
+static const u32 bmgHeaderSize = 0x20;
+
+//The asset BMG is edited by hand: check everything the text lookups (UI.cpp) and BMGHolder::Init read before they read it
+static bool IsValidBMG(const BMGHeader& bmg, u32 size) {
+    if(size < bmgHeaderSize || bmg.magic != 0x4D455347626D6731 || bmg.fileLength < bmgHeaderSize || bmg.fileLength > size) return false; //MESGbmg1
+    if(bmg.encodingFormat != 2) return false; //UTF-16, all the game reads
+    const u8* const file = reinterpret_cast<const u8*>(&bmg);
+    const BMGInfo* info = nullptr;
+    const BMGMessageIds* ids = nullptr;
+    u32 infoSize = 0, dataSize = 0, idsSize = 0;
+    u32 offset = bmgHeaderSize;
+    for(u32 i = 0; i < bmg.dataBlocksNum; ++i) {
+        if(bmg.fileLength - offset < sizeof(DataBlockHeader)) return false;
+        const DataBlockHeader& block = *reinterpret_cast<const DataBlockHeader*>(file + offset);
+        if(block.size < sizeof(DataBlockHeader) || block.size > bmg.fileLength - offset || (block.size & 3) != 0) return false;
+        const void* body = file + offset + sizeof(DataBlockHeader);
+        const u32 bodySize = block.size - sizeof(DataBlockHeader);
+        switch(*reinterpret_cast<const u32*>(block.magic)) {
+            case 'INF1': info = static_cast<const BMGInfo*>(body); infoSize = bodySize; break;
+            case 'DAT1': dataSize = bodySize; break;
+            case 'MID1': ids = static_cast<const BMGMessageIds*>(body); idsSize = bodySize; break;
+        }
+        offset += block.size;
+    }
+    if(info == nullptr || ids == nullptr || dataSize == 0) return false;
+    const u32 count = info->msgCount;
+    if(infoSize < 8 || info->entrySize != sizeof(MessageEntry) || (infoSize - 8) / sizeof(MessageEntry) < count) return false;
+    if(idsSize < 8 || ids->msgCount != count || (idsSize - 8) / sizeof(u32) < count) return false;
+    for(u32 i = 0; i < count; ++i) {
+        if(info->entries[i].dat1Offset >= dataSize) return false;
+        if(i > 0 && ids->messageIds[i] <= ids->messageIds[i - 1]) return false; //the lookups need the ids in increasing order
+    }
+    return true;
+}
+
+//Text in message/Config.bmg inside RaceAssets.szs replaces Config.pul's, so it can be edited with a BMG tool without rebuilding Config.pul
+void System::InitAssetBMG() {
+    EGG::Heap* bmgHeap = RootScene::sInstance->expHeapGroup.heaps[1];
+    u32 size = 0;
+    BMGHeader* bmg = static_cast<BMGHeader*>(LoadFileFromDiscSZS(assetBMGArchive, assetBMGPath, bmgHeap,
+        RKSystem::mInstance.sceneManager->currentScene->mainMEMHeap, &size));
+    if(bmg == nullptr) return; //no archive or no BMG in it: Config.pul's text only
+    if(!IsValidBMG(*bmg, size)) {
+        OS::Report("Pulsar: %s in %s is not a valid BMG, using Config.pul's text\n", assetBMGPath, assetBMGArchive);
+        EGG::Heap::free(bmg, bmgHeap);
+        return;
+    }
+    this->rawAssetBmg = bmg;
+    this->assetBmgs.Init(*bmg);
 }
 
 //IO
