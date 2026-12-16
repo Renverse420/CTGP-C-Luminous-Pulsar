@@ -135,7 +135,6 @@ void VariantSelect::PopulateVariantButtons() {
 
     if(!cups->IsReg(selectedPulsarId)) {
         const Track& track = cups->GetTrack(selectedPulsarId);
-        const u32 maxButtons = 4;
         u32 displayCount = track.variantCount + 1;  // +1 for the main track
         if(displayCount > maxButtons) displayCount = maxButtons;
         for(u32 i = 0; i < displayCount; ++i) {
