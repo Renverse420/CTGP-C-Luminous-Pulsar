@@ -76,7 +76,7 @@ closed in one of the two firewalls from step 1.
 ## 4. Point the game at it
 
 The address is built into the code: `traversalServerHost` (a domain name or an IP address) and `traversalServerPort`
-near the top of `PulsarEngine/DirectJoin/DirectJoinEntry.cpp`. It is `server.teamvisionary.net`, port 47800. To use
+near the top of `PulsarEngine/DirectJoin/DirectJoinEntry.cpp`. It is `server.renverse.xyz`, port 47800. To use
 another server, change them and rebuild `CodeR.pul`; everybody needs that same `CodeR.pul`. An empty name turns
 the room server off.
 

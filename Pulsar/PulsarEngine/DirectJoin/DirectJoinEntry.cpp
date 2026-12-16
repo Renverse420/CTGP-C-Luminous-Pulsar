@@ -53,7 +53,7 @@ namespace DirectJoin {
 // Not in the pack this comes from: the room server (DirectJoin.hpp's notes, DirectJoinServer/djserver.py), built into the code since
 // 2026-12-11 at the user's request; until then the pack's Binaries/DirectJoinServer.txt named it, read at boot. A host name or a dotted
 // address (ResolveTraversalServer handles both). An empty name turns the room server off: Direct Join then works as it did without one
-static const char traversalServerHost[] = "server.teamvisionary.net";
+static const char traversalServerHost[] = "server.renverse.xyz";
 static const u16 traversalServerPort = TRAVERSAL_DEFAULT_PORT;  // 47800, djserver.py's own
 
 bool GetTraversalServer(const char*& host, u16& port) {
