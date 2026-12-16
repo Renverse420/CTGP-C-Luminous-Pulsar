@@ -5,13 +5,17 @@
 #include <core/rvl/DWC/NHTTP.hpp>
 #include <core/rvl/ipc/ipc.hpp>
 #include <core/rvl/OS/OS.hpp>
+#include <core/RK/RKSystem.hpp>
 #include <kamek.hpp>
 #include <Network/OnlineMode.hpp>
 
 #ifndef _WIILINK_
 #define _WIILINK_
 
-static u8 s_payloadBlock[PAYLOAD_BLOCK_SIZE + 0x20];
+//Reserved by ReserveBuffers once the game has started. Not as a static buffer, like the two further down: static buffers are part of what the loader
+//puts in the game's system heap with the mod's code, next to a copy of the code file until the rel is loaded. These 152 KB left the game no room
+//there for its first thread (crash on boot, 2026-12-12)
+static u8 *s_payloadBlock = nullptr; //PAYLOAD_BLOCK_SIZE bytes, 0x20 aligned
 static void *s_payload = nullptr;
 static bool s_payloadReady = false;
 static u8 s_saltHash[SHA256_DIGEST_SIZE];
@@ -24,12 +28,28 @@ struct SavedPatch {
     u16 size;
     u16 offset; //in s_savedBytes
 };
-static const u32 s_maxSavedPatches = 1024;
-static const u32 s_maxSavedBytes = 0x4000;
-static SavedPatch s_savedPatches[s_maxSavedPatches];
-static u8 s_savedBytes[s_maxSavedBytes];
+//Room for 256 patches and 8 KB of what they overwrite: the payload of 2026-12-13 (version 0.1.1) has 54 patches and 488 bytes. Without room
+//a patch stays in place after the switch (NoteBytes reports it). 10 KB of the system heap, held from startup (it was 24 KB)
+static const u32 s_maxSavedPatches = 256;
+static const u32 s_maxSavedBytes = 0x2000;
+static SavedPatch *s_savedPatches = nullptr; //s_maxSavedPatches of them
+static u8 *s_savedBytes = nullptr; //s_maxSavedBytes of them
 static u32 s_savedPatchCount = 0;
 static u32 s_savedByteCount = 0;
+
+static void ReserveBuffers()
+{
+    const u32 patchesSize = s_maxSavedPatches * sizeof(SavedPatch);
+    u8 *block = EGG::Heap::alloc<u8>(PAYLOAD_BLOCK_SIZE + patchesSize + s_maxSavedBytes, 0x20, RKSystem::mInstance.EGGSystem);
+    if (block == nullptr)
+    {
+        return;
+    }
+    s_payloadBlock = block;
+    s_savedPatches = reinterpret_cast<SavedPatch *>(block + PAYLOAD_BLOCK_SIZE);
+    s_savedBytes = block + PAYLOAD_BLOCK_SIZE + patchesSize;
+}
+static BootHook reserveBuffers(ReserveBuffers, 0);
 
 static void RestorePatchedCode()
 {
@@ -293,7 +313,12 @@ kmBranchDefCpp(
         return;
     }
 
-    s_payload = (void *)((u32(s_payloadBlock) + 31) & ~31);
+    if (s_payloadBlock == nullptr)
+    {
+        s_auth_error = WL_ERROR_PAYLOAD_STAGE1_MAKE_REQUEST;
+        return;
+    }
+    s_payload = s_payloadBlock;
     memset(s_payload, 0, PAYLOAD_BLOCK_SIZE);
 
     u8 salt[SHA256_DIGEST_SIZE];
