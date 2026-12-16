@@ -121,8 +121,9 @@ enum BMG {
     BMG_KICK_BOTTOM = 0x2179,
     BMG_KICK_CONFIRM = 0x217A,
     BMG_REGCUPS = 0x23f0,
+    BMG_BATTLE_CUPS = 0x2489, //+ cup: the battle cup select's cup names, the game's 2 and the assets' 2 more (ExpBattleCupSelect)
     BMG_REGS = 0x2454,
-    BMG_BATTLE = 0x2498,
+    BMG_BATTLE = 0x2498, //+ course id: the arenas' names (getArenaBmgId), for the 20 places of SlotExpansion/BattleArenas.hpp too
     BMG_MII_NAME = 0x251d,
     BMG_TIMER_DIFF_MINUS = 0x25b3,
     BMG_TIMER_DIFF_PLUS = 0x25b4,

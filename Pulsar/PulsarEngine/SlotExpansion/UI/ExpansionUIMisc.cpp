@@ -8,6 +8,7 @@
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
@@ -81,7 +82,7 @@ kmCall(0x807e5f24, LoadCorrectTrackListBox);
 int GetTrackVariantBMGId(PulsarId pulsarId, u8 variantIdx) {
     const u32 realId = CupsConfig::ConvertTrack_PulsarIdToRealId(pulsarId);
     if (CupsConfig::IsReg(pulsarId)) {
-        const u32 base = (realId > 32) ? BMG_BATTLE : BMG_REGS;
+        const u32 base = (realId >= 32) ? BMG_BATTLE : BMG_REGS; //32 is the first arena (Delfino Pier's place), which a > left without a name
         return base + realId;
     }
     if (variantIdx == 8) variantIdx = 0;
@@ -115,7 +116,7 @@ int GetTrackBMGIdForVariant(PulsarId pulsarId, u8 variantIdx) {
 int GetTrackBMGId(PulsarId pulsarId, bool useCommonName) {
     const u32 realId = CupsConfig::ConvertTrack_PulsarIdToRealId(pulsarId);
     if (CupsConfig::IsReg(pulsarId)) {
-        const u32 base = (realId > 32) ? BMG_BATTLE : BMG_REGS;
+        const u32 base = (realId >= 32) ? BMG_BATTLE : BMG_REGS;
         return base + realId;
     }
 
@@ -210,8 +211,9 @@ static void SetVSIntroBmgId(LayoutUIControl* trackName) {
     Text::Info info;
     info.bmgToPass[0] = bmgId;
     u32 authorId;
-    if (bmgId < BMG_TRACKS) authorId = BMG_NINTENDO;
-    else authorId = bmgId + BMG_AUTHORS - BMG_TRACKS;
+    const CourseId arenaPlace = BattleArenas::GetCurrentPlace(); //a custom battle arena isn't Nintendo's, though its id is a game's arena
+    if (arenaPlace != COURSEID_NONE) authorId = BMG_ARENA_AUTHORS + (arenaPlace - DELFINO_PIER);
+    else authorId = GetTrackAuthorBMGId(bmgId); //a variant's author isn't BMG_AUTHORS away from its name
     info.bmgToPass[1] = authorId;
     trackName->SetMessage(BMG_INFO_DISPLAY, &info);
 }

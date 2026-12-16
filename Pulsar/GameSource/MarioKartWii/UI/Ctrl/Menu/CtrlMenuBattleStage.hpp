@@ -18,6 +18,7 @@ public:
 size_assert(StageButton, 0x26c);
 
 class CtrlMenuBattleStageSelectCupSub : public LayoutUIControl {
+public:
     CtrlMenuBattleStageSelectCupSub(); //80629ce8
     ~CtrlMenuBattleStageSelectCupSub() override; //80629d24 vtable 808d2ff8
     void InitSelf() override; //807e15cc
@@ -30,6 +31,7 @@ class CtrlMenuBattleStageSelectCupSub : public LayoutUIControl {
 size_assert(CtrlMenuBattleStageSelectCupSub, 0x18c);
 
 class CtrlMenuBattleStageSelectCup : public LayoutUIControl {
+public:
     //ctor inlined
     ~CtrlMenuBattleStageSelectCup() override; //80629d7c vtable 808d2fb8
     void InitSelf() override; //807e1444 0x18
@@ -41,6 +43,7 @@ class CtrlMenuBattleStageSelectCup : public LayoutUIControl {
 size_assert(CtrlMenuBattleStageSelectCup, 0x48c);
 
 class CtrlMenuBattleStageSelectStage : public LayoutUIControl { //layoutUIControl are Stagebutton in the ptmfholder
+public:
     ~CtrlMenuBattleStageSelectStage() override; //80629eb0 vtable 808d2f00
     void InitSelf() override; //807e1ed0 0x18
     const ut::detail::RuntimeTypeInfo* GetRuntimeTypeInfo() const override; //0x28 807e2508
