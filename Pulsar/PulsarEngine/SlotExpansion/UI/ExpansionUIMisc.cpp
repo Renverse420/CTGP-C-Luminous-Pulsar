@@ -140,8 +140,11 @@ int GetTrackBMGByRowIdx(u32 cupTrackIdx) {
         PULSARCUPID_FIRSTREG;
 
     PulsarId trackId = CupsConfig::sInstance->ConvertTrack_PulsarCupToTrack(curCupId, cupTrackIdx);
+    if (trackId == PULSARID_NONE) return BMG_TEXT; //an empty place of a filtered layout's last cup: SetCupPreviewTrackMessageImpl blanks it
     return GetTrackBMGId(trackId, true);
 }
+
+static wchar_t s_emptyName[1] = { L'\0' };
 kmWrite32(0x807e6184, 0x7FA3EB78);
 kmCall(0x807e6188, &GetTrackBMGByRowIdx);
 kmWrite32(0x807e6088, 0x7F63DB78);
@@ -157,6 +160,13 @@ static void SetCupPreviewTrackMessageImpl(LayoutUIControl* control, u32 bmgId, c
 
     PulsarId trackId =
         CupsConfig::sInstance->ConvertTrack_PulsarCupToTrack(curCupId, trackIdx);
+
+    if (trackId == PULSARID_NONE) { //an empty place of a filtered layout's last cup: no name
+        Text::Info emptyInfo;
+        emptyInfo.strings[0] = s_emptyName;
+        control->SetMessage(BMG_TEXT, &emptyInfo);
+        return;
+    }
 
     if (IsTrackBlocked(trackId)) {
 
@@ -506,12 +516,28 @@ static void ExtCourseSelectCourseInitSelf(CtrlMenuCourseSelectCourse* course) {
     //channel ldb stuff ignored
     const u32 cupId = cupPage->clickedCupId;
 
+    //VariantSelect's control uses this too, but sets up its own buttons every frame
+    const bool isCourseSelect = coursePage != nullptr && course == &coursePage->CtrlMenuCourseSelectCourse;
+
     PushButton* toSelect = &course->courseButtons[0];
     for (int i = 0; i < 4; ++i) {
         PushButton& curButton = course->courseButtons[i];
         curButton.buttonId = i;
-        const u32 bmgId = GetTrackBMGByRowIdx(i);
         PulsarId trackId = cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, i);
+        /*
+            The empty places of a filtered layout's last cup (Retros Only, CTs Only) are hidden, and no player may use them: the
+            pointer check only skips those. The buttons' Init, right after this, applies their localPlayerBitfield, and a button
+            that was hidden gets back the page's players, as ExtCupSelectCupInitSelf gives the cup buttons
+        */
+        const bool isEmpty = trackId == PULSARID_NONE;
+        if (isCourseSelect) {
+            curButton.isHidden = isEmpty;
+            curButton.manipulator.inaccessible = isEmpty;
+            if (isEmpty) curButton.SetPlayerBitfield(0);
+            else if (curButton.localPlayerBitfield == 0) curButton.SetPlayerBitfield(coursePage->GetPlayerBitfield());
+        }
+        if (isEmpty) continue;
+        const u32 bmgId = GetTrackBMGByRowIdx(i);
         SetCourseButtonMessage(curButton, bmgId, trackId, i);
 
         if (trackId == cupsConfig->GetSelected()) {

@@ -1307,6 +1307,11 @@ __ct__10BusySymbolFv = 0x805f9c34
 __dt__10BusySymbolFv = 0x805f9c70
 Load__10BusySymbolFPCcPCcPCc = 0x805f9cc8
 
+#BlackBackControlForMessage (the popups' dark backdrop; checked on the US and JPN StaticR: the same code at the versions.txt addresses)
+__ct__26BlackBackControlForMessageFv = 0x805f9abc
+__dt__26BlackBackControlForMessageFv = 0x805f9af8
+Load__26BlackBackControlForMessageFPCcPCcPCc = 0x805f9b50
+
 
 
 #LayoutUIControlScaleFade

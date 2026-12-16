@@ -6,6 +6,7 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <Settings/Settings.hpp>
 #include <PulsarSystem.hpp>
+#include <UI/UI.hpp>
 
 
 namespace Pulsar {
@@ -16,7 +17,8 @@ CupsConfig::CupsConfig(const CupsHolder& rawCups) : regsMode(rawCups.regsMode),
 //Cup actions initialization
 hasOddCups(false),
 winningCourse(PULSARID_NONE), selectedCourse(PULSARID_FIRSTREG), lastSelectedCup(PULSARCUPID_FIRSTREG), lastSelectedCupButtonIdx(0), isAlphabeticalLayout(false),
-curVariantIdx(0), lastVariantIdxByTrack(nullptr), pendingVariantIdx(0), hasPendingVariant(false)
+curVariantIdx(0), lastVariantIdxByTrack(nullptr), pendingVariantIdx(0), hasPendingVariant(false),
+layoutTracks(nullptr), isFilteredLayout(false), retroTracks(nullptr), retroCount(0), ctOnlyTracks(nullptr), ctOnlyCount(0)
 {
     memset(&this->cur, 0, sizeof(this->cur));
     lastVariantIdxByTrack = new u8[0x2000];
@@ -34,6 +36,8 @@ curVariantIdx(0), lastVariantIdxByTrack(nullptr), pendingVariantIdx(0), hasPendi
     }
     definedCTsCupCount = count;
     ctsCupCount = count;
+    layoutCupCount = count;
+    layoutTrackCount = count * 4;
     for (int i = 0; i < 4; ++i) trophyCount[i] = rawCups.trophyCount[i];
 
     u16 ctsCount = count * 4;
@@ -161,10 +165,103 @@ void CupsConfig::ToggleCTs(bool enabled) {
     ctsCupCount = count;
 }
 
+//the cups a filtered layout's tracks take. An odd count is fine: the cup select's list wraps around from the last cup to the first
+static u32 GetLayoutCupCount(u32 trackCount) {
+    return (trackCount + 3) / 4;
+}
+
+//The CT order setting: Alphabetical, the pack's order, Retros Only or CTs Only; a pack without any of a filtered layout's tracks shows
+//them all, like Alphabetical
 void CupsConfig::SetLayout() {
-    CupsConfig::sInstance->isAlphabeticalLayout = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT) == MENUSETTING_LAYOUT_ALPHABETICAL;
+    CupsConfig* self = CupsConfig::sInstance;
+    const u8 layout = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT);
+    self->isAlphabeticalLayout = layout == MENUSETTING_LAYOUT_ALPHABETICAL || layout == MENUSETTING_LAYOUT_RETROS || layout == MENUSETTING_LAYOUT_CTS;
+    self->layoutTracks = nullptr;
+    if(self->isAlphabeticalLayout) self->layoutTracks = self->alphabeticalArray;
+    self->layoutCupCount = self->definedCTsCupCount;
+    self->layoutTrackCount = self->definedCTsCupCount * 4;
+    self->isFilteredLayout = false;
+    const u16* filtered = nullptr;
+    u32 filteredCount = 0;
+    if(layout == MENUSETTING_LAYOUT_RETROS) {
+        filtered = self->retroTracks;
+        filteredCount = self->retroCount;
+    }
+    else if(layout == MENUSETTING_LAYOUT_CTS) {
+        filtered = self->ctOnlyTracks;
+        filteredCount = self->ctOnlyCount;
+    }
+    if(filteredCount > 0) {
+        self->layoutTracks = filtered;
+        self->layoutTrackCount = filteredCount;
+        self->layoutCupCount = GetLayoutCupCount(filteredCount);
+        self->isFilteredLayout = true;
+    }
+    if(self->layoutCupCount == 0) self->layoutTracks = nullptr; //no CTs
+
+    //a cup the layout doesn't have (Retros Only and CTs Only have fewer): its first one
+    const PulsarCupId last = self->lastSelectedCup;
+    if(!IsRegCup(last) && self->layoutCupCount > 0 && static_cast<u32>(last - PULSARCUPID_FIRSTCT) >= self->layoutCupCount) {
+        self->lastSelectedCup = PULSARCUPID_FIRSTCT;
+        self->lastSelectedCupButtonIdx = 0;
+        self->SetSelected(self->ConvertTrack_PulsarCupToTrack(PULSARCUPID_FIRSTCT, 0));
+    }
 }
 Settings::Hook CTLayout(CupsConfig::SetLayout);
+
+//Retros Only shows the tracks whose name starts with one of these
+static const wchar_t* const retroPrefixes[] ={ L"NES", L"SNES", L"GBA", L"N64", L"GCN", L"DS" }; //"DS" doesn't take "3DS" names
+
+static bool IsRetroName(const wchar_t* name) {
+    if(name == nullptr) return false;
+    //a colour or other escape before the name: 0x1A, then the escape's size in bytes
+    while(*name == 0x1A) {
+        const u8 size = reinterpret_cast<const u8*>(name)[2];
+        if(size < 4 || (size & 1) != 0) return false; //not an escape the game reads either
+        name = reinterpret_cast<const wchar_t*>(reinterpret_cast<const u8*>(name) + size);
+    }
+    for(int i = 0; i < sizeof(retroPrefixes) / sizeof(retroPrefixes[0]); ++i) {
+        const wchar_t* prefix = retroPrefixes[i];
+        u32 length = 0;
+        while(prefix[length] != L'\0' && name[length] == prefix[length]) ++length;
+        if(prefix[length] == L'\0') return true;
+    }
+    return false;
+}
+
+//a filtered layout's places: its tracks, then emptyPlace for the rest of the last cup, which the menus hide
+static u16* FillCups(const u16* tracks, u32 count) {
+    const u32 placeCount = GetLayoutCupCount(count) * 4;
+    u16* places = new u16[placeCount];
+    for(int place = 0; place < placeCount; ++place) places[place] = place < count ? tracks[place] : CupsConfig::emptyPlace;
+    return places;
+}
+
+//The pack's alphabetical order (from Config.pul, sorted by name) split by the names the menus show: the retros for Retros Only, the
+//other tracks for CTs Only
+void CupsConfig::FindRetros() {
+    const u32 trackCount = this->definedCTsCupCount * 4;
+    if(trackCount == 0) return;
+    u16* retros = new u16[trackCount];
+    u16* others = new u16[trackCount];
+    u32 retroCount = 0;
+    u32 otherCount = 0;
+    for(int i = 0; i < trackCount; ++i) {
+        const u16 track = this->alphabeticalArray[i];
+        if(IsRetroName(UI::GetCustomMsg(UI::BMG_TRACKS + track))) retros[retroCount++] = track;
+        else others[otherCount++] = track;
+    }
+    if(retroCount > 0) {
+        this->retroTracks = FillCups(retros, retroCount);
+        this->retroCount = retroCount;
+    }
+    if(otherCount > 0) {
+        this->ctOnlyTracks = FillCups(others, otherCount);
+        this->ctOnlyCount = otherCount;
+    }
+    delete[] retros;
+    delete[] others;
+}
 
 void CupsConfig::GetExpertPath(char* dest, PulsarId id, TTMode mode, u8 variantIdx) const {
     if (this->IsReg(id)) {
@@ -188,6 +285,37 @@ PulsarId CupsConfig::RandomizeTrack() const {
     }
     else pulsarId = random.NextLimited(this->GetCtsTrackCount()) + 0x100;
     return static_cast<PulsarId>(pulsarId);
+}
+
+//Retros Only or CTs Only: a random place among the layout's tracks (not the empty places ending its last cup), after the regs' if the
+//pack has them
+PulsarId CupsConfig::RandomizeFilteredPosition() const {
+    Random random;
+    u32 place;
+    if (this->HasRegs()) {
+        place = random.NextLimited(this->layoutTrackCount + 32);
+        if (place > 31) place += PULSARID_FIRSTCT - 32;
+    }
+    else place = random.NextLimited(this->layoutTrackCount) + PULSARID_FIRSTCT;
+    return static_cast<PulsarId>(place);
+}
+
+PulsarId CupsConfig::RandomizeShownPosition() const {
+    if (!this->IsFilteredLayoutOn()) return this->RandomizeTrack(); //the other layouts show every track, so any track id is a place too
+    return this->RandomizeFilteredPosition();
+}
+
+PulsarId CupsConfig::RandomizeShownTrack() const {
+    if (!this->IsFilteredLayoutOn()) return this->RandomizeTrack();
+    const PulsarId place = this->RandomizeFilteredPosition();
+    if (IsReg(place)) return place;
+    return static_cast<PulsarId>(this->layoutTracks[place - PULSARID_FIRSTCT] + PULSARID_FIRSTCT);
+}
+
+u32 CupsConfig::GetShownTrackCount() const {
+    const u32 regs = this->HasRegs() * 32;
+    if (this->IsFilteredLayoutOn()) return regs + this->layoutTrackCount;
+    return regs + this->GetCtsTrackCount();
 }
 
 /*

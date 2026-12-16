@@ -74,17 +74,7 @@ void System::Init(const ConfigFile& conf) {
     this->InitSettings(&conf.GetSection<CupsHolder>().trophyCount[0]);
 
 
-    //Initialize last selected cup and courses
-    const PulsarCupId last = Settings::Mgr::sInstance->GetSavedSelectedCup();
-    CupsConfig* cupsConfig = CupsConfig::sInstance;
-    cupsConfig->SetLayout();
-    if(last != -1 && cupsConfig->IsValidCup(last) && cupsConfig->GetTotalCupCount() > 8) {
-        cupsConfig->lastSelectedCup = last;
-        cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(last, 0));
-        cupsConfig->lastSelectedCupButtonIdx = last & 1;
-    }
-
-    //Track blocking 
+    //Track blocking
     u32 trackBlocking = 32;
     this->netMgr.lastTracks = new PulsarId[trackBlocking];
     for(int i = 0; i < trackBlocking; ++i) this->netMgr.lastTracks[i] = PULSARID_NONE;
@@ -92,6 +82,18 @@ void System::Init(const ConfigFile& conf) {
     this->rawBmg = EGG::Heap::alloc<BMGHeader>(confBMG->fileLength, 0x4, RootScene::sInstance->expHeapGroup.heaps[1]);
     memcpy(this->rawBmg, confBMG, confBMG->fileLength);
     this->customBmgs.Init(*this->rawBmg);
+    this->InitAssetBMG();
+
+    //Initialize last selected cup and courses, after the text: the Retros Only layout picks its tracks by their names
+    const PulsarCupId last = Settings::Mgr::sInstance->GetSavedSelectedCup();
+    CupsConfig* cupsConfig = CupsConfig::sInstance;
+    cupsConfig->FindRetros();
+    cupsConfig->SetLayout();
+    if(last != -1 && cupsConfig->IsValidCup(last) && cupsConfig->GetTotalCupCount() > CupsConfig::cupButtonCount) {
+        cupsConfig->lastSelectedCup = last;
+        cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(last, 0));
+        cupsConfig->lastSelectedCupButtonIdx = last & 1;
+    }
     this->AfterInit();
 }
 

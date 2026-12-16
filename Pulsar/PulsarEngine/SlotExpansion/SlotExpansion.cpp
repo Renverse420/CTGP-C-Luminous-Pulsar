@@ -85,7 +85,10 @@ kmWrite32(0x805407d4, 0x48000020); //prevent reuse of szs if same courseId
 RacedataScenario* UseCorrectCourse(RacedataScenario* scenario) {
     CupsConfig* cupsConfig = CupsConfig::sInstance;
 
-    cupsConfig->SetWinning(cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, scenario->settings.raceNumber));
+    PulsarId id = cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, scenario->settings.raceNumber);
+    //a filtered layout's last cup can have fewer than 4 tracks: its other races are random tracks of the layout
+    if (id == PULSARID_NONE) id = cupsConfig->RandomizeShownTrack();
+    cupsConfig->SetWinning(id);
     scenario->settings.courseId = cupsConfig->GetCorrectTrackSlot();
     return scenario;
 };
@@ -113,11 +116,14 @@ static void VSRaceRandomFix(SectionParams* params) { //properly randomizes track
     Random random;
     PulsarId id;
     bool isRepeat;
+    //the tracks the layout shows (Retros Only, CTs Only: theirs). No repeat among the last picks, as many as there are other tracks: with
+    //fewer than 32 tracks, checking all 32 would never end
+    const s32 noRepeatCount = static_cast<s32>(cupsConfig->GetShownTrackCount()) - 1;
     for (int i = 0; i < 32; ++i) {
         do {
-            id = cupsConfig->RandomizeTrack();
+            id = cupsConfig->RandomizeShownTrack();
             isRepeat = false;
-            for (int j = 0; j < i; ++j) {
+            for (int j = i - noRepeatCount < 0 ? 0 : i - noRepeatCount; j < i; ++j) {
                 if (params->vsTracks[j] == id) {
                     isRepeat = true;
                     break;
@@ -151,8 +157,11 @@ static void VSRaceOrderedFix(SectionParams* params) {
     PulsarCupId cupId = cupsConfig->lastSelectedCup;
     u32 idx = 0;
     while (idx < 32) {
-        params->vsTracks[idx] = static_cast<CourseId>(cupsConfig->ConvertTrack_PulsarCupToTrack(cupId, rowIdx));
-        ++idx;
+        const PulsarId id = cupsConfig->ConvertTrack_PulsarCupToTrack(cupId, rowIdx);
+        if (id != PULSARID_NONE) { //the empty end of a filtered layout's last cup is skipped
+            params->vsTracks[idx] = static_cast<CourseId>(id);
+            ++idx;
+        }
         ++rowIdx;
         if (rowIdx == 4) {
             cupId = cupsConfig->GetNextCupId(cupId, 1);

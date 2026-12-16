@@ -300,7 +300,9 @@ enum MenuSettingFastMenus {
 
 enum MenuSettingLayout {
     MENUSETTING_LAYOUT_ALPHABETICAL = 0x0,
-    MENUSETTING_LAYOUT_DEFAULT = 0x1
+    MENUSETTING_LAYOUT_DEFAULT = 0x1,
+    MENUSETTING_LAYOUT_RETROS = 0x2, //Retros Only: the tracks named with a console first (NES, SNES...), alphabetically (CupsConfig::FindRetros)
+    MENUSETTING_LAYOUT_CTS = 0x3 //CTs Only: all the other tracks, alphabetically
 };
 
 enum MenuSettingMusic {
