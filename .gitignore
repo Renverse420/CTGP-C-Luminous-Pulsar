@@ -16,6 +16,16 @@
 *.map
 build_log.txt
 
+# Private sources: kept off GitHub on purpose (each build needs its own copies)
+/Pulsar/PulsarEngine/AntiCheat.cpp
+/Pulsar/PulsarEngine/AntiCheat.hpp
+/Pulsar/PulsarEngine/Network/MatchCommand.cpp
+/Pulsar/PulsarEngine/Network/RoomKey.cpp
+
+# Python caches (Pulsar/DirectJoinServer)
+__pycache__/
+*.pyc
+
 # Editor / OS
 .vs/
 .vscode/
