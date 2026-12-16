@@ -158,12 +158,12 @@ struct TraversalPacket {
         LOOKUP_FAIL = 5,  // server -> guest: no such room right now
         PUNCH_REQUEST = 6,  // server -> host: ip/port = a guest that wants in
         UNREGISTER = 7,  // host -> server: the room is closed
-        REGISTER_TAKEN = 8  // server -> host: another host holds this code
+        REGISTER_TAKEN = 8  // server -> host: this code's room is somebody else's there right now
     };
     u32 magic;  // 'PULS'
     u8 version;
     u8 type;
-    u16 flags;
+    u16 tokenHi;  // REGISTER, UNREGISTER: our token's high half (Mgr::ServerToken), else 0. It was "flags", always 0, until 2026-12-13
     u32 roomKey;
     u32 pid;
     u32 codeHi;  // the 12-digit room code
@@ -172,13 +172,13 @@ struct TraversalPacket {
     // us at a home-network address, i.e. it runs on our own network: that address is no use to the other players.
     u32 ip;
     u16 port;
-    u16 pad;
+    u16 tokenLo;  // the token's low half (it was padding, always 0)
 };
 
 static const u32 TRAVERSAL_MAGIC = 0x50554C53;  // 'PULS' ('PULT' is the table bot's, Net/TableReporter.hpp)
 static const u8 TRAVERSAL_VERSION = 1;
 static const u16 TRAVERSAL_DEFAULT_PORT = 47800;
-static const u32 TRAVERSAL_KEEPALIVE_MS = 10000;  // host: REGISTER once the server knows the room
+static const u32 TRAVERSAL_KEEPALIVE_MS = 10000;  // host: REGISTER once the server knows the room, or says it is somebody else's
 static const u32 TRAVERSAL_RETRY_MS = 2000;  // host: REGISTER until it does; guest: LOOKUP until the host answers
 static const u32 TRAVERSAL_SILENT_MS = 25000;  // host: no answer to 2 keep-alives in a row means the server is gone
 
@@ -245,7 +245,7 @@ enum TraversalStatus {
     TRAVERSAL_NOT_FOUND,  // its name couldn't be looked up
     TRAVERSAL_NO_ANSWER,
     TRAVERSAL_CONNECTED,
-    TRAVERSAL_CODE_IN_USE  // host: another host has this room code there
+    TRAVERSAL_CODE_IN_USE  // host: somebody else has this room code there right now
 };
 TraversalStatus GetTraversalStatus();
 
@@ -273,11 +273,15 @@ class Mgr {
     bool BringUpDwcOffline();  // idempotent socket/QR2/state bring-up; true once live
     //static bool HasEstablishedProfile();
     static u32 GetSavedProfileId();
+    static u32 ServerToken();  // the random number the room server knows this game by; never 0, the same until the game is closed
+    static void StirServerToken();  // a moment the player chose (a button press): its time goes into the token to come
 
     // DirectTransport.cpp
     void InstallSocketTap();
     void SendControl(u32 ip, u16 port, u8 type, u32 groupId = 0, u32 ipA = 0, u16 portA = 0, u16 flags = 0);
     void OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet);
+    bool IsHostAddress(u32 ip) const;  // guest: whether the room's host can be at this address (a HELLO_ACK from elsewhere is nobody's)
+    bool HostMayBeHome() const;  // guest: whether the host can be on our own network
 
     // DirectTransport.cpp, the room server (not in the pack this comes from)
     void ResolveTraversalServer();  // task thread: the configured server's address, into traversalIp/Port
@@ -328,6 +332,8 @@ class Mgr {
     u32 hostLanIp;  // from the LAN beacon, 0 if none seen
     u16 hostLanPort;  // the beacon's game port; hostPort is the public one
     bool hostSeen;  // a HELLO_ACK arrived, even if the room wasn't open yet
+    bool helloSent;  // a HELLO went out for the code typed: no answer can be the host's before
+    u32 codeIp;  // the address the typed code stands for (hostIp is that too, until the host answers from another one)
     u32 hostPid;  // from HELLO_ACK
     u32 hostGroupId;  // from HELLO_ACK
     u32 helloCountdown;
@@ -356,7 +362,7 @@ class Mgr {
     volatile u32 traversalIp;  // 0: no server (none configured, not found yet, or not found)
     volatile u16 traversalPort;
     volatile bool traversalRegistered;  // host: the server answered a REGISTER
-    volatile bool traversalTaken;  // host: another host holds our code there
+    volatile bool traversalTaken;  // host: the server's last answer was that our code's room is somebody else's
     u64 traversalLastSend;  // OS time of the last REGISTER (host) or LOOKUP (guest)
     volatile u32 traversalHostIp;  // guest: the host as the server sees it, 0 until it answers
     volatile u16 traversalHostPort;
