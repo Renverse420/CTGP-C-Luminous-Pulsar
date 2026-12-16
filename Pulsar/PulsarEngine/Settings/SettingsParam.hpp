@@ -196,8 +196,9 @@ enum HUDColorPreset {
 enum RaceSettings {
     SETTINGRACE_RADIO_MII = 0,
     SETTINGRACE_RADIO_SPEEDUP = 1,
-    SETTINGRACE_RADIO_BRSTM = 2, 
-    SETTINGRACE_RADIO_BATTLE = 3,
+    SETTINGRACE_RADIO_BRSTM = 2,
+    //Battle Glitch, gone at the user's request (Params::IsRadioHidden) and no longer read: names fade at the usual distance (MiscRace.cpp)
+    SETTINGRACE_RADIO_OLDBATTLE = 3,
     SETTINGRACE_RADIO_SOM = 4,
     SETTINGRACE_RADIO_INPUT = 5, //Input Display: MenuSettingInput, from the menu page (Mgr::MoveSettings)
     SETTINGRACE_RADIO_FASTMENUS = 6, //MenuSettingFastMenus, from the menu page
@@ -366,6 +367,7 @@ enum RaceSettingBRSTM {
     RACESETTING_BRSTM_ENABLED = 0x1
 };
 
+//Battle Glitch's old values (SETTINGRACE_RADIO_OLDBATTLE)
 enum RaceSettingBATTLE {
     RACESETTING_BATTLE_GLITCH_DISABLED = 0x0,
     RACESETTING_BATTLE_GLITCH_ENABLED = 0x1
