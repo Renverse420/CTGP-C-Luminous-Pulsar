@@ -1749,6 +1749,9 @@ GetRuntimeTypeInfo__Q25Pages14SELECTStageMgrCFv = 0x80651bb0
 Reset__12OnlineParamsFv = 0x805e3ba8
 
 ##MENU
+#MainMenu
+OnActivate__Q25Pages8MainMenuFv = 0x80850db0
+
 #Menu
 GetRuntimeTypeInfo__Q25Pages4MenuCFv = 0x805de838
 __dt__Q25Pages4MenuFv = 0x80625d30
