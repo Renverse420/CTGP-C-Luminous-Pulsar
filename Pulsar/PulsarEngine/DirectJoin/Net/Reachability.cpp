@@ -28,6 +28,8 @@
  
 #include <kamek.hpp>
 #include <core/rvl/OS/OS.hpp>
+#include <core/RK/RKSystem.hpp>
+#include <core/egg/mem/Heap.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <DirectJoin/Net/Reachability.hpp>
 
@@ -47,7 +49,16 @@ enum {
     TOTAL_STUN_MS = 3000
 };
 
-static char s_httpBuf[8192];  // shared: device description, SOAP request+response
+// shared: device description, SOAP request+response. On the system heap, made when the first section loads (on the main thread, long
+// before the task thread's mapping uses it): as a static buffer it counted against what the mod may take at startup (the boot-memory
+// limit, 2026-12-15), and a BootHook would change the order of the others (BootHook's positions are list indices)
+static const u32 httpBufSize = 8192;
+static char* s_httpBuf = nullptr;
+static void CreateHttpBuffer() {
+    if (s_httpBuf != nullptr) return;
+    s_httpBuf = static_cast<char*>(EGG::Heap::alloc(httpBufSize, 0x4, RKSystem::mInstance.EGGSystem));
+}
+static SectionLoadHook createHttpBuffer(CreateHttpBuffer);
 
 struct MapOutcome {
     bool responded;  // a NAT-PMP gateway spoke the protocol
@@ -338,7 +349,7 @@ static bool FetchControlUrl(u32 descIp, u16 descPort, const char* descPath, u32*
                                     descPort);
     if (requestLen <= 0 || requestLen >= static_cast<int>(sizeof(request))) return false;
 
-    const s32 total = HttpExchange(descIp, descPort, request, requestLen, s_httpBuf, sizeof(s_httpBuf), start, budgetMs);
+    const s32 total = HttpExchange(descIp, descPort, request, requestLen, s_httpBuf, httpBufSize, start, budgetMs);
     if (total <= 0) return false;
 
     static const char wanIp[] = "urn:schemas-upnp-org:service:WANIPConnection:1";
@@ -410,10 +421,11 @@ static s32 SoapRequest(u32 ip, u16 port, const char* path, const char* service, 
     if (headLen <= 0 || headLen >= 1024) return -1;
     memcpy(s_httpBuf + headLen, body, bodyLen);
 
-    return HttpExchange(ip, port, s_httpBuf, headLen + bodyLen, s_httpBuf, sizeof(s_httpBuf), start, budgetMs);
+    return HttpExchange(ip, port, s_httpBuf, headLen + bodyLen, s_httpBuf, httpBufSize, start, budgetMs);
 }
 
 static void AttemptUpnp(u16 gamePort, u32 lanIp, MapOutcome& outcome, bool& upnpFound, u32 budgetMs) {
+    if (s_httpBuf == nullptr) return;
     const u64 start = OS::GetTime();
 
     u32 descIp;

@@ -51,7 +51,16 @@ struct PointsRecord {
     RFL::StoreData mii;
 };
 
-static PointsRecord records[maxRecords];
+//maxRecords of them, on the system heap, made when the first section loads: static memory counts against what the code may take at
+//startup, and a BootHook would change the order of the others (BootHook's positions are list indices)
+static PointsRecord* records = nullptr;
+
+static void CreateRecords() {
+    if(records != nullptr) return;
+    records = EGG::Heap::alloc<PointsRecord>(sizeof(PointsRecord) * maxRecords, 0x4, RKSystem::mInstance.EGGSystem);
+    if(records != nullptr) memset(records, 0, sizeof(PointsRecord) * maxRecords);
+}
+static SectionLoadHook createRecords(CreateRecords);
 static s32 firstSeenRace = -1; //the first race of this GP this console set up (SELECTStageMgr::PrepareRace)
 static s32 lastSetUpRace = -1;
 static bool isGPFinished = false; //this GP's last race went into the room's table
@@ -80,6 +89,7 @@ static bool IsSameMii(const RFL::CreateID& a, const RFL::CreateID& b) {
 }
 
 static PointsRecord* FindRecord(u8 aid, u8 hudSlot, const RFL::CreateID& mii, bool add) {
+    if(records == nullptr) return nullptr;
     for(u32 i = 0; i < maxRecords; ++i) {
         PointsRecord& rec = records[i];
         if(rec.isUsed && rec.aid == aid && rec.hudSlot == hudSlot && IsSameMii(rec.createID, mii)) return &rec;
@@ -108,6 +118,7 @@ static PointsRecord* FindRecord(u8 aid, u8 hudSlot, const RFL::CreateID& mii, bo
 //starts the records again
 void EventTablePage::OnRaceSetUp() {
     const s32 race = GetRaceNumber();
+    if(records == nullptr) return;
     if(race <= 0 || race != lastSetUpRace + 1) {
         for(u32 i = 0; i < maxRecords; ++i) records[i].isUsed = false;
         firstSeenRace = race < 0 ? 0 : race;
