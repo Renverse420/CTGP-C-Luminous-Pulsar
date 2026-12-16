@@ -94,9 +94,34 @@ void Mgr::Reset() {
     traversalHostIp = 0;
     traversalHostPort = 0;
     traversalAnswerMs = 0;
-    lastNewcomerIp = 0;
-    lastNewcomerPort = 0;
-    lastNewcomerTime = 0;
+    wwSearching = false;
+    wwSelfIp = 0;
+    wwSelfPort = 0;
+    wwCount = 0;
+    wwBusy = false;
+    wwRetrySearch = false;
+    wwRetries = 0;
+    wwToken = 0;
+    wwPool = 0;
+    wwPeerPid = 0;
+    wwPeerIp = 0;
+    wwPeerLanIp = 0;
+    wwPeerPort = 0;
+    wwPeerLanPort = 0;
+    wwPeerSeen = false;
+    wwSaidLeft = false;
+    wwSeenIp = 0;
+    wwSeenPort = 0;
+    wwPeerSinceMs = 0;
+    wwAvoidPid = 0;
+    wwAvoidUntilMs = 0;
+    wwNextStatusMs = 0;
+    wwNextHelloMs = 0;
+    wwLeftUntilMs = 0;
+    wwLastState = 0;
+    wwLastPlayers = -1;
+    wwLastFlags = -1;
+    StirServerToken();  // every session starts and ends here, when the player pressed something
 }
 
 // Expose the Nintendo SDK socket close function at the top of DirectJoin.cpp
@@ -108,6 +133,7 @@ void Mgr::CleanupOnExit() {
 
     // The room server forgets the room now rather than when its keep-alives stop (best effort)
     if (mode == MODE_HOST && traversalRegistered) SendTraversal(TraversalPacket::UNREGISTER);
+    if (mode == MODE_WORLDWIDE && wwSelfIp != 0) SendWorldwideStatus(0, 1);  // and that we look for a worldwide room no more
 
     // --- PREVENT VANILLA SOCLEANUP DEADLOCK ---
     // Manually close the GT2 hardware socket so the unpatched vanilla SOCleanup
@@ -211,6 +237,7 @@ void Mgr::Update() {
                 } else {
                     // Guest: wait for the code (SetJoinTarget); the numpad is open meanwhile.
                     // STUN our own public IP in the background (see DiscoveryTask comment).
+                    // Worldwide: the same task (our address for a room server on our own network, and the server's own address)
                     discoveredIp = 0;
                     discoveryDone = false;
                     System* system = System::sInstance;
@@ -219,8 +246,12 @@ void Mgr::Update() {
                     } else {
                         discoveryDone = true;
                     }
-                    stage = STAGE_HELLO;
-                    helloCountdown = 1;
+                    if (mode == MODE_WORLDWIDE) {
+                        stage = STAGE_WW_SERVER;  // DirectWorldwide.cpp's WorldwideUpdate
+                    } else {
+                        stage = STAGE_HELLO;
+                        helloCountdown = 1;
+                    }
                 }
             } else if (stageFrames > BRINGUP_TIMEOUT) {
                 failReason = FAIL_ACTIVATE;
@@ -329,15 +360,14 @@ void Mgr::Update() {
             break;
         }
 
-        case STAGE_IN_ROOM: {
-            // Send a keep-alive packet to prevent router UDP timeouts while idling
-            if (stageFrames % 900 == 0) {
-                if (mode == MODE_GUEST && hostIp != 0) {
-                    SendControl(hostIp, hostPort, ControlPacket::KEEP_ALIVE);
-                } 
-            }
+        case STAGE_WW_SERVER:
+            WorldwideUpdate();
             break;
-        }
+
+        case STAGE_IN_ROOM:
+            // The game's own packets and GT2's keep-alives hold the route open. The pack this comes from sent the host
+            // a KEEP_ALIVE here, which would have cost a guest its connection (IsControlPacket, DirectTransport.cpp).
+            break;
 
         case STAGE_FAILED:
         case STAGE_IDLE:

@@ -2995,3 +2995,5 @@ ItemCheat= 0x807EF0EC
 ItemWheel= 0x807E4B88
 PageLoadHookPatch = 0x80601C5C
 RaceLoadHookPatch = 0x80554728
+DWC_ConnectToAnybodyAsync = 0x800d1840
+DWC_GetSuspendMatch = 0x800d49b4
