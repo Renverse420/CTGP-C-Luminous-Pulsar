@@ -28,6 +28,8 @@ public:
 
     void OnButtonSelect(PushButton& button, u32 hudSlotId);
     void OnActivate() override;
+    void AfterControlUpdate() override; //VR::AfterControlUpdate, then the Event Table's hint and Z or - opening it (UI/EventTable)
+    void SetEventTableUp(bool isUp); //while the Event Table is over this page, its controls are hidden, then shown as they were
     s32 rouletteCounter;
     CountDown countdown;
     CountDownTimerControl countdownControl;
@@ -53,6 +55,17 @@ public:
     bool areControlsHidden;
     PageId nextPageId; //when you press a button
     u8 menuState;
+
+    //the Event Table (friend rooms): its hint and what SetEventTableUp hides, the title, the bottom bar, the buttons and the 12 rows
+    static const u32 eventTableHiddenCount = 6 + 12;
+    LayoutUIControl eventTableHint; //"Press Z (or -) for Event Table", above the bottom bar on the right
+    u32 eventTableHintBmg;
+    bool isEventTableUp;
+    bool wereHiddenUnderEventTable[eventTableHiddenCount];
+private:
+    //the settings button's description leaves the bottom bar with the cursor: the bar's own message comes back
+    void ExtOnButtonDeselect(PushButton& button, u32 hudSlotId);
+    PtmfHolder_2A<ExpVR, void, PushButton&, u32> onButtonDeselectHandler;
 };
 
 class ExpCharacterSelect : public Pages::CharacterSelect {

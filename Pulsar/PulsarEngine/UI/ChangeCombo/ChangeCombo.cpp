@@ -1,7 +1,9 @@
 #include <core/nw4r/ut/Misc.hpp>
+#include <core/System/SystemManager.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
+#include <UI/EventTable/EventTable.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
@@ -11,7 +13,17 @@ namespace UI {
 
 kmWrite32(0x806508d4, 0x60000000); //Add VR screen outside of 1st race in frooms
 
-ExpVR::ExpVR() : comboButtonState(0) {
+//The Event Table's hint: the CT order hint's look (ExpCupSelect), where other pages have their Back button (button/ctrl/Back.brctr: (-225,
+//-185) in both formats), which this page doesn't have: the bottom bar's left tab, under its line. Between the buttons and the bar there's
+//too little room (the user saw it on the bar's message). The line, about 350 units long at scale 1, is scaled to fit the tab: it's about
+//215 units wide in 16:9 (positions spread, sizes don't), 152 in 4:3
+static const float eventTableHintWidth = 370.0f; //the text boxes' width (the layout's are 250, which the game squeezes the line into)
+static const float eventTableHintX = -226.0f; //the tab's middle in both formats
+static const float eventTableHintY = -185.0f;
+static const float eventTableHintScale = 0.55f; //16:9
+static const float eventTableHintScale43 = 0.4f;
+
+ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false) {
     this->onRandomComboClick.subject = this;
     this->onRandomComboClick.ptmf = &ExpVR::RandomizeComboVR;
     this->onChangeComboClick.subject = this;
@@ -29,7 +41,7 @@ kmWrite32(0x8064a61c, 0x60000000); //nop initControlGroup
 
 kmWrite24(0x808998b3, 'PUL'); //WifiMemberConfirmButton -> PULiMemberConfirmButton
 void ExpVR::OnInit() {
-    this->InitControlGroup(0x12);
+    this->InitControlGroup(0x13);
     VR::OnInit();
 
     const System* system = System::sInstance;
@@ -54,6 +66,23 @@ void ExpVR::OnInit() {
     this->settingsButton.SetOnSelectHandler(this->onButtonSelectHandler);
     this->settingsButton.SetOnDeselectHandler(this->onButtonDeselectHandler);
     this->topSettingsPage = SettingsPanel::id;
+
+    this->AddControl(0x12, this->eventTableHint, 0);
+    ControlLoader hintLoader(&this->eventTableHint);
+    hintLoader.Load(UI::controlFolder, "PULInstruction", "RandomCup", nullptr);
+    const char* const hintPanes[2] ={ "close", "close_sha" };
+    for(int i = 0; i < 2; ++i) {
+        nw4r::lyt::Pane* pane = this->eventTableHint.layout.GetPaneByName(hintPanes[i]);
+        if(pane != nullptr) pane->size.x = eventTableHintWidth;
+    }
+    PositionAndScale& hintPlace = this->eventTableHint.positionAndscale[0];
+    const float hintScale = SystemManager::sInstance->isWideScreen ? eventTableHintScale : eventTableHintScale43;
+    hintPlace.position.x = eventTableHintX;
+    hintPlace.position.y = eventTableHintY;
+    hintPlace.scale.x = hintScale;
+    hintPlace.scale.z = hintScale;
+    this->eventTableHint.CalcPositions();
+    this->eventTableHint.isHidden = true; //AfterControlUpdate shows it in a friend room's vote, with the text for the controller
 
     const Section* section = SectionMgr::sInstance->curSection;
     Pages::SELECTStageMgr* selectStageMgr = section->Get<Pages::SELECTStageMgr>();
@@ -170,6 +199,45 @@ void ExpVR::RandomizeComboVR(PushButton& randomComboButton, u32 hudSlotId) {
 void ExpVR::ChangeCombo(PushButton& changeComboButton, u32 hudSlotId) {
     this->comboButtonState = 2;
     this->EndStateAnimated(0, changeComboButton.GetAnimationFrameSize());
+}
+
+//The section's top page is activePages[layerCount] (as ExpCupSelect::IsTopLayer)
+static bool IsTopLayer(const Page& page) {
+    const Section* section = SectionMgr::sInstance->curSection;
+    return section->layerCount > 0 && section->activePages[section->layerCount] == &page;
+}
+
+//In a friend room's vote, Z (GameCube controller) or - (Wii Remote, Classic Controller) opens the Event Table over this page, while
+//there's time left in the vote; the hint says which
+void ExpVR::AfterControlUpdate() {
+    VR::AfterControlUpdate();
+    const bool canOpen = !this->isEventTableUp && EventTablePage::IsAvailable() && !EventTablePage::IsClosingSoon();
+    this->eventTableHint.isHidden = !canOpen;
+    if(!canOpen) return;
+    const u32 hintBmg = EventTablePage::GetHintBmg();
+    if(hintBmg != this->eventTableHintBmg) { //the player can change controllers
+        this->eventTableHint.SetMessage(hintBmg);
+        this->eventTableHintBmg = hintBmg;
+    }
+    if(this->currentState == STATE_ACTIVE && IsTopLayer(*this) && EventTablePage::IsTogglePressed()) {
+        this->AddPageLayer(static_cast<PageId>(EventTablePage::id), 0);
+    }
+}
+
+void ExpVR::SetEventTableUp(bool isUp) {
+    if(isUp == this->isEventTableUp) return;
+    this->isEventTableUp = isUp;
+    UIControl* controls[eventTableHiddenCount] ={ &this->ctrlMenuBackButton, &this->ctrlMenuBottomMessage, &this->okButton,
+        &this->randomComboButton, &this->changeComboButton, &this->settingsButton };
+    for(u32 i = 0; i < 12; ++i) controls[6 + i] = &this->vrControls[i];
+    for(u32 i = 0; i < eventTableHiddenCount; ++i) {
+        if(isUp) {
+            this->wereHiddenUnderEventTable[i] = controls[i]->isHidden;
+            controls[i]->isHidden = true;
+        }
+        else controls[i]->isHidden = this->wereHiddenUnderEventTable[i];
+    }
+    if(isUp) this->eventTableHint.isHidden = true;
 }
 
 static void AddChangeComboPages(Section* section, PageId id) {

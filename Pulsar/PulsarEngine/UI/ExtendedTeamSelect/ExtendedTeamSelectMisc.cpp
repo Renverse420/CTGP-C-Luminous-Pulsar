@@ -1,5 +1,6 @@
 #include <runtimeWrite.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <UI/EventTable/EventTable.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <Settings/Settings.hpp>
 #include <Settings/UI/ExpFroomPage.hpp>
@@ -171,6 +172,7 @@ void SELECTStageMgr_PrepareRace(Pages::SELECTStageMgr *_this) {
     if (ExtendedTeamManager::IsActivated()) {
         ExtendedTeamManager::sInstance->VotePageSync();
     }
+    EventTablePage::OnRaceSetUp(); //the Event Table keeps the points of the races this console sets up (UI/EventTable)
 }
 
 kmCall(0x80643ce8, SELECTStageMgr_PrepareRace);

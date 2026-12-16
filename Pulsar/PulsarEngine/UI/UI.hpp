@@ -44,7 +44,7 @@ enum PulPageId {
     PULPAGE_CTORDER, //popup over the cup select (SlotExpansion/UI/CTOrderPopup)
     PULPAGE_EVENTTABLE, //the friend room GP's points, over the VR page (UI/EventTable)
 
-    PULPAGE_MAX = PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_EVENTTABLE - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -192,6 +192,19 @@ enum BMG {
     BMG_KO_RACEEND_SPECTATE = 0x286a,
     BMG_KO_RACEEND_QUIT = 0x286b,
     BMG_KO_TIE = 0x286c,
+
+    //Event Table (UI/EventTable), in the pack's asset BMG; {0} and {1} are intToPass[0] and [1]
+    BMG_EVENT_TABLE_TITLE = 0x2870, //"Event Table"
+    BMG_EVENT_TABLE_HINT = 0x2871, //"Press Z for Event Table": the VR page, a GameCube controller
+    BMG_EVENT_TABLE_HINT_MINUS = 0x2872, //"Press - for Event Table": a Wii Remote or a Classic Controller
+    BMG_EVENT_TABLE_AFTER_RACE = 0x2873, //"After race {0} of {1}"
+    BMG_EVENT_TABLE_AFTER_RACE_ENDLESS = 0x2874, //"After race {0}": no set number of races (a KO room)
+    BMG_EVENT_TABLE_NO_RACE = 0x2875, //"Before race 1 of {1}"
+    BMG_EVENT_TABLE_NO_RACE_ENDLESS = 0x2876, //"Before race 1"
+    BMG_EVENT_TABLE_TOTAL = 0x2877, //"Total": the header
+    BMG_EVENT_TABLE_RACES = 0x2878, //"{0}-{1}": a column's races, in the header
+    BMG_EVENT_TABLE_UNKNOWN = 0x2879, //"-": points this console didn't see
+    BMG_EVENT_TABLE_RANK = 0x2880, //+0 to +11: "1st" to "12th"
 
     BMG_SETTINGSBUTTON_BOTTOM = 0x2901,
     BMG_TEAMS_BOTTOM = 0x2910,
