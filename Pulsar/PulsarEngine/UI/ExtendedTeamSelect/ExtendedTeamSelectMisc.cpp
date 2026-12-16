@@ -1,3 +1,4 @@
+#include <runtimeWrite.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <Settings/Settings.hpp>
@@ -18,15 +19,12 @@ namespace Pulsar {
 namespace UI {
 
 
+//Upstream also turned every offline Mirror race (modeFlags bit 0) into a 100cc one here; that has nothing to do with teams and would
+//break Mirror, so only the extended teams part is kept
 void Racedata_InitRace(Racedata *racedata) {
     racedata->InitRace();
 
     const RacedataSettings &settings = racedata->menusScenario.settings;
-    const RKNet::Controller *controller = RKNet::Controller::sInstance;
-    if (controller->roomType == RKNet::ROOMTYPE_NONE && (settings.modeFlags & 1)) {
-        racedata->racesScenario.settings.modeFlags &= ~1;
-        racedata->racesScenario.settings.engineClass = CC_100;
-    }
     if (settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG) && ExtendedTeamManager::IsActivated()) {
         ExtendedTeamManager::sInstance->ConfigureOfflineTeams();
         racedata->racesScenario.settings.modeFlags &= ~ExtendedTeamManager::TEAM_MODE_FLAG;
@@ -38,14 +36,19 @@ kmCall(0x80530ef4, Racedata_InitRace);
 kmCall(0x80553c90, Racedata_InitRace);
 kmCall(0x80554ab0, Racedata_InitRace);
 
+//offline Team VS played as extended teams: it skips the red/blue teams screen, so it follows the same setting as IsActivated
 static bool IsExtendedTeamVSSelected() {
     const RacedataSettings &settings = Racedata::sInstance->menusScenario.settings;
-    return settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG);
+    return settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG)
+        && ExtendedTeamManager::IsOfflineEnabled();
 }
 
+//VSTeamsView::AssignTeams; upstream called the PAL address 0x8084ffc8 directly, which on the other regions lands in the middle of
+//the function and crashes when a character is picked in offline Team VS or Battle. kmRuntimeAddr gets the region's address
+kmRuntimeUse(0x8084ffc8);
 void VSTeamsView_AssignTeams(Pages::Menu *_this) {
     if (!IsExtendedTeamVSSelected()) {
-        reinterpret_cast<void (*)(Pages::Menu *)>(0x8084ffc8)(_this);
+        reinterpret_cast<void (*)(Pages::Menu *)>(kmRuntimeAddr(0x8084ffc8))(_this);
     }
 }
 kmCall(0x8083e528, VSTeamsView_AssignTeams);
@@ -244,7 +247,7 @@ void CtrlRaceNameBalloon_refresh(CtrlRaceNameBalloon *_this, u8 playerId) {
         mat->tevColours[1].g = 255;
         mat->tevColours[1].b = 255;
 
-        if (static_cast<Pulsar::ExtendedTeamsLine>(Pulsar::Settings::Mgr::Get().GetUserSettingValue(Pulsar::Settings::SETTINGSTYPE_EXTENDEDTEAMS, Pulsar::RADIO_EXTENDEDTEAMSLINE)) == Pulsar::EXTENDEDTEAMS_LINE_TEAM) {
+        if (static_cast<Pulsar::ExtendedTeamsLine>(Pulsar::Settings::Mgr::Get().GetSettingValue(Pulsar::Settings::SETTINGSTYPE_MENU2, Pulsar::SETTINGMENU2_RADIO_EXTENDEDTEAMSLINE)) == Pulsar::EXTENDEDTEAMS_LINE_TEAM) {
             for (int i = 0; i < 4; i++) {
                 _this->layout.GetPaneByName("line")->SetVtxColor(i, nw4r::ut::Color(r, g, b, 255));
             }

@@ -206,7 +206,7 @@ enum BMG {
     BMG_OPTWW_START_MESSAGE = 0x6920,
     BMG_OTTWW_START_MESSAGE = 0x6921,
 
-    // Custom texts (extended teams)
+    //Extended teams (in the pack's asset BMG, message/Config.bmg in RaceAssets.szs)
     BMG_EXTENDEDTEAMS_EXPLANATION = 0x83337,
     BMG_EXTENDEDTEAMS_NONHOST_TITLE = 0x83338,
     BMG_EXTENDEDTEAMS_IRREGULAR_WARNING = 0x8333A,

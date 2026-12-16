@@ -132,18 +132,11 @@ void ExpSection::CreatePulPages() {
     if(this->Get<ExpFroom>() != nullptr) {
         this->CreateAndInitPage(*this, PULPAGE_TEAMSELECT);
         this->CreateAndInitPage(*this, RoomKickPage::id);
-        /*
-            Niente controllo sul contesto qui: le pagine della sezione si creano al caricamento
-            del friend room, mentre PULSAR_EXTENDEDTEAMS arriva dopo, dal pacchetto ROOM
-            dell'host. Gatearla sul contesto la lascerebbe nulla proprio quando PrepareOnlinePages
-            la richiede all'avvio della partita.
-        */
+        //Not gated on the context: the section's pages are created when the friend room loads, while PULSAR_EXTENDEDTEAMS only comes
+        //later, from the host's ROOM packet; gated, the page would be missing exactly when the race start asks for it
         this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMSELECT);
     }
-    /*
-        The variant page is a second CourseSelect, so it only exists in sections that
-        already own one. Creating it anywhere else would allocate a page nothing can reach.
-    */
+    //The variant page is a second CourseSelect, so it only exists in sections that already have one: anywhere else nothing reaches it
     if(this->Get<Pages::CourseSelect>() != nullptr) {
         this->CreateAndInitPage(*this, PULPAGE_VARIANTSELECT);
     }

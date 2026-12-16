@@ -96,10 +96,36 @@ enum UserType {
 
 }//namespace Settings
 
-enum ExtendedTeamsSettings {
-    RADIO_EXTENDEDTEAMSENABLED = 0,
-    RADIO_EXTENDEDTEAMSLINE = 1,
-    SCROLL_EXTENDEDTEAMSPLAYERS = 0 + 6 //gli scroller partono da 6, vedi MenuSettings
+//Extended Teams: the host's friend room splits players into up to 6 teams (UI/ExtendedTeamSelect) instead of red and blue. Turning it on
+//is the host's choice, on the host page (SETTINGHOST_RADIO_EXTENDEDTEAMS), which the room follows. Name Line and Offline Team Size are each
+//player's own, on menu 2 (SETTINGMENU2_RADIO_EXTENDEDTEAMSLINE, SETTINGMENU2_SCROLL_EXTENDEDTEAMSPLAYERS).
+//They first had a page of their own, the user page SETTINGSTYPE_EXTENDEDTEAMS, which the file keeps: Mgr::MoveExtendedTeamsSettings
+//gives the values players had picked there to the new places, once per file
+enum OldExtendedTeamsSettings {
+    OLDEXTENDEDTEAMS_RADIO_ENABLED = 0,
+    OLDEXTENDEDTEAMS_RADIO_LINE = 1,
+    OLDEXTENDEDTEAMS_RADIO_MOVED = 5, //not a setting, see OldExtendedTeamsMoved
+    OLDEXTENDEDTEAMS_SCROLL_PLAYERS = 0 + Settings::Params::maxRadioCount
+};
+
+//the old page's OLDEXTENDEDTEAMS_RADIO_MOVED byte, which the panel never saved anything in, so it is 0 until the values have moved.
+//Builds of 2026-12-10 moved them to other places first; the byte says which, so their values move on from there
+enum OldExtendedTeamsMoved {
+    OLDEXTENDEDTEAMS_NOT_MOVED,
+    OLDEXTENDEDTEAMS_MOVED_SIZE_RADIO, //Offline Team Size as menu 2's radio 4, Name Line as the host page's radio 5
+    OLDEXTENDEDTEAMS_MOVED_LINE_HOST, //Offline Team Size as menu 2's scroller, Name Line still the host page's radio 5
+    OLDEXTENDEDTEAMS_MOVED //Name Line is menu 2's radio 4
+};
+
+//settings moved to another page, which take the value players had picked in the old place once per file (Mgr::MoveSettings): a bit
+//each, set once it's done, in a byte of the file that belongs to no page
+enum SettingsMove {
+    SETTINGSMOVE_INPUTDISPLAY = 1 << 0, //from the menu page (SETTINGMENU_RADIO_OLDINPUT) to the race page (SETTINGRACE_RADIO_INPUT)
+    SETTINGSMOVE_MISCPAGE = 1 << 1, //the rest of the menu page: Fast Menus and Disable Music to the race page, BRSAR Patching and Boot To Retro WFC to menu 2
+    SETTINGSMOVE_OTTPAGE = 1 << 2, //the Online TT page's 3 shown settings to the host page (SETTINGHOST_RADIO_OTT*)
+    SETTINGSMOVE_KOPAGE = 1 << 3, //the KO page's settings to the host page (Host KO, Force 1v1 Final, SETTINGHOST_SCROLL_KOPERRACE/RACESPERKO)
+    SETTINGSMOVE_GAMEMODE = 1 << 4, //Host Online TT and Host KO fused into Game Mode, a radio then (SETTINGHOST_RADIO_OLDGAMEMODE)
+    SETTINGSMOVE_GAMEMODESCROLLER = 1 << 5 //Game Mode from that radio to a scroller (SETTINGHOST_SCROLL_GAMEMODE)
 };
 
 enum ExtendedTeams {

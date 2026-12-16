@@ -38,6 +38,8 @@ private:
 public:
     PulPageId topSettingsPage;
 };
+
+void SetBroadcastROOMPacket(RKNet::ROOMHandler* handler, u32 packet); //UI/ExtendedTeamSelect/ExtendedTeamSelectMisc.cpp
 }//namespace UI
 }//namespace Pulsar
 #endif

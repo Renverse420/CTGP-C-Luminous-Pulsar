@@ -147,10 +147,14 @@ public:
         this->status = status;
     }
 
+    //Offline Team VS only becomes extended teams when the player turned Extended Teams on (the host settings page), so the usual red
+    //and blue teams stay the default; upstream turned every offline Team VS into it
+    static bool IsOfflineEnabled();
+
     static bool IsActivated() {
         const RacedataSettings &settings = Racedata::sInstance->menusScenario.settings;
         if (settings.gamemode == MODE_VS_RACE) {
-            return settings.modeFlags & TEAM_MODE_FLAG;
+            return (settings.modeFlags & TEAM_MODE_FLAG) && IsOfflineEnabled();
         }
 
         if (!System::sInstance->IsContext(PULSAR_EXTENDEDTEAMS)) return false;

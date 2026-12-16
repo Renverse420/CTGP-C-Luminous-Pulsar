@@ -3,6 +3,8 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <UI/UI.hpp>
+#include <UI/SelectStage/VariantSelect.hpp>
+#include <MarioKartWii/System/random.hpp>
 #include <Settings/Settings.hpp>
 
 
@@ -150,6 +152,15 @@ void ExpCupSelect::AfterControlUpdate() {
                 Pages::CourseSelect* coursePage = SectionMgr::sInstance->curSection->Get<Pages::CourseSelect>();
                 CourseButton& courseButton = coursePage->CtrlMenuCourseSelectCourse.courseButtons[this->randomizedId % 4];
                 cupsConfig->SaveSelectedCourse(courseButton);
+                //and a random variant, which the variant page starts its cursor on, as this one is on the track: the main track or
+                //one of the variants the page lists (it remembers a track's last pick, and starts on it)
+                const PulsarId randomTrack = cupsConfig->GetSelected();
+                if (randomTrack != PULSARID_NONE && !CupsConfig::IsReg(randomTrack) && cupsConfig->GetTrack(randomTrack).variantCount > 0) {
+                    u32 choices = cupsConfig->GetTrack(randomTrack).variantCount + 1;
+                    if (choices > VariantSelect::maxButtons) choices = VariantSelect::maxButtons;
+                    Random random;
+                    cupsConfig->SetLastSelectedVariant(randomTrack, static_cast<u8>(random.NextLimited(choices)));
+                }
                 courseButton.Select(0);
                 //coursePage->CtrlMenuCourseSelectCourse.courseButtons[this->randomizedId % 4].HandleClick(0, -1);
                 this->randomizedId = PULSARID_NONE;
