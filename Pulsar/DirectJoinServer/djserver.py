@@ -17,14 +17,14 @@ Protocol: one 32-byte UDP datagram per message, big-endian (the Wii's byte order
    0  u32 magic    'PULS' (0x50554C53)
    4  u8  version  1
    5  u8  type     see below
-   6  u16 flags    0
+   6  u16 token    REGISTER, UNREGISTER: the high half of the host's token (see "Whose room is it"), else 0
    8  u32 roomKey  the game build's room key: a guest only finds rooms of the same build
-  12  u32 pid      a profile id (the sender's, or the one named by the type)
+  12  u32 pid      REGISTER, LOOKUP, UNREGISTER: the sender's profile id. From the server: the receiver's own, or 0
   16  u32 codeHi   the 12-digit room code as a number: its high 32 bits
   20  u32 codeLo   its low 32 bits
   24  u32 ip       an IPv4 address, a.b.c.d = a<<24 | b<<16 | c<<8 | d (what it is depends on the type)
   28  u16 port
-  30  u16 pad      0
+  30  u16 token    the low half of the host's token, else 0
 Types:
   1 REGISTER        host -> server: this code is my room. The host sends it again every ~10 s, which also keeps
                     its router open for the server's punch requests. ip/port = the host's own public address as
@@ -32,11 +32,29 @@ Types:
   2 REGISTER_ACK    server -> host: ip/port = the host as other players will be told
   3 LOOKUP          guest -> server: where is the room with this code? The guest repeats it until the host answers.
                     ip/port = the guest's own public address as it knows it (0 if it doesn't).
-  4 LOOKUP_ACK      server -> guest: ip/port = the host, pid = the host's
+  4 LOOKUP_ACK      server -> guest: ip/port = the host
   5 LOOKUP_FAIL     server -> guest: no such room right now (or one of another build)
-  6 PUNCH_REQUEST   server -> host: ip/port = a guest that wants in, pid = the guest's
+  6 PUNCH_REQUEST   server -> host: ip/port = a guest that wants in
   7 UNREGISTER      host -> server: the room is closed
-  8 REGISTER_TAKEN  server -> host: another host (another pid) holds this code right now; pid = that host's
+  8 REGISTER_TAKEN  server -> host: this code's room is somebody else's right now (the host asks again every 10 s)
+
+Whose room is it. A guest is sent to whatever address a room is registered at, so nobody but a room's host may
+register it or move it:
+  - With its first REGISTER the host sends a random number, its token, which only it and this server know (the
+    pack's Beta 37 and older send 0). A later REGISTER, or the UNREGISTER, counts for that room only with the same token
+    and the same profile id. A room without a token is its host's by the profile id and the address it came from.
+  - A room code is made from the host's public address (the game's DirectJoin/JoinCode.cpp). So a REGISTER that
+    comes from the address its code stands for is the code's own host: it gets its code's room whoever holds it, unless
+    that one came from that address too. And once it has opened it, nobody at another address can open that code's
+    room for 30 days (kept in memory only: a restart of the server forgets it).
+  - A code that stands for no public address (its host couldn't find its own, or sits behind a second router), or a
+    host that this server sees at another address than its code's, proves nothing: such a room is whoever opens it
+    first, and is kept by the token.
+  - A room whose host has sent nothing for 25 s (it repeats REGISTER every 10 s) can be opened anew with the same
+    profile id, from its code's address (or, for a code that proves nothing, from the room's own address): that is a
+    host whose game was started again, which has a new token.
+  - The server never passes on a profile id or a token.
+Players behind one public address (one home, or one provider's shared address) are not told apart by address.
 
 A player on the server's own network reaches it through their shared router, which passes the traffic on from
 its home-network address (192.168.x.x and such): that address is no use to anyone else. For such a player, the
@@ -93,6 +111,23 @@ assert PACKET.size == 32
 REGISTER, REGISTER_ACK, LOOKUP, LOOKUP_ACK, LOOKUP_FAIL, PUNCH_REQUEST, UNREGISTER, REGISTER_TAKEN = range(1, 9)
 
 MAX_CODE = 10 ** 12  # 12 decimal digits
+STALE_ROOM = 25.0  # seconds without a REGISTER after which a room's host is taken to be gone (it repeats it every 10 s)
+OWNER_MEMORY = 30 * 24 * 3600.0  # seconds a code stays its own address's after that address opened its room
+
+# a room code as the game makes it (DirectJoin/JoinCode.cpp): ((ip * 8 + port variant) * 29 + check), scrambled over
+# the 12 digits
+CODE_SCRAMBLE_AINV = 226421542947
+CODE_SCRAMBLE_B = 271828182845
+CODE_MAX_PAYLOAD = (4294967295 * 8 + 7) * 29 + 28
+
+WW_MAGIC = 0x50554C57
+WW_VERSION = 1
+WW_PACKET = struct.Struct(">IBBBBIIIIIHHIIHHI")
+assert WW_PACKET.size == 48
+WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
+WW_HOST, WW_CLOSED, WW_WANT = 1, 2, 4  # STATUS flags
+WW_BUSY = 1  # NONE flag
+WW_MAX_PLAYERS = 12
 
 log = logging.getLogger("djserver")
 
@@ -112,6 +147,19 @@ def is_public(ip_text):
         return False
 
 
+def code_address(code):
+    """The IPv4 address (as a number) that a room code stands for, or None for a number no game makes a code of."""
+    payload = (code - CODE_SCRAMBLE_B) % MAX_CODE * CODE_SCRAMBLE_AINV % MAX_CODE
+    if payload > CODE_MAX_PAYLOAD:
+        return None
+    check, value = payload % 29, payload // 29
+    variant, ip = value & 7, value >> 3
+    a, b, c, d = ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255
+    if check != (a + b * 3 + c * 7 + d * 13 + variant * 17) % 29:
+        return None
+    return ip
+
+
 def public_endpoint(addr, claimed_ip, claimed_port):
     """Where other players can reach a player the server sees at addr: addr itself, unless that is a home-network
     address (the player is on the server's own network) and the game gave a public address of its own."""
@@ -124,14 +172,34 @@ def public_endpoint(addr, claimed_ip, claimed_port):
 
 
 class Room:
-    __slots__ = ("addr", "public", "room_key", "pid", "last_seen")
+    __slots__ = ("addr", "public", "room_key", "pid", "token", "proven", "last_seen")
 
-    def __init__(self, addr, public, room_key, pid, now):
+    def __init__(self, addr, public, room_key, pid, token, proven, now):
         self.addr = addr  # where the server sees the host: its own sends go there
         self.public = public  # where guests are told the host is (public_endpoint)
         self.room_key = room_key
         self.pid = pid
+        self.token = token  # the host's token, 0 for a game from before the tokens
+        self.proven = proven  # registered from the public address its code stands for
         self.last_seen = now
+
+    def is_host(self, addr, pid, token):
+        """Whether a REGISTER or UNREGISTER for this room comes from its host."""
+        if pid != self.pid:
+            return False
+        if self.token != 0:
+            return token == self.token
+        return addr[0] == self.addr[0]  # no token: only from the address it was registered from
+
+
+class Seeker:
+    """A game that looks for a worldwide room, or hosts one."""
+    __slots__ = ("addr", "public", "lan", "room_key", "pool", "pid", "token", "group_id", "players", "flags", "order",
+                 "last_seen", "closed_since")
+
+    def __init__(self, order):
+        self.order = order  # who came first: of two that look, the newer joins the older
+        self.closed_since = None
 
 
 class RateLimiter:
@@ -188,15 +256,16 @@ class RoomServer(asyncio.DatagramProtocol):
             return
         magic, version, ptype, token_hi, room_key, pid, code_hi, code_lo, ip, port, token_lo = PACKET.unpack(data)
         code = (code_hi << 32) | code_lo
+        token = (token_hi << 16) | token_lo
         if magic != MAGIC or version != VERSION or code >= MAX_CODE:
             self.counts["ignored"] += 1
             return
         if ptype == REGISTER:
-            self.on_register(addr, public_endpoint(addr, ip, port), room_key, pid, code, now)
+            self.on_register(addr, public_endpoint(addr, ip, port), room_key, pid, token, code, now)
         elif ptype == LOOKUP:
             self.on_lookup(addr, public_endpoint(addr, ip, port), room_key, pid, code, now)
         elif ptype == UNREGISTER:
-            self.on_unregister(addr, pid, code)
+            self.on_unregister(addr, pid, token, code)
         else:
             self.counts["ignored"] += 1
 
@@ -212,22 +281,45 @@ class RoomServer(asyncio.DatagramProtocol):
             return None
         return room
 
-    def on_register(self, addr, public, room_key, pid, code, now):
-        self.counts["registers"] += 1
-        room = self.live_room(code, now)
-        if room is not None and room.pid != pid:
-            self.send(addr, REGISTER_TAKEN, room_key, room.pid, code)
-            return
+    def may_take(self, room, addr, pid, code, proven, now):
+        """Whether a sender that is not the room's host may open the room of this code (room: the one open now, or
+        None). proven: it sends from the public address the code stands for."""
         if room is None:
-            if len(self.rooms) >= self.max_rooms:
-                return
-            self.rooms[code] = Room(addr, public, room_key, pid, now)
-            log.debug("room %012d opened", code)
-        else:
+            # nobody's right now, but a code that its own address has opened lately is kept for that address
+            return proven or now - self.owners.get(code, -OWNER_MEMORY) >= OWNER_MEMORY
+        if proven and not room.proven:
+            return True  # the code's own address, and the room was opened from elsewhere
+        if room.proven and not proven:
+            return False
+        # the host's own next session (a game started again has another token), once the old one has gone quiet
+        if now - room.last_seen <= STALE_ROOM or pid != room.pid:
+            return False
+        return proven or addr[0] == room.addr[0]
+
+    def on_register(self, addr, public, room_key, pid, token, code, now):
+        self.counts["registers"] += 1
+        stands_for = code_address(code)
+        proven = (stands_for is not None and stands_for == ip_to_int(public[0]) and is_public(public[0]))
+        room = self.live_room(code, now)
+        if room is not None and room.is_host(addr, pid, token):
+            if room.token == 0:
+                room.token = token  # its game has tokens now: the room is kept by one from here on
             room.addr = addr  # the host's router may have given it another port meanwhile
             room.public = public
             room.room_key = room_key
+            room.proven = proven
             room.last_seen = now
+        else:
+            if not self.may_take(room, addr, pid, code, proven, now):
+                self.counts["refused"] += 1
+                self.send(addr, REGISTER_TAKEN, room_key, 0, code)
+                return
+            if room is None and len(self.rooms) >= self.max_rooms:
+                return
+            log.debug("room %012d %s", code, "opened" if room is None else "opened anew by its host")
+            self.rooms[code] = Room(addr, public, room_key, pid, token, proven, now)
+        if proven and (code in self.owners or len(self.owners) < self.max_owners):
+            self.owners[code] = now
         self.send(addr, REGISTER_ACK, room_key, pid, code, public)
 
     def on_lookup(self, addr, public, room_key, pid, code, now):
@@ -237,10 +329,10 @@ class RoomServer(asyncio.DatagramProtocol):
             self.send(addr, LOOKUP_FAIL, room_key, pid, code)
             return
         self.counts["found"] += 1
-        self.send(addr, LOOKUP_ACK, room_key, room.pid, code, room.public)
-        self.send(room.addr, PUNCH_REQUEST, room_key, pid, code, public)
+        self.send(addr, LOOKUP_ACK, room_key, 0, code, room.public)  # where the host is, and nothing else about it
+        self.send(room.addr, PUNCH_REQUEST, room_key, 0, code, public)
 
-    def on_unregister(self, addr, pid, code):
+    def on_unregister(self, addr, pid, token, code):
         room = self.rooms.get(code)
         if room is None or not room.is_host(addr, pid, token):
             return

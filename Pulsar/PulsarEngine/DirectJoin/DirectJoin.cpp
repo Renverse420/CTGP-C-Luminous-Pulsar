@@ -75,6 +75,8 @@ void Mgr::Reset() {
     hostLanIp = 0;
     hostLanPort = 0;
     hostSeen = false;
+    helloSent = false;
+    codeIp = 0;
     hostPid = 0;
     hostGroupId = 0;
     helloCountdown = 0;
@@ -172,6 +174,8 @@ void Mgr::StartJoin() {
 
 void Mgr::SetJoinTarget(u32 ip, u32 variant) {
     hostIp = ip;
+    codeIp = ip;  // hostIp moves to where the host answers from: this one stays (IsHostAddress)
+    helloSent = false;
     portVariant = static_cast<u16>(variant);
     hostPort = HOST_PORT_BASE + portVariant;
     // A host on our own subnet is reached via its beacon address instead (the public IP
@@ -315,6 +319,7 @@ void Mgr::Update() {
             }
             if (helloCountdown == 0 || --helloCountdown == 0) {
                 helloCountdown = HELLO_INTERVAL_FRAMES;
+                helloSent = true;
                 if (stageFrames < HELLO_INTERVAL_FRAMES * 2) {
                     OS::Report("DJ: probing pub=%08x lan=%08x own=%08x port=%d\n", hostIp, hostLanIp, lanIp,
                                HOST_PORT_BASE + portVariant);

@@ -149,6 +149,14 @@ void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
                 return;
             }
             if (mode != MODE_GUEST || stage != STAGE_HELLO) return;
+            if (!helloSent || !IsHostAddress(srcIp)) {  // nobody we asked: see IsHostAddress
+                static u32 reported = 0;
+                if (reported < 8) {
+                    ++reported;
+                    OS::Report("DJ: HELLO_ACK from %08x:%d ignored: the host isn't there\n", srcIp, srcPort);
+                }
+                return;
+            }
             if (!hostSeen) {
                 OS::Report("DJ: HELLO_ACK host=%08x:%d pid=%08x group=%08x us=%08x:%d\n", srcIp, srcPort, packet.pid,
                            packet.groupId, packet.ipA, packet.portA);
@@ -352,6 +360,14 @@ void Mgr::SendTraversal(u8 type) {
     packet.pid = GetSavedProfileId();
     packet.codeHi = static_cast<u32>(joinCode >> 32);
     packet.codeLo = static_cast<u32>(joinCode);
+    // Not in the pack's first room server: what the server knows our room by. Our profile id was all it asked for, which every player
+    // we meet can read from our packets: with it, anybody could have the server send our guests to them instead. A server from before
+    // 2026-12-13 ignores the two fields
+    if (type == TraversalPacket::REGISTER || type == TraversalPacket::UNREGISTER) {
+        const u32 token = ServerToken();
+        packet.tokenHi = static_cast<u16>(token >> 16);
+        packet.tokenLo = static_cast<u16>(token);
+    }
     // For a server on our own network (see TraversalPacket::ip). The discovery's address, and the game port as
     // the public one: UPnP mapped it so, and most routers keep the port when they don't have to change it.
     packet.ip = discoveredIp;
@@ -364,10 +380,15 @@ static bool IsDue(u64 last, u32 intervalMs) {
     return last == 0 || OS::TicksToMilliseconds(OS::GetTime() - last) >= intervalMs;
 }
 
+// While the server says the code's room is somebody else's, we keep asking, at the keep-alive's pace: it is ours as soon as the other
+// one is gone. That can be our own room of a moment ago: a game started again has a new token, and the server keeps the old one's room
+// for 25 s after its last sign. (Until 2026-12-13 the first such answer ended it for the session; then the profile id was all the server
+// asked for, so a game started again was never refused.)
 void Mgr::TraversalHostTick() {
-    if (mode != MODE_HOST || traversalIp == 0 || traversalTaken || joinCode == 0) return;
+    if (mode != MODE_HOST || traversalIp == 0 || joinCode == 0) return;
     if (stage != STAGE_HOST_READY && stage != STAGE_IN_ROOM) return;
-    if (!IsDue(traversalLastSend, traversalRegistered ? TRAVERSAL_KEEPALIVE_MS : TRAVERSAL_RETRY_MS)) return;
+    const bool answered = traversalRegistered || traversalTaken;
+    if (!IsDue(traversalLastSend, answered ? TRAVERSAL_KEEPALIVE_MS : TRAVERSAL_RETRY_MS)) return;
     SendTraversal(TraversalPacket::REGISTER);
 }
 
@@ -399,11 +420,13 @@ void Mgr::OnTraversalPacket(u32 srcIp, u16 srcPort, const TraversalPacket& packe
                 OS::Report("DJ: room server has the room (guests are told %08x:%d)\n", packet.ip, packet.port);
             }
             traversalRegistered = true;
+            traversalTaken = false;
             break;
         case TraversalPacket::REGISTER_TAKEN:
             if (mode != MODE_HOST) return;
-            OS::Report("DJ: room server: the code is another host's (pid %08x), going without it\n", packet.pid);
+            if (!traversalTaken) OS::Report("DJ: room server: the code's room is somebody else's right now, asking again every 10 s\n");
             traversalTaken = true;
+            traversalRegistered = false;
             break;
         case TraversalPacket::PUNCH_REQUEST:
             if (mode != MODE_HOST || (stage != STAGE_HOST_READY && stage != STAGE_IN_ROOM)) return;
