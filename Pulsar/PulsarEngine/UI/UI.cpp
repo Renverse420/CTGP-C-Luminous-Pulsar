@@ -21,6 +21,10 @@
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KOWinnerPage.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
+#include <Settings/UI/NumberPadPage.hpp>
+#include <SlotExpansion/UI/CTOrderPopup.hpp>
+#include <SlotExpansion/UI/ExpCourseSelect.hpp>
+#include <UI/EventTable/EventTable.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -75,7 +79,9 @@ void ExpSection::CreatePulPages() {
             case SECTION_P2_WIFI_FROOM_TEAMVS_VOTING:  //0x65
             case SECTION_P2_WIFI_FROOM_BALLOON_VOTING: //0x66
             case SECTION_P2_WIFI_FROOM_COIN_VOTING:    //0x67
-            this->CreateAndInitPage(*this, SettingsPanel::id);
+            this->CreateAndInitPage(*this, SettingsPanel::id); //no number pad: voting hides the settings' number rows
+            //a friend room's GP points, over the VR page (ExpVR opens it)
+            if(this->sectionId >= SECTION_P1_WIFI_FROOM_VS_VOTING) this->CreateAndInitPage(*this, EventTablePage::id);
             break;
 
         case SECTION_P1_WIFI_VS: //0x68
@@ -116,6 +122,7 @@ void ExpSection::CreatePulPages() {
         case SECTION_P2_WIFI_FROM_FROOM_RACE:    //0x5c
         case SECTION_OPTIONS:                    //0x8c
             this->CreateAndInitPage(*this, SettingsPanel::id);
+            this->CreateAndInitPage(*this, NumberPad::id); //the settings' number rows open it
     }
     if(this->hasAutoVote) {
         this->CreateAndInitPage(*this, PAGE_AUTO_ENDING2);

@@ -458,6 +458,7 @@ __GXSetMatrixIndex = 0x80173544
 GXSetGPMetric = 0x801735cc
 GXClearGPMetric = 0x80173df8
 copyFromPage__Q23EGG10CapTextureFiib8GXTexFmt = 0x80214c74
+__ct__Q23EGG10CpuTextureFUsUsQ22GX6TexFmt = 0x80218098
 GXLoadPosMtxImm = 0x8023040c
 
 #IPC
@@ -1119,6 +1120,8 @@ ScheduleDisconnection__7SectionFv = 0x80623054
 CreatePageById__7SectionF6PageId = 0x80623390
 CreateSectionPages__7SectionF9SectionId = 0x8062c3a4
 AddInitialLayers__7SectionF9SectionId = 0x80630094
+GetArchiveName__7SectionF9SectionId = 0x80631734
+GetSoundId__7SectionF9SectionId = 0x80631c68
 IsGameplaySection__F9SectionId = 0x808609fc
 RemoveTopLayerPage__7SectionFv = 0x80623288
 UpdateLayers__7SectionFv = 0x80623068
@@ -1149,6 +1152,7 @@ SetControl__12ControlGroupFUcR9UIControlUi = 0x805c27dc
 __ct__13ControlLoaderFP15LayoutUIControl = 0x805c2c18
 __dt__13ControlLoaderFv = 0x805c2c20
 Load__13ControlLoaderFPCcPCcPCcPPCc = 0x805c2c60
+LoadMessages__13ControlLoaderFP12BRCTRVariant = 0x805c3470
 
 ##TEXT
 #Info
@@ -1166,6 +1170,7 @@ __vt__10MainLayout = 0x808b94c4
 __vt__10BaseLayout = 0x808b950c
 Build__10MainLayoutFPCc = 0x805e889c
 GetTextPaneHandlerByName__10MainLayoutCFPCc = 0x805e9028
+Animate__10MainLayoutFv = 0x805e91a8
 
 #BMGHolder
 __ct__9BMGHolderFv = 0x805f8b34
@@ -1398,6 +1403,15 @@ GetRuntimeTypeInfo__10TabControlCFv = 0x80638e24
 
 #TabControlOptionButton
 ChangeButtonState__22TabControlOptionButtonFb = 0x80638830
+
+#NumericEditBox
+__ct__14NumericEditBoxFv = 0x805c98a0
+__dt__14NumericEditBoxFv = 0x805c99f8
+Load__14NumericEditBoxFUiPCcPCcPCcPCcPCcUibb = 0x805c9a7c
+RemoveAllDigits__14NumericEditBoxFv = 0x805c9f34
+HasFullDigits__14NumericEditBoxFv = 0x805c9fe8
+AddDigit__14NumericEditBoxFUi = 0x805ca0c8
+RemoveDigit__14NumericEditBoxFv = 0x805ca250
 
 #UpDownControl
 __ct__13UpDownControlFv = 0x8063e960

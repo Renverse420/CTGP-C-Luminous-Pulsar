@@ -10,19 +10,72 @@ namespace Settings {
 
 class Params {
 public:
-    static const int pulsarPageCount = 6;
-    static const int userPageCount = 1; //Extended Teams
+    static const int pulsarPageCount = 7;
+    static const int userPageCount = 1; //Extended Teams' old page (UserType), after the Pulsar pages: the file keeps it, the panel doesn't show it
     static const int pageCount = pulsarPageCount + userPageCount;
+    //the pages the panel's arrows go through, in that order, by page index (Pulsar pages, then user pages): the HUD colors come last. A page
+    //keeps its index, which is where the file saves it and what its BMG ids follow; the page numbers in its texts follow this order. The
+    //panel opens on the first one. Not shown: the menu, Online TT and KO pages (their settings moved, see MenuSettings, OTTSettings and
+    //KOSettings) and Extended Teams' old page
+    static const int shownPageCount = 4;
+    static const u8 pageOrder[shownPageCount];
 
-    static const int maxRadioCount = 6; //per page, due to space
-    static const int maxScrollerCount = 5; //per page, due to space
+    //radios + scrollers per page at full size; the panel spreads a page's rows evenly, and makes more rows smaller (SettingsPanel::PlaceRows)
+    static const int maxRowCount = 8;
+    static const int maxRadioCount = 8; //per page, UIAssets' RadioBase.brctr has Row0-7
+    static const int maxScrollerCount = 8; //per page, UIAssets' UpDownBase.brctr has UpDown0-7
+    static const int maxButtonsPerRow = 5; //option buttons per radio row, UIAssets' RadioOption.brctr has Row%dOption0-4 for them
+    //a scroller option's text is the BMG ((scroller + 1) << 4) + option, so 16 fit; a 17th takes the next scroller's first one, so a
+    //scroller with 17 options is the last or comes before a number scroller, which has no option texts
+    static const int maxNamedScrollerOptions = 16;
 
     //Pulsar and User
     static u8 radioCount[pageCount];
     static u8 scrollerCount[pageCount];
     static u8 buttonsPerPagePerRow[pageCount][maxRadioCount];
-    static u8 optionsPerPagePerScroller[pageCount][maxScrollerCount];
+    static u16 optionsPerPagePerScroller[pageCount][maxScrollerCount]; //at most 256, as the values are saved in a u8
+    static u8 numberScrollers[pageCount]; //bit i set: scroller i's options are the numbers 0 to its option count - 1
 
+    //a number scroller shows its value as a number, has one description for every value, and clicking it opens a number pad
+    static bool IsNumberScroller(u32 page, u32 scroller) { return (numberScrollers[page] >> scroller) & 1; }
+
+    //HUD Color (Top) and (Bottom) are each a preset or Custom, the picker's last option, which takes the color's Red, Green and Blue
+    static const int hudColorPresetCount = 16;
+    static const u8 hudColorPresets[hudColorPresetCount][3];
+    static s32 GetCustomColorPicker(u32 page, u32 scroller); //the picker of a Red, Green or Blue scroller, -1 for any other scroller
+
+    //a radio row's buttons show its options in the order of their values, unless SettingsParam.cpp gives the row another order;
+    //the value of the option is what gets saved, so reordering a row's buttons doesn't change what players had chosen
+    static u8 GetRadioOption(u32 page, u32 row, u32 button); //value of the option a button shows
+    static u8 GetRadioButton(u32 page, u32 row, u32 option); //button showing the option with that value
+    //a saved value if one of the row's buttons shows it, else the first button's option (a value from options the row no longer has)
+    static u8 GetValidRadioValue(u32 page, u32 row, u8 value);
+    //the same for a scroller: a saved value it has no option for is its first option, as the settings page reads it (SettingsPanel::OnInit)
+    static u8 GetValidScrollerValue(u32 page, u32 scroller, u8 value) { return value < optionsPerPagePerScroller[page][scroller] ? value : 0; }
+
+    //a radio row the panel doesn't show: the menu page's (its settings moved; the CT order is changed by the cup select's popup, CTOrderPopup),
+    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Battle Glitch, which is gone, and the host
+    //page's old Host KO, fused into Game Mode, and Game Mode's old radio. It keeps its place in the file, and the panel leaves its value as it is
+    static bool IsRadioHidden(u32 page, u32 row);
+
+    //Pages whose rows show in another order than the usual one (radios from the top by index, scrollers from the bottom, scroller 0
+    //last), so a setting saved after others can show above them, and scrollers can be among the radios: how many rows the page lists
+    //(0: the usual order), and the one at a place from the top, by setting (radio, or maxRadioCount + scroller). The cursor moves by
+    //where rows are on screen, so it follows
+    static u32 GetRowOrderCount(u32 page);
+    static u8 GetRowAt(u32 page, u32 place);
+
+    //Groups of rows that only show while a setting above them (a radio or a scroller) is on some of its options: going to one, the other
+    //rows slide and shrink to make room, then the group's rows fade in one after another, like the HUD color page's Red, Green and Blue
+    //(SettingsPanel::AnimateRowGroups). On the host page, by the Game Mode scroller: Player and Position Sounds for Online TT (group 0),
+    //Force 1v1 Final, Races between KOs and KO per Race for KO (group 1), and Host Always Wins and Mii Heads for every mode but Mogi (group 2)
+    static const int rowGroupCount = 3; //per page at most
+    //the setting that opens a page's group (radio, or maxRadioCount + scroller), -1 if the page has no such group
+    static s32 GetGroupSetting(u32 page, u32 group);
+    static bool IsGroupOpenOption(u32 page, u32 group, u8 option); //the group shows while its setting is on this option
+    static u32 GetGroupSize(u32 page, u32 group); //how many rows the group has
+    //the group a row is in, -1 for none, and its place in the group (0: the first to fade in, right under its setting)
+    static s32 GetRowGroup(u32 page, bool isScroller, u32 idx, u32& place);
 };
 
 //Contains all the settings. 
@@ -33,11 +86,12 @@ enum Type {
     SETTINGSTYPE_OTT,
     SETTINGSTYPE_KO,
     SETTINGSTYPE_MENU2,
+    SETTINGSTYPE_HUDCOLOR,
 };
 
 //If you want to add settings to your packs, they go in this enum, and GetUserSettingValue should be used to obtain the value of a given setting
 enum UserType {
-    SETTINGSTYPE_EXTENDEDTEAMS,
+    SETTINGSTYPE_EXTENDEDTEAMS, //Extended Teams' old page, see OldExtendedTeamsSettings
 };
 
 }//namespace Settings
@@ -58,7 +112,7 @@ enum ExtendedTeamsLine {
     EXTENDEDTEAMS_LINE_REGION
 };
 
-//Quanti giocatori per squadra quando le squadre estese girano offline.
+//players per team when extended teams run offline
 enum ExtendedTeamsPlayers {
     EXTENDEDTEAMS_PLAYERS_2,
     EXTENDEDTEAMS_PLAYERS_3,
@@ -66,16 +120,19 @@ enum ExtendedTeamsPlayers {
     EXTENDEDTEAMS_PLAYERS_6
 };
 
-//SETTINGS ENUM, for the page, DO NOT FORGET THE +6 for scrollers (see menu settings for example)
+//SETTINGS ENUM, for the page, DO NOT FORGET THE + Settings::Params::maxRadioCount for scrollers (see menu settings for example)
 //Use these 3 for "u32 setting" in GetSettingValue, the return will be the value of the other enums
+//The menu page ("Misc Settings") is no longer shown (Params::pageOrder): its settings moved to the race page, shown as Menu & Race Settings,
+//and menu 2, which took their values once (Mgr::MoveSettings). The file keeps the page: the old places keep the values they had, and the CT
+//order is still saved here
 enum MenuSettings {
-    SETTINGMENU_RADIO_FASTMENUS = 0,
-    SETTINGMENU_RADIO_LAYOUT = 1,
-    SETTINGMENU_RADIO_DISABLEMUSIC = 2,
+    SETTINGMENU_RADIO_OLDFASTMENUS = 0, //now SETTINGRACE_RADIO_FASTMENUS
+    SETTINGMENU_RADIO_LAYOUT = 1, //the CT order, which the cup select's popup changes (CTOrderPopup)
+    SETTINGMENU_RADIO_OLDDISABLEMUSIC = 2, //now SETTINGRACE_RADIO_DISABLEMUSIC
     //SETTINGMENU_RADIO_MUSIC = 2,
-    SETTINGMENU_RADIO_INPUT = 3,
-    SETTINGMENU_RADIO_BRSAR = 4,
-    SETTINGMENU_SCROLL_BOOT = 0 + 6
+    SETTINGMENU_RADIO_OLDINPUT = 3, //now SETTINGRACE_RADIO_INPUT
+    SETTINGMENU_RADIO_OLDBRSAR = 4, //now SETTINGMENU2_RADIO_BRSAR
+    SETTINGMENU_SCROLL_OLDBOOT = 0 + Settings::Params::maxRadioCount //now SETTINGMENU2_SCROLL_BOOT
 };
 
 enum Menu2Settings {
@@ -83,43 +140,129 @@ enum Menu2Settings {
     SETTINGMENU2_RADIO_BLUR = 1,
     SETTINGMENU2_RADIO_FPS = 2,
     SETTINGMENU2_RADIO_FOV = 3,
-    
-    SETTINGMENU2_SCROLL_COLOR = 0 + 6,
-    SETTINGMENU2_SCROLL_COLOR2 = 1 + 6
+    //Name Line: ExtendedTeamsLine. A build of 2026-12-10 had Offline Team Size in this byte (Mgr::MoveExtendedTeamsSettings)
+    SETTINGMENU2_RADIO_EXTENDEDTEAMSLINE = 4,
+    SETTINGMENU2_RADIO_BRSAR = 5, //BRSAR Patching: MenuSettingBrsar, from the menu page (Mgr::MoveSettings)
+
+    //Offline Team Size: ExtendedTeamsPlayers. It has the byte of HUD Color (Bottom)'s old picker, SETTINGMENU2_SCROLL_COLOR
+    SETTINGMENU2_SCROLL_EXTENDEDTEAMSPLAYERS = 0 + Settings::Params::maxRadioCount,
+    //Boot To Retro WFC: MenuSettingBoot, from the menu page (Mgr::MoveSettings). It has the byte of HUD Color (Top)'s old picker,
+    //SETTINGMENU2_SCROLL_COLOR2; the panel shows it above Offline Team Size
+    SETTINGMENU2_SCROLL_BOOT = 1 + Settings::Params::maxRadioCount,
+
+    //no longer on the page: the HUD color presets players had picked here (HUD Color (Bottom), then (Top)) before the HUD color page,
+    //which takes their colors once, when the file gets that page (Mgr::InitNewPages). Mgr::Init does that before Offline Team Size and
+    //Boot To Retro WFC take their bytes (Mgr::MoveExtendedTeamsSettings, Mgr::MoveSettings)
+    SETTINGMENU2_SCROLL_COLOR = 0 + Settings::Params::maxRadioCount,
+    SETTINGMENU2_SCROLL_COLOR2 = 1 + Settings::Params::maxRadioCount
 };
 
+//HUD Color (Top) and (Bottom): a preset (HUDColorPreset) or Custom, which takes the color's Red, Green and Blue (0 to 255). The panel
+//lists the rows from scroller 7 down to 0 (SettingsPanel::PlaceHUDRows), so each color's picker is above its Red, Green and Blue, which
+//only show while the picker is on Custom
+enum HUDColorSettings {
+    SETTINGHUDCOLOR_SCROLL_BOTTOM_BLUE = 0 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_BOTTOM_GREEN = 1 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_BOTTOM_RED = 2 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_BOTTOM = 3 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_TOP_BLUE = 4 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_TOP_GREEN = 5 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_TOP_RED = 6 + Settings::Params::maxRadioCount,
+    SETTINGHUDCOLOR_SCROLL_TOP = 7 + Settings::Params::maxRadioCount
+};
+
+//the options of the HUD color pickers: Settings::Params::hudColorPresets in this order, then Custom
+enum HUDColorPreset {
+    HUDCOLOR_WHITE,
+    HUDCOLOR_BLACK,
+    HUDCOLOR_RED,
+    HUDCOLOR_ORANGE,
+    HUDCOLOR_YELLOW,
+    HUDCOLOR_GREEN,
+    HUDCOLOR_BLUE,
+    HUDCOLOR_PURPLE,
+    HUDCOLOR_PINK,
+    HUDCOLOR_MAGENTA,
+    HUDCOLOR_CYAN,
+    HUDCOLOR_LAVENDER,
+    HUDCOLOR_GOLD,
+    HUDCOLOR_DIAMOND,
+    HUDCOLOR_EMERALD,
+    HUDCOLOR_OPTPACK,
+    HUDCOLOR_CUSTOM
+};
+
+//The race page, shown as Menu & Race Settings, its rows in the order Params::GetRowAt gives
 enum RaceSettings {
     SETTINGRACE_RADIO_MII = 0,
     SETTINGRACE_RADIO_SPEEDUP = 1,
     SETTINGRACE_RADIO_BRSTM = 2, 
     SETTINGRACE_RADIO_BATTLE = 3,
     SETTINGRACE_RADIO_SOM = 4,
+    SETTINGRACE_RADIO_INPUT = 5, //Input Display: MenuSettingInput, from the menu page (Mgr::MoveSettings)
+    SETTINGRACE_RADIO_FASTMENUS = 6, //MenuSettingFastMenus, from the menu page
+    SETTINGRACE_RADIO_DISABLEMUSIC = 7, //MenuSettingDisableMusic, from the menu page
 
-    SETTINGRACE_SCROLL_SOM = 0 + 6
+    SETTINGRACE_SCROLL_SOM = 0 + Settings::Params::maxRadioCount
 };
 
+//The host page: 6 radios and 4 scrollers, which the panel makes smaller to fit when there are more than 8 (SettingsPanel.cpp's
+//GetRowSlots), shown in the order Params::GetRowAt gives: the Game Mode scroller first, with the rows its options open
+//(Params::GetRowGroup) under it
 enum HostSettings {
     SETTINGHOST_RADIO_HOSTWINS = 0,
-    SETTINGHOST_RADIO_CC = 1,
+    //not on the page (Params::IsRadioHidden): Host KO's place, from the KO page, until it was fused into Game Mode (Mgr::MoveSettings),
+    //which freed the byte. Before that it was the CC setting's (HostSettingHostCC), gone too: friend rooms are always 150cc
+    SETTINGHOST_RADIO_OLDKO = 1,
     SETTINGHOST_ALLOW_MIIHEADS = 2,
-    SETTINGHOST_ALLOW_REGS = 3,
-    SETTINGHOST_SCROLL_GP_RACES = 0 + 6
+    //Force 1v1 Final: KOSettingFINAL, from the KO page. The byte was Tracks' (HostSettingRegs), gone at the user's request: it did nothing
+    SETTINGHOST_RADIO_KOFINAL = 3,
+    SETTINGHOST_RADIO_EXTENDEDTEAMS = 4, //ExtendedTeams, also offline Team VS
+    //Name Line's place in builds of 2026-12-10: Mgr::MoveExtendedTeamsSettings moves it to menu 2 and clears the byte, before Host
+    //Online TT takes it (Mgr::Init runs it first)
+    SETTINGHOST_RADIO_OLDEXTENDEDTEAMSLINE = 5,
+    //not on the page (Params::IsRadioHidden): Host Online TT's byte (from the Online TT page, Disabled or Enabled), which Mgr::MoveSettings
+    //turned into a Game Mode once with Host KO's value, then moved to the Game Mode scroller (SETTINGHOST_SCROLL_GAMEMODE) and cleared
+    SETTINGHOST_RADIO_OLDGAMEMODE = 5,
+    SETTINGHOST_RADIO_OTTCHANGECOMBO = 6, //Combo Change After Vote: OTTSettingCombo, from the Online TT page
+    SETTINGHOST_RADIO_OTTSOUNDS = 7, //Player and Position Sounds, from the Online TT page: 0 mutes them in Online TT races
+    SETTINGHOST_SCROLL_GP_RACES = 0 + Settings::Params::maxRadioCount,
+    //the KO page's scrollers, from the KO page (Mgr::MoveSettings): the panel shows them above Races Per GP
+    SETTINGHOST_SCROLL_KOPERRACE = 1 + Settings::Params::maxRadioCount, //KO per Race: KOSettingKOPerRace
+    SETTINGHOST_SCROLL_RACESPERKO = 2 + Settings::Params::maxRadioCount, //Races between KOs: KOSettingRacesPerKO
+    //Game Mode: HostGameMode (Normal, Online TT, KO), a radio before the user asked for a scroller. Read it through
+    //Params::GetValidScrollerValue, as the settings page does
+    SETTINGHOST_SCROLL_GAMEMODE = 3 + Settings::Params::maxRadioCount
+};
+
+//Game Mode (SETTINGHOST_SCROLL_GAMEMODE): what the host's rooms play, one of these (read it with Mgr::GetHostGameMode). A Mogi is a normal
+//GP without Host Always Wins and Mii Heads (Mgr::IsHostAlwaysWins, Mgr::AreHostMiiHeadsAllowed), whose rows the page hides then.
+//When Game Mode was a radio, 3 meant OTT + KO, an option the user removed: the move to the scroller made it Normal, not Mogi
+enum HostGameMode {
+    HOSTGAMEMODE_NORMAL = 0,
+    HOSTGAMEMODE_OTT = 1,
+    HOSTGAMEMODE_KO = 2,
+    HOSTGAMEMODE_MOGI = 3
 };
 
 enum OTTSettings {
-    SETTINGOTT_ONLINE = 0,
-    SETTINGOTT_ALLOWCHANGECOMBO = 1,
-    SETTINGOTT_MUTEPTANDPLAYERS = 2,
+    //The Online TT page is no longer shown (Params::pageOrder): its 3 shown settings moved to the host page, which took their values
+    //once (Mgr::MoveSettings). The old places keep the values they had
+    SETTINGOTT_OLDONLINE = 0, //now part of SETTINGHOST_SCROLL_GAMEMODE
+    SETTINGOTT_OLDALLOWCHANGECOMBO = 1, //now SETTINGHOST_RADIO_OTTCHANGECOMBO
+    SETTINGOTT_OLDMUTEPTANDPLAYERS = 2, //now SETTINGHOST_RADIO_OTTSOUNDS
+    //never on the page (it had 3 rows), still read here: offline Online TT and UMTs keep whatever the file has
     SETTINGOTT_OFFLINE = 3,
     SETTINGOTT_ALLOWUMTS = 4,
 };
 
+//The KO page is no longer shown (Params::pageOrder): its settings moved to the host page, which took their values once
+//(Mgr::MoveSettings). The old places keep the values they had
 enum KOSettings {
-    SETTINGKO_ENABLED = 0,
-    SETTINGKO_FINAL = 1,
-    SETTINGKO_KOPERRACE = 0 + 6,
-    SETTINGKO_RACESPERKO = 1 + 6,
-
+    SETTINGKO_OLDENABLED = 0, //now part of SETTINGHOST_SCROLL_GAMEMODE
+    SETTINGKO_OLDFINAL = 1, //now SETTINGHOST_RADIO_KOFINAL
+    SETTINGKO_OLDKOPERRACE = 0 + Settings::Params::maxRadioCount, //now SETTINGHOST_SCROLL_KOPERRACE
+    SETTINGKO_OLDRACESPERKO = 1 + Settings::Params::maxRadioCount //now SETTINGHOST_SCROLL_RACESPERKO
 };
 
 //MENU SETTINGS
@@ -144,6 +287,7 @@ enum MenuSettingDisableMusic {
     MENUSETTING_DISABLEMUSIC_ENABLED = 0x1
 };
 
+//Input Display's options (SETTINGRACE_RADIO_INPUT, on the race page since it moved from the menu page)
 enum MenuSettingInput {
     MENUSETTING_INPUT_DISABLED = 0x0,
     MENUSETTING_INPUT_ENABLED = 0x1,
@@ -232,11 +376,13 @@ enum RaceSettingBLUES {
     RACESETTING_DRAGGABLE_BLUES_ENABLED = 0x1
 };
 
+//the values are what the settings file saves, so they keep their meaning; the page shows the options in the order SettingsParam.cpp gives
 enum RaceSettingSOM {
-    RACESETTING_SOM_CLASSIC = 0x0,
-    RACESETTING_SOM_LEFT = 0x1,
-    RACESETTING_SOM_RIGHT = 0x2,
-    RACESETTING_SOM_DISABLED = 0x3
+    RACESETTING_SOM_CLASSIC_RIGHT = 0x0,
+    RACESETTING_SOM_LEFT = 0x1, //Pulsar Left
+    RACESETTING_SOM_RIGHT = 0x2, //Pulsar Right
+    RACESETTING_SOM_DISABLED = 0x3,
+    RACESETTING_SOM_CLASSIC_LEFT = 0x4
 };
 
 enum RaceSettingSOMDigits {
@@ -252,6 +398,7 @@ enum HostSettingHAW {
     HOSTSETTING_HOSTWINS_ENABLED
 };
 
+//what the old CC setting saved in the host page's radio 1 (SETTINGHOST_RADIO_OLDKO), which nothing reads now
 enum HostSettingHostCC {
     HOSTSETTING_CC_NORMAL,
     HOSTSETTING_CC_150,
@@ -264,6 +411,7 @@ enum HostSettingMiiHeads {
     HOSTSETTING_ALLOW_MIIHEADS_ENABLED
 };
 
+//what the old Tracks setting saved in the host page's radio 3, which Force 1v1 Final has now (SETTINGHOST_RADIO_KOFINAL)
 enum HostSettingRegs {
     HOSTSETTING_ALLOW_REGS_DISABLED,
     HOSTSETTING_ALLOW_REGS_ENABLED,

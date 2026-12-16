@@ -319,7 +319,7 @@ kmCall(0x8084e698, FixAfterDrift);
 //OPTIONS
 static void MuteKartSounds(Audio::EngineMgr* mgr, Audio::KartActor* actor) {
     mgr->Init(actor);
-    if(System::sInstance->IsContext(PULSAR_MODE_OTT) && !actor->isLocal && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_MUTEPTANDPLAYERS) == false) {
+    if(System::sInstance->IsContext(PULSAR_MODE_OTT) && !actor->isLocal && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTSOUNDS) == false) {
         actor->isGhost = true;
     }
 }
@@ -327,7 +327,7 @@ kmCall(0x80707620, MuteKartSounds);
 
 static bool MuteCharSounds(Kart::Link* link) {
     const u32 bitfield = link->pointers->kartStatus->bitfield4;
-    if(System::sInstance->IsContext(PULSAR_MODE_OTT) && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_MUTEPTANDPLAYERS) == false) {
+    if(System::sInstance->IsContext(PULSAR_MODE_OTT) && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTSOUNDS) == false) {
         return !(bitfield & 0x2); //isLocal
     }
     return bitfield & 0x40; //isGhost
@@ -339,7 +339,7 @@ static bool MutePositionTracker(CtrlRaceRankNum& tracker) {
     register bool isInactive;
     asm(mr isInactive, r3;);
     if(System::sInstance->IsContext(PULSAR_MODE_OTT) && !isInactive) {
-        isInactive = !Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_MUTEPTANDPLAYERS);
+        isInactive = !Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTSOUNDS);
     }
     return isInactive;
 }

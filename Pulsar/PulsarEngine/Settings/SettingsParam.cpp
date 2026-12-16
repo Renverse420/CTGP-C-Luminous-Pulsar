@@ -7,33 +7,230 @@ namespace Pulsar {
 
 namespace Settings {
 
+//the shown pages, from Page 1: Menu & Race (the race page) first, the HUD colors last. Not shown: the menu page, whose settings moved to the
+//race page and menu 2, the Online TT and KO pages, whose settings moved to the host page, and Extended Teams' old page (the user page,
+//index 7), whose settings moved to the host page and menu 2
+const u8 Params::pageOrder[Params::shownPageCount] ={
+    SETTINGSTYPE_RACE, SETTINGSTYPE_HOST, SETTINGSTYPE_MENU2, SETTINGSTYPE_HUDCOLOR
+};
+
+//A page shows maxRowCount (8) rows at full size, radios and scrollers in any mix (8 radios, 8 scrollers, 5 + 3...); more rows are made
+//smaller (the host page's 11). Radios fill the rows from the top, scrollers sit under them with scroller 0 at the bottom; hidden radios
+//leave no gap (IsRadioHidden)
 u8 Params::radioCount[Params::pageCount] ={
-    5, 5, 4, 3, 2, 4, //menu, race, host, OTT, KO, menu2
-    2 //Extended Teams (user page 0)
+    0, 8, 8, 0, 0, 6, 0, //menu (not shown), race (Battle Glitch hidden), host, OTT (not shown), KO (not shown), menu 2, HUD colors
+    0 //user pages: Extended Teams' old page
 };
-u8 Params::scrollerCount[Params::pageCount] ={ 1, 1, 1, 0, 2, 2, 1 }; //menu, race, host, OTT, KO, menu2, Extended Teams
+u8 Params::scrollerCount[Params::pageCount] ={ 0, 1, 4, 0, 0, 2, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
 
-u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio
+u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (5)
 {
-    { 2, 2, 2, 3, 2, 0 }, //Menu 
-    { 2, 2, 2, 2, 4, 0 }, //Race
-    { 2, 4, 2, 3, 0, 0 }, //Host
-    { 2, 2, 2, 0, 0, 0 }, //OTT
-    { 2, 2, 0, 0, 0, 0 }, //KO
-    { 2, 2, 2, 3, 0, 0 }, //Menu2
-    { 2, 2, 0, 0, 0, 0 }, //Extended Teams: on/off (2), colore linea (2)
+    //Menu, not shown: only the CT order is still used here, by its popup (Alphabetical, the pack's, Retros Only, CTs Only)
+    { 0, 4, 0, 0, 0, 0, 0, 0 },
+    //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer, Input Display (Disabled, Enabled, Standard Only),
+    //Fast Menus, Disable Music
+    { 2, 2, 2, 0, 5, 3, 2, 2 },
+    //Host: Host Always Wins, Host KO's old place (hidden: fused into Game Mode), Mii Heads, Force 1v1 Final (in the old Tracks setting's
+    //byte), Extended Teams, Game Mode's old radio (hidden: it is a scroller now), and the Online TT page's Combo Change After Vote and
+    //Player and Position Sounds
+    { 2, 0, 2, 2, 2, 0, 2, 2 },
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT, not shown
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
+    { 2, 2, 2, 3, 2, 2, 0, 0 }, //Menu2, then Name Line (team or region color), BRSAR Patching
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //HUD colors
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //Extended Teams' old page
 };
 
-u8 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCount] =
-{
-    { 5, 7, 0, 0, 0}, //Menu 
-    { 4, 0, 0, 0, 0}, //Race
-    { 15, 0, 0, 0, 0}, //Host
-    { 0, 0, 0, 0, 0}, //OTT
-    { 4, 4, 0, 0, 0}, //KO
-    { 16, 16, 0, 0, 0}, //Menu2
-    { 4, 0, 0, 0, 0}, //Extended Teams: giocatori per squadra (2/3/4/6)
+//rows whose buttons show the options in another order than their values', left to right (see Params::GetRadioOption)
+struct RadioOrder {
+    u8 page;
+    u8 row;
+    u8 options[Params::maxButtonsPerRow];
 };
+static const RadioOrder radioOrders[] ={
+    { SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM,
+      { RACESETTING_SOM_DISABLED, RACESETTING_SOM_CLASSIC_LEFT, RACESETTING_SOM_CLASSIC_RIGHT, RACESETTING_SOM_LEFT, RACESETTING_SOM_RIGHT } },
+    //CT Order: the pack's own order ("Random") last
+    { SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT,
+      { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT } },
+};
+
+static const u8* GetRadioOrder(u32 page, u32 row) {
+    for(u32 i = 0; i < sizeof(radioOrders) / sizeof(radioOrders[0]); ++i) {
+        if(radioOrders[i].page == page && radioOrders[i].row == row) return radioOrders[i].options;
+    }
+    return nullptr;
+}
+
+u8 Params::GetRadioOption(u32 page, u32 row, u32 button) {
+    const u8* order = GetRadioOrder(page, row);
+    if(order == nullptr || button >= buttonsPerPagePerRow[page][row]) return button;
+    return order[button];
+}
+
+bool Params::IsRadioHidden(u32 page, u32 row) {
+    return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT || page == SETTINGSTYPE_KO
+        || (page == SETTINGSTYPE_RACE && row == SETTINGRACE_RADIO_OLDBATTLE)
+        || (page == SETTINGSTYPE_HOST && (row == SETTINGHOST_RADIO_OLDKO || row == SETTINGHOST_RADIO_OLDGAMEMODE));
+}
+
+//pages whose rows show in another order than the usual one (see Params::GetRowOrderCount): every row the page shows, from the top, by
+//setting (radio, or maxRadioCount + scroller); hidden rows (IsRadioHidden) are left out
+struct RowOrder {
+    u8 page;
+    u8 count;
+    u8 settings[Params::maxRadioCount + Params::maxScrollerCount];
+};
+static const RowOrder rowOrders[] ={
+    //Menu & Race: the menu settings first, then the race ones. Input Display, saved after the speedometer, shows above it, so Speedometer
+    //Decimals stays right under the speedometer
+    { SETTINGSTYPE_RACE, 8, { SETTINGRACE_RADIO_FASTMENUS, SETTINGRACE_RADIO_DISABLEMUSIC, SETTINGRACE_RADIO_MII, SETTINGRACE_RADIO_SPEEDUP,
+      SETTINGRACE_RADIO_BRSTM, SETTINGRACE_RADIO_INPUT, SETTINGRACE_RADIO_SOM, SETTINGRACE_SCROLL_SOM } },
+    //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
+    //for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO), then the others, Combo Change After Vote last but Races Per GP
+    { SETTINGSTYPE_HOST, 10, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_KOFINAL,
+      SETTINGHOST_SCROLL_RACESPERKO, SETTINGHOST_SCROLL_KOPERRACE, SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS,
+      SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_SCROLL_GP_RACES } },
+};
+
+u32 Params::GetRowOrderCount(u32 page) {
+    for(u32 i = 0; i < sizeof(rowOrders) / sizeof(rowOrders[0]); ++i) {
+        if(rowOrders[i].page == page) return rowOrders[i].count;
+    }
+    return 0;
+}
+
+u8 Params::GetRowAt(u32 page, u32 place) {
+    for(u32 i = 0; i < sizeof(rowOrders) / sizeof(rowOrders[0]); ++i) {
+        if(rowOrders[i].page == page) return rowOrders[i].settings[place];
+    }
+    return 0;
+}
+
+//the settings that open a group of rows under them (Params::rowGroupCount per page at most) and the options that do (bit = option value),
+//and the groups' rows, all by setting (radio, or maxRadioCount + scroller), the rows in the order they fade in
+struct GroupSwitch {
+    u8 page;
+    u8 group;
+    u8 setting;
+    u8 openOptions;
+};
+static const GroupSwitch groupSwitches[] ={
+    { SETTINGSTYPE_HOST, 0, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_OTT },
+    { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_KO },
+    //a Mogi turns Host Always Wins and Mii Heads off (Mgr::IsHostAlwaysWins, Mgr::AreHostMiiHeadsAllowed), so their rows hide then
+    { SETTINGSTYPE_HOST, 2, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO },
+};
+struct GroupRow {
+    u8 page;
+    u8 group;
+    u8 setting;
+};
+static const GroupRow groupRows[] ={
+    { SETTINGSTYPE_HOST, 0, SETTINGHOST_RADIO_OTTSOUNDS },
+    { SETTINGSTYPE_HOST, 1, SETTINGHOST_RADIO_KOFINAL },
+    { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_RACESPERKO },
+    { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_KOPERRACE },
+    { SETTINGSTYPE_HOST, 2, SETTINGHOST_RADIO_HOSTWINS },
+    { SETTINGSTYPE_HOST, 2, SETTINGHOST_ALLOW_MIIHEADS },
+};
+
+s32 Params::GetGroupSetting(u32 page, u32 group) {
+    for(u32 i = 0; i < sizeof(groupSwitches) / sizeof(groupSwitches[0]); ++i) {
+        if(groupSwitches[i].page == page && groupSwitches[i].group == group) return groupSwitches[i].setting;
+    }
+    return -1;
+}
+
+bool Params::IsGroupOpenOption(u32 page, u32 group, u8 option) {
+    for(u32 i = 0; i < sizeof(groupSwitches) / sizeof(groupSwitches[0]); ++i) {
+        if(groupSwitches[i].page == page && groupSwitches[i].group == group) return option < 8 && (groupSwitches[i].openOptions >> option & 1);
+    }
+    return false;
+}
+
+u32 Params::GetGroupSize(u32 page, u32 group) {
+    u32 size = 0;
+    for(u32 i = 0; i < sizeof(groupRows) / sizeof(groupRows[0]); ++i) {
+        if(groupRows[i].page == page && groupRows[i].group == group) ++size;
+    }
+    return size;
+}
+
+s32 Params::GetRowGroup(u32 page, bool isScroller, u32 idx, u32& place) {
+    const u32 setting = isScroller ? idx + maxRadioCount : idx;
+    u32 counts[rowGroupCount] ={ 0 };
+    for(u32 i = 0; i < sizeof(groupRows) / sizeof(groupRows[0]); ++i) {
+        const GroupRow& row = groupRows[i];
+        if(row.page != page) continue;
+        if(row.setting == setting) {
+            place = counts[row.group];
+            return row.group;
+        }
+        ++counts[row.group];
+    }
+    place = 0;
+    return -1;
+}
+
+u8 Params::GetValidRadioValue(u32 page, u32 row, u8 value) {
+    for(u32 button = 0; button < buttonsPerPagePerRow[page][row]; ++button) {
+        if(GetRadioOption(page, row, button) == value) return value;
+    }
+    return GetRadioOption(page, row, 0);
+}
+
+u8 Params::GetRadioButton(u32 page, u32 row, u32 option) {
+    const u8* order = GetRadioOrder(page, row);
+    if(order == nullptr) return option;
+    for(u32 button = 0; button < buttonsPerPagePerRow[page][row]; ++button) {
+        if(order[button] == option) return button;
+    }
+    return 0;
+}
+
+u16 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCount] =
+{
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //Menu, not shown (Boot To Retro WFC moved to menu 2)
+    { 4, 0, 0, 0, 0, 0, 0, 0 }, //Race: Speedometer Decimals
+    { 15, 4, 4, 4, 0, 0, 0, 0 }, //Host: Races Per GP, KO per Race (1-4), Races between KOs (1-4), Game Mode (Normal, Online TT, KO, Mogi)
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
+    { 4, 5, 0, 0, 0, 0, 0, 0 }, //Menu2: Offline Team Size (2, 3, 4, 6 players per team), Boot To Retro WFC (Disabled, License 1-4)
+    //HUD colors: Bottom Blue, Green, Red (0 to 255), Bottom's picker (the presets and Custom), then the same for Top
+    { 256, 256, 256, Params::hudColorPresetCount + 1, 256, 256, 256, Params::hudColorPresetCount + 1 },
+    { 0, 0, 0, 0, 0, 0, 0, 0 }, //Extended Teams' old page
+};
+
+u8 Params::numberScrollers[Params::pageCount] ={ 0, 0, 0, 0, 0, 0, 0x77, 0 }; //HUD colors: all but the pickers (scrollers 3 and 7)
+
+//HUD Color (Top) and (Bottom)'s presets, in the order of HUDColorPreset
+const u8 Params::hudColorPresets[Params::hudColorPresetCount][3] ={
+    {255, 255, 255},  // White
+    {20, 20, 20},  // Black
+    {255, 0, 0},  // Red
+    {255, 154, 46},  // Orange
+    {233, 212, 0},  // Yellow
+    {7, 255, 0},  // Green
+    {8, 39, 245},  // Blue
+    {144, 0, 255},  // Purple
+    {255, 201, 237},  // Pink
+    {255, 0, 255},  // Magenta
+    {36, 224, 255},  // Cyan
+    {202, 155, 255}, // Lavender
+    {212, 175, 55}, // Gold
+    {185, 242, 255}, // Diamond
+    {80, 200, 120}, // Emerald
+    {48, 170, 170},  // OptPack
+};
+
+s32 Params::GetCustomColorPicker(u32 page, u32 scroller) {
+    if(page != SETTINGSTYPE_HUDCOLOR) return -1;
+    const u32 setting = scroller + maxRadioCount;
+    if(setting >= SETTINGHUDCOLOR_SCROLL_BOTTOM_BLUE && setting <= SETTINGHUDCOLOR_SCROLL_BOTTOM_RED) return SETTINGHUDCOLOR_SCROLL_BOTTOM - maxRadioCount;
+    if(setting >= SETTINGHUDCOLOR_SCROLL_TOP_BLUE && setting <= SETTINGHUDCOLOR_SCROLL_TOP_RED) return SETTINGHUDCOLOR_SCROLL_TOP - maxRadioCount;
+    return -1;
+}
 
 }//namespace Settings
 }//namespace Pulsar

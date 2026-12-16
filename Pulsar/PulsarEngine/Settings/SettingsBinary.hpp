@@ -21,12 +21,14 @@ struct TrackTrophy {
 
 
 struct Page {
+    static const u32 radioCount = 6; //a page can show 8 of each, the 7th and 8th are in MiscParams::extraSettings (see Settings.cpp)
+    static const u32 scrollerCount = 6;
     union {
         struct {
-            u8 radioSetting[6];
-            u8 scrollSetting[6];
+            u8 radioSetting[radioCount];
+            u8 scrollSetting[scrollerCount];
         };
-        u8 settings[12];
+        u8 settings[radioCount + scrollerCount];
     };
 };
 
@@ -44,8 +46,12 @@ struct MiscParams {
     static const u32 miscMagic = 'MISC';
     static const u32 version = 1;
     static const u32 index = SECTION_MISC;
+    static const u32 extraSettingsSize = 0x50;
     Pulsar::SectionHeader header;
-    u32 reserved[20]; //0xc
+    union {
+        u32 reserved[extraSettingsSize / 4]; //0xc
+        u8 extraSettings[extraSettingsSize]; //0xc settings that don't fit in a Page, so older files keep working (see Settings.cpp)
+    };
     PulsarCupId lastSelectedCup; //0x5c
     u32 trackCount; //0x60
 };
@@ -110,7 +116,7 @@ struct PagesHolderV1 {
 class alignas(0x20) Binary {
     static const u32 binMagic = 'PULP';
     static const u32 sectionCount = 4;
-    static const u32 curVersion = 5;
+    static const u32 curVersion = 4;
 
     Binary(u32 pulsarPageCount, u32 userPageCount, u32 trackCount);
 
@@ -145,6 +151,8 @@ class alignas(0x20) Binary {
 
 -V3:
 *Pages section now supports user pages
+
+-V4 (same layout): MiscParams' reserved bytes hold each page's 7th/8th radio and scroller (extraSettings)
 
 */
 

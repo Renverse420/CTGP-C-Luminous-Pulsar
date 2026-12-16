@@ -10,6 +10,7 @@ class DpdPointer;
 }
 
 class DpdPointerControl : public LayoutUIControl {
+public:
     DpdPointerControl(); //805c89c4
     ~DpdPointerControl() override; //805c8a08 vtable 808b8164
     void InitSelf() override; //0x18 805c8d6c

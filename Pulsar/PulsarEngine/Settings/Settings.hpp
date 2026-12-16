@@ -35,9 +35,14 @@ private:
 
     TrackTrophy* FindTrackTrophy(u32 crc32, TTMode mode) const;
     void AdjustSections();
+    u8& GetSettingByte(u32 pageIdx, u32 setting) const; //where a page's setting is saved, see Settings.cpp
     void SetSettingValue(Type type, u32 setting, u8 value);
     void SetUserSettingValue(UserType type, u32 setting, u8 value);
     void AdjustSectionsSizes();
+    void InitNewPages(u32 firstPage); //gives the pages the file didn't have their first values, see Settings.cpp
+    void InitNewUserPages(u32 firstUserPage); //same for the user pages
+    void MoveExtendedTeamsSettings(); //from their old page to the host page and menu 2, once per file (see OldExtendedTeamsSettings)
+    void MoveSettings(); //settings moved to another page take their old value, once per file (see SettingsMove)
     Binary* CreateFromOld(const Binary* old);
     void Update() {
         Hook::Exec();
