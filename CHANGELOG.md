@@ -1,0 +1,80 @@
+# Changelog
+
+## 2026-12-16: Luminous Redux update
+
+### Time trials
+- **Save states and item wheel** (ported from mkw-sp): the time trial pause menu has a "Save States & Item Wheel: Off/On" switch. It is off whenever a time trial starts, restarts or is left for another. When on, Save State and Load State slide out under it. A Classic Controller's − also saves (tap) or loads (hold 1 s). Each press of GameCube Y, Classic ZL, Nunchuk D-Pad Down or Wii Wheel − gives the next item. A run in which a state was loaded or the wheel was used saves no ghost, record or trophy, and the HUD says so.
+- Fixed a crash on the first solo run of a track. Retry races the best ghost, and ghosts save correctly on track variants.
+
+### Online play
+- **Direct Join**:
+  - Packets from other players are checked the way Retro WFC's server payload checks them (`DirectJoin/DirectSecurity.cpp`, re-implemented from WiiLink's wfc-patcher-wii, GPL v2 or later). The host disconnects a player who sends a harmful one.
+  - Switching between Retro WFC and Direct Connection works without restarting the game.
+  - Rooms of 3 or more players fixed: control packets are no longer sent to players who are already connected.
+  - **Worldwides on Direct Connection**: the game's own matchmaking, with the room server choosing the room, one pool per mode.
+  - Room ownership: a room code belongs to the console that made it (a per-boot token), so another console can't take it over.
+  - Room server (`DirectJoinServer/`): worldwide pools and room ownership; `check_server.py` and the README updated.
+- **Extended VR** (after Retro Rewind): VR goes up to 1,000,000 and is kept in the pack's own rating file (`PulsarEngine/Network/Rating/`). This replaces the old VR codes (scale, caps, 30000 limit). `Network/VRSaveToSD.cpp` is removed.
+
+### Friend rooms and battles
+- Game Mode on the host page gains **Battle** (with Battle Type) and **Worldwide** (Retro WFC only). The host page now opens only from the room's Close button (the start check), so the settings pages are 1 Menu & Race, 2 Other, 3 HUD Colors.
+- **Extended Teams in battles**: friend room and offline battles with up to 15 teams (a team is its color) and team-colored balloons.
+- **Room table**: after each GP, a table of everyone's points (GP 1-3 columns) opens in the room. It is saved as a PNG in `Tables/` on the SD card or NAND, with a QR code that opens the table on gb.hlorenzi.com.
+- The Event Table also opens with L on a GameCube controller.
+- Host Always Wins also picks the host's arena in friend room battles.
+
+### Tracks and arenas
+- **Battle cups**: 4 battle cups with the pack's own arenas in place of the game's 10, each with its own music (`SlotExpansion/BattleArenas.cpp`).
+- **Conditional objects and routes** (`enable.cobj` / `enable.rgrp`, ported from Retro Rewind), which some tracks need.
+
+### Menus and system
+- The menu archives (the 7 menu archives, Earth, the background model, the globe and the boot screen) are read from one file, `Binaries/LumMenus.pul`. Each is used only when the player's own file is the original.
+- Korean disc support: region map fixes, Korean menu archives, a font fallback, and Direct Join.
+- Less memory used at startup. The WiiLink payload's buffers are reserved after boot, which fixes a boot crash.
+## 2026-12-11: Luminous Redux update
+
+### Online play
+- **Direct Join (shown as "Direct Connection")**: friend rooms without Retro WFC. Going online from the main menu asks first: Retro WFC or Direct Connection (B cancels). Direct Connection gives "Create a Room / Join a Room". The host gets a 12-digit room code to share, and guests type it on a number pad. Players connect straight to each other, and the game's own friend rooms, races and battles run on top.
+  - Based on the Direct-Join code from the "Pulsar with DJ" pack (Optllizer, patchzy, after Alex Chadwick; MIT license, headers kept). Fixed for NTSC-U and NTSC-J discs and for the menu layer stack (a guest crash on entering the room).
+  - Switching between Retro WFC and Direct Join clears the network state. The Retro WFC payload is taken back out for Direct Join and downloaded again at the next Retro WFC login. A Direct Join session no longer leaves a fatal DWC error that broke the next Retro WFC login.
+  - The host's room code shows in the room's top bar, above the Mii heads.
+  - Leaving a room, quitting a race from the online pause, or a disconnection goes back to "Create a Room / Join a Room" instead of the main menu.
+  - GP reports and worldwide starts are skipped in Direct Join (they need Retro WFC's server). Race results go to a table bot only in Direct Join rooms.
+- **Room server (no port forwarding)**: `Pulsar/DirectJoinServer/` has a small UDP server (`djserver.py`, Python 3.7+, no dependencies) that introduces Direct Join hosts and guests so they can punch through their routers. In rooms of 3 or more, the host has the other guests punch toward each newcomer.
+  - The server's address is built into the code: `traversalServerHost` / `traversalServerPort` in `PulsarEngine/DirectJoin/DirectJoinEntry.cpp`. An empty name turns it off, and the direct route is always tried as well.
+  - It handles a server on the host's own home network (hairpin): players there send their public address.
+  - `check_server.py` tests a running server from any PC. `README.md` covers setup (cloud VM or home), the systemd service and updates.
+  - In the room, a "SERVER: CONNECTED / NO ANSWER / NOT FOUND / CODE IN USE / OFF" bubble shows its status. For hosts it is live: the room is re-registered every 10 s.
+- Idle disconnects are turned off.
+- Every race in the pack's rooms (regionals and friend rooms) is 150cc. The host page's CC setting is gone.
+
+### Friend rooms
+- **Game Mode** on the host page (Normal / Online TT / KO / Mogi), with its own options under it. Mogi turns Host Always Wins and Mii Heads off.
+- A red flashing "MODE: …" bubble shows the host's mode all the time (live for guests), and one shows under the start message.
+- **Start check**: when the host starts a race or battle, the host settings page opens first. Its Start button sends the start, and B goes back.
+- **Event Table**: on Check Members, Z / − shows everyone's GP points per 4 races and the total.
+- **Variants and Extended Teams** (from this repo's commits by ErSossiega / VanzaKart Wii Team; their UI assets come from Retro Rewind), merged with changes:
+  - The team assignment calls the game through a region-safe address (the raw PAL one crashed on NTSC-J).
+  - Offline Team VS only uses extended teams when Offline Team Size is set. The offline "Mirror is 100cc" change and the WiiLink test build were not taken.
+  - Extended Teams on/off is on the host page. Name Line and Offline Team Size are on the Other page.
+  - Team colors are brighter on Check Members, the vote and the team select.
+
+### Menus and settings
+- Settings pages reorganized: 1 Menu & Race, 2 Host, 3 Other, 4 HUD Colors. Settings that moved take their old values once, in the existing save file (still settings binary v4). Pages with more than 8 rows draw them smaller.
+- **HUD Colors** page: a preset or Custom for the HUD's top and bottom colors. Red/Green/Blue rows slide open on Custom. The colors reach the race HUD, the minimap included.
+- **CT Layout** (was CT Order): All / Retros Only / CTs Only, from a popup on the cup select (L+R or −), with a hint under the character.
+- Cup select shows 5 columns (10 cup buttons).
+- Speedometer and input display are lined up to what their textures really draw, and the classic left speedometer clears the race position.
+- On Dolphin, the main menu hides the Homebrew Channel button (it only restarts the game there).
+- The Battle Glitch setting was removed.
+- Pack texts are read from `message/Config.bmg` inside `RaceAssets.szs` first (then `Config.pul`, then the game), so they can be edited with a BMG tool. A broken file falls back to `Config.pul`.
+
+### Fixes
+- Crash when a time trial ended while a kart preview was still loading (Fast Menus): the previews are reset only once their loading is done.
+- Black screen right after the strap screen: no file is read into a misaligned buffer at boot anymore.
+- The room server's name lookup read the system's answer wrong, so every name lookup failed.
+- Many region fixes: addresses that only worked on PAL now map for NTSC-U and NTSC-J (`GameSource/versions.txt`, `symbols.txt`).
+
+### Notes for builders
+- Everyone in an online room needs the same build: the ROOM and SELECT packets changed.
+- `AntiCheat.cpp/.hpp`, `Network/MatchCommand.cpp` and `Network/RoomKey.cpp` are private and not in the repository (see `.gitignore`). A build needs its own copies.
