@@ -5,8 +5,29 @@
 #include <UI/DisplayFC.hpp>
 #include <MarioKartWii/File/BMG.hpp>
 
+extern "C" u16 pulTextBoxBytes; //MiscUI.cpp: the text memory the next text boxes built get (the BMG size patch)
+
 namespace Pulsar {
 namespace UI {
+
+/*
+Every text box the game builds gets room for 147 characters, whatever its layout says (the BMG size patch in MiscUI.cpp), so that the
+pack's longer texts fit. Each then costs about 3.8 KB of the menu's memory: 24 bytes a character for the game's glyphs
+(Text::PaneHandler::Init) and the text itself. A page of the pack whose controls only ever show short texts asks for less while it loads
+them, with one of these in the scope of the Load:
+    TextBoxChars chars(24); //names and numbers
+    loader.Load(...);
+A longer text is cut at that length, as at 147 (nw4r::lyt::TextBox::SetString). Only around the pack's own controls: a page's title, bottom
+text and Back button are the game's and stay as they are
+*/
+class TextBoxChars {
+public:
+    static const u32 usual = 147;
+    explicit TextBoxChars(u32 chars) : previous(pulTextBoxBytes) { pulTextBoxBytes = static_cast<u16>((chars + 1) * 2); }
+    ~TextBoxChars() { pulTextBoxBytes = previous; }
+private:
+    u16 previous;
+};
 
 void ChangeImage(LayoutUIControl& control, const char* paneName, const char* tplName);
 const wchar_t* GetCustomMsg(s32 bmgId);

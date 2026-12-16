@@ -35,6 +35,7 @@ namespace UI {
 static const u32 maxRaces = 48; //races of a GP this console keeps points for: the host can set up to 34, a KO room has no end
 static const u16 unknownPoints = 0xFFFF;
 static const u32 maxRecords = 24; //this GP's players, those who left included
+static const u32 lineTextChars = 24; //a table line's text boxes: "Team Lavender" is the longest text they show (EventTablePage::LoadRow)
 
 struct PointsRecord {
     RFL::CreateID createID; //the player's Mii, all 0 if the game gave none: a new player on the same console slot is another record
@@ -478,6 +479,10 @@ void EventTablePage::OnInit() {
 }
 
 void EventTablePage::LoadRow(LayoutUIControl& row) {
+    //A line's texts are a place, a name and points: 24 characters a text box and not the usual 147, which made a line take 25 KB of the
+    //menu's memory, 35 KB in the room (UI::TextBoxChars). The first row keeps the 147: the room's QR view writes its caption and where
+    //the picture went there (ShowQRView)
+    TextBoxChars chars(this->isRoomPage && &row == &this->rows[0] ? TextBoxChars::usual : lineTextChars);
     this->AddControl(this->controlCount++, row, 0);
     ControlLoader loader(&row);
     loader.Load(UI::controlFolder, "EventTableRow", "EventTableRow", nullptr);

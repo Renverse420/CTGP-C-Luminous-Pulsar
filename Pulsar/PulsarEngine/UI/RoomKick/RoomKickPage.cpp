@@ -103,6 +103,7 @@ void RoomKickPage::BeforeControlUpdate() {
 }
 
 UIControl* RoomKickPage::CreateControl(u32 id) {
+    TextBoxChars chars(24); //players' names: not the usual 147 characters a text box (UI.hpp)
     const u32 count = this->controlCount;
     char variant[0x40];
     if(id < 12) {

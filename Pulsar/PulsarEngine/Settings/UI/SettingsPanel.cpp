@@ -32,6 +32,9 @@ static u32 GetSheetAfter(u32 sheetIdx, s32 direction) {
     return Settings::Params::pageOrder[(pos + direction + count) % count];
 }
 
+//Characters a row's text boxes get (UI::TextBoxChars): the longest name, option or value is 26 long
+static const u32 rowTextChars = 48;
+
 //SETTINGS PANEL
 SettingsPanel::SettingsPanel()
 {
@@ -52,6 +55,19 @@ SettingsPanel::SettingsPanel()
     radioControlCount = radios;
     scrollerControlCount = scrollers;
     internControlCount = radios + scrollers;
+    //and, of a row, only the option buttons its fullest sheet shows (an option button is a control of its own, about 30 KB of the menu's
+    //memory): 21 buttons and not 8 rows of 5
+    for(u32 row = 0; row < Settings::Params::maxRadioCount; ++row) {
+        u32 options = 0;
+        for(u32 page = 0; page < Settings::Params::pageCount; ++page) {
+            if(row >= Settings::Params::radioCount[page]) continue; //a page without that row
+            const u32 buttons = Settings::Params::buttonsPerPagePerRow[page][row];
+            if(buttons > options) options = buttons;
+        }
+        if(options > Settings::Params::maxButtonsPerRow) options = Settings::Params::maxButtonsPerRow;
+        if(options < 2) options = 2; //a row hidden on every page: the least a radio row has
+        optionButtonCount[row] = options;
+    }
     //RadioButtonControl's ctor leaves this unset but its dtor deletes it, so rows that never get loaded need it null (Load sets it for the others)
     for(int i = 0; i < Settings::Params::maxRadioCount; ++i) radioButtonControls[i].optionButtonsArray = nullptr;
     for(int i = 0; i < Settings::Params::maxScrollerCount; ++i) hudOpenFrames[i] = 0;
@@ -154,6 +170,7 @@ UIControl* SettingsPanel::CreateExternalControl(u32 id) {
     else if(id == 2) variant = "LEFT";
     PushButton* button = new(PushButton);
     this->AddControl(this->controlCount++, *button, 0);
+    TextBoxChars chars(rowTextChars); //"Save", "Start", "Page 3" with an arrow
     button->Load(UI::buttonFolder, "Settings", variant, this->activePlayerBitfield, 0, false);
     return button;
 };
@@ -183,20 +200,24 @@ static void SetRowUsableNow(Row& row, bool isUsable) {
 }
 
 UIControl* SettingsPanel::CreateControl(u32 id) {
+    //A row's texts are a setting's name, an option's or a value's: the longest is 26 characters ("Player and Position Sounds"). A radio
+    //row has about 30 text boxes and a scroller row 12: at the usual 147 characters the panel took 2.3 MB of the online menu's memory
+    TextBoxChars chars(rowTextChars);
     if(id < this->radioControlCount) {
         RadioButtonControl& radioButtonControl = this->radioButtonControls[id];
         this->AddControl(this->controlCount++, radioButtonControl, 0);
 
+        const u32 options = this->optionButtonCount[id];
         char variant[12];
         char optionVariantNames[Settings::Params::maxButtonsPerRow][12];
         const char* optionVariants[Settings::Params::maxButtonsPerRow + 1];
         snprintf(variant, 12, "Row%d", id);
-        for(int i = 0; i < Settings::Params::maxButtonsPerRow; ++i) {
+        for(u32 i = 0; i < options; ++i) {
             snprintf(optionVariantNames[i], 12, "%sOption%d", variant, i);
             optionVariants[i] = optionVariantNames[i];
         }
-        optionVariants[Settings::Params::maxButtonsPerRow] = nullptr;
-        radioButtonControl.Load(Settings::Params::maxButtonsPerRow, 0, UI::controlFolder, "RadioBase", variant, "RadioOption", optionVariants, rowPlayerBitfield, 0, 0);
+        optionVariants[options] = nullptr;
+        radioButtonControl.Load(options, 0, UI::controlFolder, "RadioBase", variant, "RadioOption", optionVariants, rowPlayerBitfield, 0, 0);
         radioButtonControl.SetOnClickHandler(this->onRadioButtonClickHandler);
         radioButtonControl.SetOnChangeHandler(this->onRadioButtonChangeHandler);
         radioButtonControl.id = id;

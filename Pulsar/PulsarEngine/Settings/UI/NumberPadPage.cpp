@@ -51,6 +51,7 @@ void NumberPad::Prepare(u32 titleBmg, u32 value, u32 maxValue, u32 returnPageId,
 }
 
 UIControl* NumberPad::CreateExternalControl(u32 id) {
+    TextBoxChars chars(16); //a digit, "OK", "Delete": not the usual 147 characters a text box (UI.hpp)
     PushButton& key = this->keys[id];
     this->AddControl(this->controlCount++, key, 0);
     char variant[0x10];
@@ -68,6 +69,7 @@ UIControl* NumberPad::CreateExternalControl(u32 id) {
 
 UIControl* NumberPad::CreateControl(u32 id) {
     if(id != 0) return nullptr;
+    TextBoxChars chars(16); //the box's digits
     this->AddControl(this->controlCount++, this->valueBox, 0);
     //letter i stands on the box layout's pane text_n_<i>: UIAssets' copy of the layout puts 0 to maxDigits in the middle and hides the dashes
     this->valueBox.Load(maxDigits, UI::buttonFolder, "NumberPadEditBox", "EditBox", "NumberPadEditBoxLetter", "Letter",
