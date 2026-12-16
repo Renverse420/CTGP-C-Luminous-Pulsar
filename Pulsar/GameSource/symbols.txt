@@ -1163,6 +1163,7 @@ LoadMessages__13ControlLoaderFP12BRCTRVariant = 0x805c3470
 
 ##TEXT
 #Info
+sInstance__Q24Text7FontMgr = 0x809c1bf8
 __ct__Q24Text4InfoFv = 0x805cd94c
 GetBMGInfo__Q24Text11PaneHandlerFRC9BMGHolderRC9BMGHolderUiPwPQ24Text9FontIndex = 0x805cef10
 __ct__Q24Text11PaneHandlerFv = 0x805cda34

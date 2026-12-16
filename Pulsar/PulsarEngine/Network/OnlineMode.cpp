@@ -19,7 +19,7 @@ static bool isDirectJoinPicked = false;
 
 bool IsDirectJoinSupported() {
     const char region = *reinterpret_cast<const char*>(0x80000003);
-    return region == 'P' || region == 'E' || region == 'J';
+    return region == 'P' || region == 'E' || region == 'J' || region == 'K'; //Korean since 2026-12-15, with its addresses in versions.txt
 }
 
 bool IsDirectJoinPicked() { return isDirectJoinPicked; }

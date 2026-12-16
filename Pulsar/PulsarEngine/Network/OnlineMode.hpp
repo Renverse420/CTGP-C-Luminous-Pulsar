@@ -17,7 +17,7 @@ enum OnlineMode {
     ONLINEMODE_DIRECTJOIN
 };
 
-bool IsDirectJoinSupported(); //PAL, NTSC-U and NTSC-J discs: the ones Direct Join's addresses were checked on
+bool IsDirectJoinSupported(); //PAL, NTSC-U, NTSC-J and (since 2026-12-15) Korean discs: the ones Direct Join's addresses were checked on
 bool IsDirectJoinPicked(); //Direct Join was picked for this time online
 //The pick: waits for the network to be down, clears the network state, takes the payload out for Direct Join. False if the game isn't
 //in the mode asked for afterwards (the network is still up): the caller must not go online then
