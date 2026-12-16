@@ -103,6 +103,10 @@ struct PulSELECT : public RKNet::SELECTPacket {
     u8 curBlockingArrayIdx;  // Current write index in circular buffer
     u8 blockingPadding;
     u16 blockedTracks[12];  // PulsarId array (up to MAX_TRACK_BLOCKING tracks)
+
+    //the sender's license's VR and BR, up to 1,000,000 (Network/Rating/PlayerRating.hpp); 0 = it sent none
+    u32 vr;
+    u32 br;
 };
 
 const u8 liveGameModeMark = 0xA0; //PulROOM::liveGameMode's high 4 bits
