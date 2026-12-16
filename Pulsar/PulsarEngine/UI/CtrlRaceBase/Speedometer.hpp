@@ -36,7 +36,8 @@ private:
         SOM_LAYOUT_CLASSIC, //classic speedometer
         SOM_LAYOUT_LEFT, //left speedometer
         SOM_LAYOUT_RIGHT, //right speedometer
-        SOM_LAYOUT_CLASSIC_LEFT //left classic speedometer: the classic one mirrored, then moved right of the race position if it has one
+        SOM_LAYOUT_CLASSIC_LEFT, //left classic speedometer: the classic one mirrored, then moved right of the race position if it has one
+        SOM_LAYOUT_SP //mkw-sp's place and label, under the timer: "SPEED 123.45" (PULSpeedoSP), the number ending where mkw-sp's does
     };
     void Animate(const SpeedArg* args = nullptr);
 
@@ -58,6 +59,12 @@ private:
     //right speedometer
     void SetupRightSpeedo();
     void PlaceRightSpeedo(const u32* chars, u32 count, const u32* refChars, u32 refCount);
+    //mkw-sp's place and label; the lap counter moves down a line for it, as in mkw-sp
+    void SetupSPSpeedo();
+    void PlaceSPSpeedo(const u32* chars, u32 count, u32 decimals);
+    void MoveLapCounterForSP();
+    bool hasLapBaseY; //lapBaseY read: the race HUD runs Init twice, and by the second run the lap counter has moved
+    float lapBaseY; //the first player's lap counter's y as its brctr places it
 
     u8 somLayout;
     bool centerOnInputDisplay; //centered under the input display (left) or its mirrored spot (right), against the edge of the screen when there is none
