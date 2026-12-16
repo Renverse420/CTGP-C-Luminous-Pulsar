@@ -452,9 +452,9 @@ static void WFCConnectAfterControlUpdate(Pages::WFCConnect *page) {
 // Pages::FriendRoomWaiting (808b8df8); GetNextPage's is this pack's own. The pack this comes from writes the others with
 // kmWritePointer when the code is loaded. In this pack they are written when the first
 // section loads instead, and only on the discs whose vtables were found in the game's own
-// files (PAL, NTSC-U, NTSC-J = Network::IsDirectJoinSupported):
-//  - GameSource/versions.txt has no place for them on Korean discs, where Kamek would keep
-//    the PAL addresses and write into other data;
+// files (PAL, NTSC-U, NTSC-J, and Korean since 2026-12-15 = Network::IsDirectJoinSupported):
+//  - until then GameSource/versions.txt had no place for them on Korean discs, where Kamek
+//    keeps the PAL addresses and would have written into other data;
 //  - that pack's NTSC-U place for the FriendRoomWaiting vtable (0x6430 below PAL's) is float
 //    data: the vtable is 0x1bf0 above PAL's there (versions.txt here has the right one).
 // The slots only change what the pages do while Direct Join is in use: with Retro WFC picked

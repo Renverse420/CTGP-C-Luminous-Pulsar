@@ -159,18 +159,21 @@ static u32 GetDiscFileSize(const char* path) { //0 when the file isn't on the di
     return size;
 }
 
-//My Stuff: Riivolution swaps the player's files in by name, so a Title, Globe or MenuSingle .szs of their own replaces the pack's, and
-//its bands keep their own colors. The XML also maps each of these pack files to <name>_Pack.szs, a name My Stuff never matches: when
-//the two sizes differ, the archive is someone else's. Without that line (an older XML or an ISO) the bands are tinted as before
+//My Stuff: Riivolution swaps the player's files in by name, so a Title, Globe or MenuSingle .szs of their own replaces the game's, and
+//its bands keep their own colors. The game's archives are the same size on the Japanese, European and US discs (the pack's changes are
+//in <Menu>Assets.szs since 2026-12-14, IO/Misc.cpp): another size is someone else's archive. The Korean disc's are <Menu>_R.szs, sizes of
+//their own (IO/Misc.cpp has the same list)
 struct PackArchive {
     const char* name; //as Section::GetArchiveName gives it, without .szs
+    u32 originalSize;
+    u32 koreanSize;
     bool isChecked;
     bool isCustom;
 };
 static PackArchive packArchives[] = {
-    { "/Scene/UI/Title", false, false },
-    { "/Scene/UI/Globe", false, false },
-    { "/Scene/UI/MenuSingle", false, false }
+    { "/Scene/UI/Title", 1721264, 1679455, false, false },
+    { "/Scene/UI/Globe", 685243, 641695, false, false },
+    { "/Scene/UI/MenuSingle", 1331300, 1131230, false, false }
 };
 
 //true when the current section's controls come from one of the archives above (the UI archive GameScene loads for the section)
@@ -185,11 +188,11 @@ static bool IsCustomSectionArchive() {
         if (strcmp(archive, pack.name) != 0) continue;
         if (!pack.isChecked) { //the disc's files don't change while the game runs
             pack.isChecked = true;
+            const bool isKorean = *reinterpret_cast<const char*>(0x80000003) == 'K'; //the disc's id, RMCK
             char path[0x40];
-            snprintf(path, sizeof(path), "%s_Pack.szs", pack.name);
-            const u32 packSize = GetDiscFileSize(path);
-            snprintf(path, sizeof(path), "%s.szs", pack.name);
-            pack.isCustom = packSize != 0 && GetDiscFileSize(path) != packSize;
+            snprintf(path, sizeof(path), isKorean ? "%s_R.szs" : "%s.szs", pack.name);
+            const u32 size = GetDiscFileSize(path);
+            pack.isCustom = size != 0 && size != (isKorean ? pack.koreanSize : pack.originalSize);
         }
         return pack.isCustom;
     }
