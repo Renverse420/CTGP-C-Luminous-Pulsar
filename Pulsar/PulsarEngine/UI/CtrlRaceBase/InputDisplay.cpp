@@ -8,6 +8,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 #include <UI/CtrlRaceBase/InputDisplay.hpp>
+#include <core/nw4r/lyt/Material.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -15,6 +16,86 @@ namespace UI {
 //Input Display by MKW-SP Team ported by Rambo
 //Taken from https://github.com/mkw-sp/mkw-sp/blob/main/payload/game/ui/ctrl/CtrlRaceInputDisplay.cc
 const s8 CtrlRaceInputViewer::DPAD_HOLD_FOR_N_FRAMES = 10;
+CtrlRaceInputViewer* CtrlRaceInputViewer::sFirstPlayerViewer = nullptr;
+
+//alpha above which a texel counts as drawn
+static const u8 INK_ALPHA = 16;
+
+//part of a picture pane's width that its texture draws on, as fractions of the width, since textures can have transparent columns;
+//the whole width when the texture isn't IA8, the only format read here and the one the input display's textures use
+static void GetInkSpan(const nw4r::lyt::Pane& pane, float& inkLeft, float& inkRight) {
+    inkLeft = 0.0f;
+    inkRight = 1.0f;
+    nw4r::lyt::Material* material = pane.material;
+    if (material == nullptr || material->GXMemNum.texMap == 0) return;
+    const nw4r::lyt::TexMap& tex = material->GetTexMapAry()[0];
+    if (tex.bits.textureFormat != GX::GX_TF_IA8 || tex.image == nullptr || tex.width == 0) return;
+
+    //IA8: tiles of 4x4 texels, 2 bytes per texel with the alpha first
+    const u8* texels = static_cast<const u8*>(tex.image);
+    const u32 tilesPerRow = (tex.width + 3) / 4;
+    u32 first = tex.width;
+    u32 last = 0;
+    for (u32 y = 0; y < tex.height; ++y) {
+        for (u32 x = 0; x < tex.width; ++x) {
+            const u8 alpha = texels[((y / 4) * tilesPerRow + x / 4) * 32 + ((y % 4) * 4 + x % 4) * 2];
+            if (alpha <= INK_ALPHA) continue;
+            if (x < first) first = x;
+            if (x > last) last = x;
+        }
+    }
+    if (first > last) return; //nothing drawn
+    inkLeft = static_cast<float>(first) / tex.width;
+    inkRight = static_cast<float>(last + 1) / tex.width;
+}
+
+bool CtrlRaceInputViewer::GetScreenSpan(float& left, float& right) const {
+    //what shows when nothing is pressed (the pressed states take the same spots); the brake drift button only shows in 200cc
+    static const char* const panes[] = { "DpadOff", "StickBackdrop", "AccelOff", "TriggerLOff", "TriggerROff", "TriggerBDOff" };
+    const u32 paneCount = System::sInstance->IsContext(PULSAR_200) ? 6 : 5;
+
+    bool found = false;
+    for (u32 i = 0; i < paneCount; ++i) {
+        const nw4r::lyt::Pane* pane = this->layout.GetPaneByName(panes[i]);
+        if (pane == nullptr || pane->size.x <= 0.0f) continue;
+
+        //the drawn part of the pane in its parent's coordinates (origin % 3: 0 left, 1 center, 2 right)
+        float inkLeft, inkRight;
+        GetInkSpan(*pane, inkLeft, inkRight);
+        const float width = pane->size.x * pane->scale.x;
+        const float boxLeft = pane->trans.x - width * static_cast<float>(pane->origin % 3) / 2.0f;
+        float l = boxLeft + width * inkLeft;
+        float r = boxLeft + width * inkRight;
+
+        //up through the panes under the root pane; CtrlRaceBase takes race_null over and moves it itself to slide the HUD in and out,
+        //always keeping its x at 0, so the position the brlyt gives it never applies
+        for (const nw4r::lyt::Pane* p = pane->parent; p != nullptr && p->parent != nullptr; p = p->parent) {
+            const float x = strcmp(p->name, "race_null") == 0 ? 0.0f : p->trans.x;
+            l = x + l * p->scale.x;
+            r = x + r * p->scale.x;
+        }
+        if (l > r) {
+            const float swap = l;
+            l = r;
+            r = swap;
+        }
+        if (!found || l < left) left = l;
+        if (!found || r > right) right = r;
+        found = true;
+    }
+    if (!found) return false;
+
+    //then the control's placement, from its brctr variant (4:3 or 16:9 set), which is set when the control is loaded
+    const PositionAndScale& placement = this->positionAndscale[1];
+    left = placement.position.x + left * placement.scale.x;
+    right = placement.position.x + right * placement.scale.x;
+    if (left > right) {
+        const float swap = left;
+        left = right;
+        right = swap;
+    }
+    return true;
+}
 void CtrlRaceInputViewer::Init() {
     char name[32];
     bool isBrakedriftToggled = System::sInstance->IsContext(PULSAR_200);
@@ -118,7 +199,8 @@ void CtrlRaceInputViewer::OnUpdate() {
     }
 }
 u32 CtrlRaceInputViewer::Count() {
-    if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU, SETTINGMENU_RADIO_INPUT) == MENUSETTING_INPUT_DISABLED)
+    sFirstPlayerViewer = nullptr; //a new race HUD is being built; Load sets it again if this one has an input display
+    if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_INPUT) == MENUSETTING_INPUT_DISABLED)
         return 0;
     else if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_INPUT) == MENUSETTING_INPUT_ENABLED || 
     Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_INPUT) == MENUSETTING_INPUT_FORCED) {
@@ -148,6 +230,7 @@ void CtrlRaceInputViewer::Create(Page& page, u32 index, u32 count) {
 static CustomCtrlBuilder INPUTVIEWER(CtrlRaceInputViewer::Count, CtrlRaceInputViewer::Create);
 void CtrlRaceInputViewer::Load(const char* variant, u8 id) {
     this->hudSlotId = id;
+    if (id == 0) sFirstPlayerViewer = this;
     ControlLoader loader(this);
     const char* groups[] = { nullptr, nullptr };
 

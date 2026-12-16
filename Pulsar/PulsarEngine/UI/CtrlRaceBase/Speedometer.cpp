@@ -1,5 +1,9 @@
+#include <core/System/SystemManager.hpp>
 #include <MarioKartWii/Kart/KartManager.hpp>
+#include <MarioKartWii/UI/Ctrl/CtrlRace/CtrlRaceRankNum.hpp>
+#include <MarioKartWii/UI/Layout/ControlGroup.hpp>
 #include <UI/CtrlRaceBase/Speedometer.hpp>
+#include <UI/CtrlRaceBase/InputDisplay.hpp>
 #include <Settings/Settings.hpp>
 
 namespace Pulsar {
@@ -20,7 +24,7 @@ void CtrlRaceSpeedo::Create(Page& page, u32 index, u32 count) {
         page.AddControl(index + i, *som, 0);
         char variant[0x20];
         int pos = i;
-        if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC) {
+        if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC_RIGHT) {
             pos = 1;
             snprintf(variant, 0x20, "Speedo_%1d_%1d", 1, 0);
         } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_LEFT) {
@@ -31,7 +35,7 @@ void CtrlRaceSpeedo::Create(Page& page, u32 index, u32 count) {
             snprintf(variant, 0x20, "Speedo4_%1d_%1d", 4, 3);
         } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_DISABLED){
             snprintf(variant, 0x20, "Speedo3_%1d_%1d", 4, 2);
-        } else {
+        } else { //also the left classic speedometer, which Init mirrors
             pos = 1;
             snprintf(variant, 0x20, "Speedo_%1d_%1d", 1, 0);
         }
@@ -42,6 +46,7 @@ static CustomCtrlBuilder SOM(CtrlRaceSpeedo::Count, CtrlRaceSpeedo::Create);
 
 void CtrlRaceSpeedo::Load(const char* variant, u8 id) {
     this->hudSlotId = id;
+    this->somLayout = SOM_LAYOUT_SLOTS;
     ControlLoader loader(this);
     const char* anims[] ={
         "Hundreds", "Hundreds", nullptr,
@@ -53,19 +58,291 @@ void CtrlRaceSpeedo::Load(const char* variant, u8 id) {
         "Thousandths", "Thousandths", nullptr,
         nullptr
     };
-    if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC) {
+    if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC_RIGHT) {
         loader.Load(UI::raceFolder, "PULSpeedo", variant, anims);
+        this->somLayout = SOM_LAYOUT_CLASSIC; //set up in Init
+    } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC_LEFT) {
+        loader.Load(UI::raceFolder, "PULSpeedo", variant, anims);
+        this->somLayout = SOM_LAYOUT_CLASSIC_LEFT; //the classic speedometer, mirrored in Init
+        const nw4r::lyt::Pane* kmh = this->layout.GetPaneByName("kmh");
+        this->layoutKmhX = kmh != nullptr ? kmh->trans.x : 0.0f;
     } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_LEFT) {
         loader.Load(UI::raceFolder, "PULSpeedo2", variant, anims);
+        this->somLayout = SOM_LAYOUT_LEFT; //set up in Init
     } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_RIGHT) {
         loader.Load(UI::raceFolder, "PULSpeedo4", variant, anims);
+        this->somLayout = SOM_LAYOUT_RIGHT; //set up in Init
     } else if (id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_DISABLED) {
         loader.Load(UI::raceFolder, "PULSpeedo3", variant, anims);
     } else {
       loader.Load(UI::raceFolder, "PULSpeedo", variant, anims);
+      this->somLayout = SOM_LAYOUT_CLASSIC; //same layout as the classic speedometer, set up in Init
     }
     this->Animate();
     return;
+}
+
+//frames of the digit animations: 0-9 are the digits
+static const u32 BLANK_FRAME = 10;
+static const u32 DOT_FRAME = 11;
+
+//space between the edge of the screen and the readout, in screen units
+static const float SOM_LEFT_MARGIN = 8.0f;
+static const float SOM_RIGHT_MARGIN = 8.0f;
+//space between the race position ("1st") and the left classic speedometer, in screen units
+static const float SOM_RANK_GAP = 8.0f;
+//transparent columns in the textures, used to line up what is actually drawn:
+//every digit (som_d_number_3d_*, 64 wide) ends at column 53, they start at column 7 except the 1 (30) and the 3 (11)
+static const float DIGIT_TEX_WIDTH = 64.0f;
+static const float DIGIT_INK_LEFT = 7.0f;
+static const float DIGIT_INK_RIGHT = 53.0f;
+static const u8 digitInkLeft[10] = { 7, 30, 7, 11, 7, 7, 7, 7, 7, 7 };
+//the dot (som_d_number_3d_coron, 64 wide) starts at column 23 and ends at column 45
+static const float DOT_INK_LEFT = 23.0f;
+static const float DOT_INK_RIGHT = 45.0f;
+//km/h (speed.tpl, 125 wide) spans columns 4 to 121
+static const float KMH_TEX_WIDTH = 125.0f;
+static const float KMH_INK_LEFT = 4.0f;
+static const float KMH_INK_RIGHT = 121.0f;
+
+//PULSpeedo2 (left) and PULSpeedo4 (right) both lay out "km/h 123.45" from a fixed point; instead, both show "123.45 km/h" with the
+//number's characters touching and km/h one space after it: the left one centered under the input display, the right one at the
+//mirrored spot on the other side of the screen, and each against the edge of the screen on its side when there is no input display
+
+//finds the digit and km/h panes, and spaces the characters so that what is drawn of them touches, with no space between them
+//instead of the spacing of the layout's slots: every digit takes the width of the widest ones so the readout doesn't jitter as the
+//digits change (the 1 and the 3 keep their own spot in it), and the dot touches its neighbours
+bool CtrlRaceSpeedo::InitCharLayout() {
+    char name[8];
+    for(int i = 0; i < 7; ++i) {
+        snprintf(name, 8, "speed%d", i);
+        this->digitPanes[i] = this->layout.GetPaneByName(name);
+        if(this->digitPanes[i] == nullptr) return false;
+    }
+    this->kmhPane = this->layout.GetPaneByName("kmh");
+    if(this->kmhPane == nullptr) return false;
+
+    this->digitTexel = this->digitPanes[0]->size.x * this->digitPanes[0]->scale.x / DIGIT_TEX_WIDTH;
+    this->digitAdvance = (DIGIT_INK_RIGHT - DIGIT_INK_LEFT) * this->digitTexel;
+    this->dotLeadAdvance = (DIGIT_INK_RIGHT - DOT_INK_LEFT) * this->digitTexel;
+    this->dotTrailAdvance = (DOT_INK_RIGHT - DIGIT_INK_LEFT) * this->digitTexel;
+    return true;
+}
+
+//converts an x on the screen (centered, 608 wide in 4:3 and 832 in 16:9) to the coordinates the digit panes are placed in
+float CtrlRaceSpeedo::ScreenToDigitX(float screenX) const {
+    //the control is drawn at the position and scale of its brctr variant (4:3 or 16:9 set)
+    const PositionAndScale& placement = this->positionAndscale[1];
+    float x = (screenX - placement.position.x) / (placement.scale.x > 0.0f ? placement.scale.x : 1.0f);
+
+    //then come the panes between the root pane and the digits; CtrlRaceBase takes race_null over (this->pane) and moves it itself to
+    //slide the HUD in and out, always keeping its x at 0, so the position the brlyt gives it never applies, only its scale
+    const nw4r::lyt::Pane* parents[8];
+    u32 depth = 0;
+    for(const nw4r::lyt::Pane* p = this->digitPanes[0]->parent; p != nullptr && p->parent != nullptr && depth < 8; p = p->parent) parents[depth++] = p;
+    while(depth > 0) {
+        const nw4r::lyt::Pane* p = parents[--depth];
+        if(p != this->pane) x -= p->trans.x;
+        if(p->scale.x != 0.0f) x /= p->scale.x;
+    }
+    return x;
+}
+
+//characters showing a speed given in thousandths, left to right, as animation frames; returns how many (7 at most)
+static u32 GetSpeedChars(u32 speedValue, u32 decimals, u32* chars) {
+    u32 count = 0;
+    if (speedValue >= 100000) chars[count++] = speedValue % 1000000 / 100000;
+    if (speedValue >= 10000) chars[count++] = speedValue % 100000 / 10000;
+    chars[count++] = speedValue % 10000 / 1000;
+    if (decimals > 0) {
+        chars[count++] = DOT_FRAME;
+        chars[count++] = speedValue % 1000 / 100;
+        if (decimals > 1) chars[count++] = speedValue % 100 / 10;
+        if (decimals > 2) chars[count++] = speedValue % 10;
+    }
+    return count;
+}
+
+//centers of the characters relative to the first one, with the readout's spacing
+void CtrlRaceSpeedo::GetCharOffsets(const u32* chars, u32 count, float* offsets) const {
+    offsets[0] = 0.0f;
+    for(u32 i = 1; i < count; ++i) {
+        if(chars[i] == DOT_FRAME) offsets[i] = offsets[i - 1] + this->dotLeadAdvance;
+        else if(chars[i - 1] == DOT_FRAME) offsets[i] = offsets[i - 1] + this->dotTrailAdvance;
+        else offsets[i] = offsets[i - 1] + this->digitAdvance;
+    }
+}
+
+//"123.45 km/h": km/h one space after the number, a space being as wide as the dot
+void CtrlRaceSpeedo::InitKmhSpacing() {
+    const float space = (DOT_INK_RIGHT - DOT_INK_LEFT) * this->digitTexel;
+    const float kmhTexel = this->kmhPane->size.x * this->kmhPane->scale.x / KMH_TEX_WIDTH;
+    this->kmhOffset = space + (KMH_TEX_WIDTH / 2.0f - KMH_INK_LEFT) * kmhTexel;
+    this->kmhTail = this->kmhOffset + (KMH_INK_RIGHT - KMH_TEX_WIDTH / 2.0f) * kmhTexel;
+}
+
+//width of "123.45 km/h" from the left edge of the first digit's glyph to the right edge of km/h
+float CtrlRaceSpeedo::GetReadoutWidth(const u32* chars, u32 count) const {
+    float offsets[7];
+    this->GetCharOffsets(chars, count, offsets);
+    return offsets[count - 1] + (DIGIT_INK_RIGHT - digitInkLeft[chars[0]]) * this->digitTexel + this->kmhTail;
+}
+
+//classic speedometer (PULSpeedo): km/h stays where the layout puts it, under the number, and the number is centered over it
+void CtrlRaceSpeedo::SetupClassicSpeedo() {
+    if(!this->InitCharLayout()) this->somLayout = SOM_LAYOUT_SLOTS;
+}
+
+//what is drawn, from the left edge of the first glyph to the right edge of the last one, is centered on km/h whatever the number's
+//length; km/h's glyphs are centered in its texture
+void CtrlRaceSpeedo::PlaceClassicSpeedo(const u32* chars, u32 count) {
+    float offsets[7];
+    this->GetCharOffsets(chars, count, offsets);
+    const float glyphLeft = (digitInkLeft[chars[0]] - DIGIT_TEX_WIDTH / 2.0f) * this->digitTexel; //the 1 and the 3 start further right
+    const float glyphRight = offsets[count - 1] + (DIGIT_INK_RIGHT - DIGIT_TEX_WIDTH / 2.0f) * this->digitTexel; //the last character is a digit
+    const float start = this->kmhPane->trans.x - (glyphLeft + glyphRight) / 2.0f;
+    for(u32 i = 0; i < count; ++i) this->digitPanes[i]->trans.x = start + offsets[i];
+}
+
+//right edge of the first player's race position ("1st") on the screen (centered, 608 wide in 4:3 and 832 in 16:9): its control
+//(CtrlRaceRankNum, game_image/ctrl/position.brctr) is in the speedometer's group, already loaded when the speedometer is initialized;
+//false when the HUD has none (time trials)
+static bool GetRankRightEdge(const UIControl& speedo, float& right) {
+    const ControlGroup* group = speedo.parentGroup;
+    if(group == nullptr || group->controlArray == nullptr) return false;
+    for(u32 i = 0; i < group->controlCount; ++i) {
+        const UIControl* control = group->controlArray[i];
+        if(control == nullptr || strcmp(control->GetClassName(), "CtrlRaceRankNum") != 0) continue;
+        const CtrlRaceRankNum* rank = static_cast<const CtrlRaceRankNum*>(control);
+        if(rank->hudSlotId != 0) continue;
+        const nw4r::lyt::Pane* pane = rank->layout.GetPaneByName("position");
+        if(pane == nullptr) return false;
+
+        //its box in its parent's coordinates (origin % 3: 0 left, 1 center, 2 right), up through the panes under the root pane (race_null's
+        //x is always 0: CtrlRaceBase moves it itself), then the control's placement from its brctr variant, as the input display's span
+        const float width = pane->size.x * pane->scale.x;
+        float l = pane->trans.x - width * static_cast<float>(pane->origin % 3) / 2.0f;
+        float r = l + width;
+        for(const nw4r::lyt::Pane* p = pane->parent; p != nullptr && p->parent != nullptr; p = p->parent) {
+            const float x = strcmp(p->name, "race_null") == 0 ? 0.0f : p->trans.x;
+            l = x + l * p->scale.x;
+            r = x + r * p->scale.x;
+        }
+        const PositionAndScale& placement = rank->positionAndscale[1];
+        l = placement.position.x + l * placement.scale.x;
+        r = placement.position.x + r * placement.scale.x;
+        right = l > r ? l : r;
+        return true;
+    }
+    return false;
+}
+
+//left classic speedometer: the classic one mirrored to the left side of the screen. That corner has the race position in races (time
+//trials have none): there the readout moves right of it (PlaceClassicLeftSpeedo)
+void CtrlRaceSpeedo::SetupClassicLeftSpeedo() {
+    if(!this->InitCharLayout()) {
+        this->somLayout = SOM_LAYOUT_SLOTS;
+        return;
+    }
+    //km/h mirrored across the middle of the screen (screen x 0); then the number is centered over it every frame as on the classic one.
+    //From km/h's x in the brlyt, never the pane's: the race HUD runs Init twice, and the pane has been mirrored by the second run
+    this->mirroredKmhX = 2.0f * this->ScreenToDigitX(0.0f) - this->layoutKmhX;
+    this->kmhPane->trans.x = this->mirroredKmhX; //without a race position (time trials) PlaceClassicSpeedo only reads it
+    float rankRight;
+    if(!GetRankRightEdge(*this, rankRight)) {
+        this->somLayout = SOM_LAYOUT_CLASSIC;
+        return;
+    }
+    this->rankEdgeX = this->ScreenToDigitX(rankRight + SOM_RANK_GAP);
+    const float kmhTexel = this->kmhPane->size.x * this->kmhPane->scale.x / KMH_TEX_WIDTH;
+    this->kmhHalfWidth = (KMH_INK_RIGHT - KMH_INK_LEFT) / 2.0f * kmhTexel; //km/h's glyphs are centered in its texture
+}
+
+//km/h where the mirror puts it, unless the readout would then reach over the race position: then right of it. Kept clear for the widest
+//number the decimals show (3 digits before the dot), so the readout doesn't move with the speed
+void CtrlRaceSpeedo::PlaceClassicLeftSpeedo(const u32* chars, u32 count, u32 decimals) {
+    u32 widest[7];
+    const u32 widestCount = GetSpeedChars(888888, decimals, widest);
+    float offsets[7];
+    this->GetCharOffsets(widest, widestCount, offsets);
+    const float numberHalfWidth = (offsets[widestCount - 1] + (DIGIT_INK_RIGHT - digitInkLeft[8]) * this->digitTexel) / 2.0f;
+    const float halfWidth = numberHalfWidth > this->kmhHalfWidth ? numberHalfWidth : this->kmhHalfWidth;
+    float kmhX = this->mirroredKmhX;
+    if(kmhX - halfWidth < this->rankEdgeX) kmhX = this->rankEdgeX + halfWidth;
+    this->kmhPane->trans.x = kmhX;
+    this->PlaceClassicSpeedo(chars, count);
+}
+
+//middle of the first player's input display on the screen; false when the race HUD has none. The HUD creates all its controls
+//before initializing them, so the input display is already loaded when a speedometer is initialized
+static bool GetInputDisplayCenter(float& center) {
+    const CtrlRaceInputViewer* inputDisplay = CtrlRaceInputViewer::GetFirstPlayerViewer();
+    float left, right;
+    if(inputDisplay == nullptr || !inputDisplay->GetScreenSpan(left, right)) return false;
+    center = (left + right) / 2.0f;
+    return true;
+}
+
+//left speedometer: centered under the input display, against the left edge of the screen when there is none
+void CtrlRaceSpeedo::SetupLeftSpeedo() {
+    if(!this->InitCharLayout()) {
+        this->somLayout = SOM_LAYOUT_SLOTS;
+        return;
+    }
+    this->InitKmhSpacing();
+    const float screenHalfWidth = SystemManager::sInstance->isWideScreen == 1 ? 416.0f : 304.0f; //same test ControlLoader uses to pick the brctr set
+    this->edgeX = this->ScreenToDigitX(-screenHalfWidth + SOM_LEFT_MARGIN);
+    float center;
+    this->centerOnInputDisplay = GetInputDisplayCenter(center);
+    if(this->centerOnInputDisplay) this->centerX = this->ScreenToDigitX(center);
+}
+
+//refChars: the readout at the kart's usual top speed, which is the one centered; the readout's left edge then holds still as the
+//speed changes, and it only gets longer or shorter on the right when the speed gains or loses a digit
+void CtrlRaceSpeedo::PlaceLeftSpeedo(const u32* chars, u32 count, const u32* refChars, u32 refCount) {
+    float glyphLeft = this->edgeX;
+    if(this->centerOnInputDisplay) {
+        const float centered = this->centerX - this->GetReadoutWidth(refChars, refCount) / 2.0f;
+        if(centered > glyphLeft) glyphLeft = centered; //never closer to the edge of the screen than the margin
+    }
+    float offsets[7];
+    this->GetCharOffsets(chars, count, offsets);
+    //the 1 and the 3 are drawn further right in their texture than the other digits, so they move left by the difference
+    const float start = glyphLeft + (DIGIT_TEX_WIDTH / 2.0f - digitInkLeft[chars[0]]) * this->digitTexel;
+    for(u32 i = 0; i < count; ++i) this->digitPanes[i]->trans.x = start + offsets[i];
+    this->kmhPane->trans.x = start + offsets[count - 1] + (DIGIT_INK_RIGHT - DIGIT_TEX_WIDTH / 2.0f) * this->digitTexel + this->kmhOffset;
+}
+
+//right speedometer, the left one mirrored: centered on the input display's spot mirrored to the right side of the screen, against
+//the right edge of the screen when there is no input display
+void CtrlRaceSpeedo::SetupRightSpeedo() {
+    if(!this->InitCharLayout()) {
+        this->somLayout = SOM_LAYOUT_SLOTS;
+        return;
+    }
+    this->InitKmhSpacing();
+    const float screenHalfWidth = SystemManager::sInstance->isWideScreen == 1 ? 416.0f : 304.0f; //same test ControlLoader uses to pick the brctr set
+    this->edgeX = this->ScreenToDigitX(screenHalfWidth - SOM_RIGHT_MARGIN);
+    float center;
+    this->centerOnInputDisplay = GetInputDisplayCenter(center);
+    if(this->centerOnInputDisplay) this->centerX = this->ScreenToDigitX(-center);
+}
+
+//refChars: the readout at the kart's usual top speed, which is the one centered; the readout's right edge then holds still as the
+//speed changes, and it only gets longer or shorter on the left when the speed gains or loses a digit
+void CtrlRaceSpeedo::PlaceRightSpeedo(const u32* chars, u32 count, const u32* refChars, u32 refCount) {
+    float kmhRight = this->edgeX;
+    if(this->centerOnInputDisplay) {
+        const float centered = this->centerX + this->GetReadoutWidth(refChars, refCount) / 2.0f;
+        if(centered < kmhRight) kmhRight = centered; //never closer to the edge of the screen than the margin
+    }
+    float offsets[7];
+    this->GetCharOffsets(chars, count, offsets);
+    //the number's glyphs end one space before km/h, and every digit's glyph ends at the same column
+    const float numberRight = kmhRight - this->kmhTail;
+    const float start = numberRight - (DIGIT_INK_RIGHT - DIGIT_TEX_WIDTH / 2.0f) * this->digitTexel - offsets[count - 1];
+    for(u32 i = 0; i < count; ++i) this->digitPanes[i]->trans.x = start + offsets[i];
+    this->kmhPane->trans.x = numberRight + this->kmhOffset;
 }
 
 void CtrlRaceSpeedo::Init() {
@@ -78,7 +355,11 @@ void CtrlRaceSpeedo::Init() {
     this->HudSlotColorEnable("speed6", true);
     this->HudSlotColorEnable("kmh", true);
     this->HudSlotColorEnable("optpack", true);
-    LayoutUIControl::Init();
+    LayoutUIControl::Init(); //runs CtrlRaceBase::InitSelf, which takes race_null over
+    if(this->somLayout == SOM_LAYOUT_CLASSIC) this->SetupClassicSpeedo();
+    else if(this->somLayout == SOM_LAYOUT_CLASSIC_LEFT) this->SetupClassicLeftSpeedo();
+    else if(this->somLayout == SOM_LAYOUT_LEFT) this->SetupLeftSpeedo();
+    else if(this->somLayout == SOM_LAYOUT_RIGHT) this->SetupRightSpeedo();
     return;
 }
 
@@ -97,57 +378,27 @@ void CtrlRaceSpeedo::OnUpdate() {
 
     const u32 speedValue = static_cast<u32>(speed * 1000.0f);
 
-    // 10 means empty, 11 dot
-    u32 hundreds = speedValue % 1000000 / 100000;
-    u32 tens = speedValue % 100000 / 10000;
-    u32 units = speedValue % 10000 / 1000;
+    u32 decimals;
+    if (digits == 0) decimals = 1;
+    else if (digits == 1) decimals = 2;
+    else if (digits == 2) decimals = 3;
+    else decimals = 0;
 
-    // Adjust handling of dot and decimals based on `digits` value
-    u32 dot, tenths, hundredths, thousandths;
+    u32 chars[7];
+    const u32 count = GetSpeedChars(speedValue, decimals, chars);
 
-    if (digits == 0) {
-        dot = 11; // show dot
-        tenths = speedValue % 1000 / 100;
-        hundredths = 10;
-        thousandths = 10;
-    } else if (digits == 1) {
-        dot = 11; // show dot
-        tenths = speedValue % 1000 / 100;
-        hundredths = speedValue % 100 / 10;
-        thousandths = 10;
-    } else if (digits == 2) {
-        dot = 11; // show dot
-        tenths = speedValue % 1000 / 100;
-        hundredths = speedValue % 100 / 10;
-        thousandths = speedValue % 10;
-    } else {
-        dot = 10; // no dot
-        tenths = 10;
-        hundredths = 10;
-        thousandths = 10;
+    SpeedArg args;
+    for (u32 i = 0; i < 7; ++i) args.values[i] = i < count ? chars[i] : BLANK_FRAME;
+    if (this->somLayout == SOM_LAYOUT_CLASSIC) this->PlaceClassicSpeedo(chars, count);
+    else if (this->somLayout == SOM_LAYOUT_CLASSIC_LEFT) this->PlaceClassicLeftSpeedo(chars, count, decimals);
+    else if (this->somLayout != SOM_LAYOUT_SLOTS) {
+        //the readout at the kart's usual top speed, as its engine class makes it (200cc already scales baseSpeed), is the one centered
+        const Kart::Movement* movement = pointers.kartMovement;
+        u32 refChars[7];
+        const u32 refCount = GetSpeedChars(static_cast<u32>(movement->baseSpeed * movement->speedMultiplier * 1000.0f), decimals, refChars);
+        if (this->somLayout == SOM_LAYOUT_LEFT) this->PlaceLeftSpeedo(chars, count, refChars, refCount);
+        else this->PlaceRightSpeedo(chars, count, refChars, refCount);
     }
-
-    // Adjust positioning for smaller speed values
-    if (speedValue < 10000) { // shift everything by 2 to the left
-        hundreds = units;
-        tens = dot;
-        units = tenths;
-        dot = hundredths;
-        tenths = thousandths;
-        hundredths = 10;
-        thousandths = 10;
-    }
-    else if (speedValue < 100000) { // shift by 1 to the left
-        hundreds = tens;
-        tens = units;
-        units = dot;
-        dot = tenths;
-        tenths = hundredths;
-        hundredths = thousandths;
-        thousandths = 10;
-    }
-
-    SpeedArg args(hundreds, tens, units, dot, tenths, hundredths, thousandths);
     this->Animate(&args);
     return;
 }
