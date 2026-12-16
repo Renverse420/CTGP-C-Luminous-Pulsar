@@ -235,7 +235,7 @@ bool EventTablePage::IsRoomClosing() {
 //choice, still works
 static u16 GetToggleButton(ControllerType type) {
     switch(type) {
-        case GCN: return PAD::PAD_BUTTON_Z;
+        case GCN: return static_cast<u16>(PAD::PAD_BUTTON_L | PAD::PAD_BUTTON_Z);
         case CLASSIC: return WPAD::WPAD_CL_BUTTON_MINUS;
         default: return WPAD::WPAD_BUTTON_MINUS; //Wii Remote, with a Nunchuk or not
     }

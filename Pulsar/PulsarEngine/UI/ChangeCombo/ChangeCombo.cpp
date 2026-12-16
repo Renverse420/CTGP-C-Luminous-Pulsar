@@ -22,6 +22,9 @@ static const float eventTableHintX = -226.0f; //the tab's middle in both formats
 static const float eventTableHintY = -185.0f;
 static const float eventTableHintScale = 0.55f; //16:9
 static const float eventTableHintScale43 = 0.4f;
+//Its depth: the menus draw with a depth test (higher z in front), and the bottom bar (bg/ctrl/MenuObiBottom) is at z 1, so the tab hid the
+//hint at its brctr's z 0 (the user found it missing, 2026-12-11). The game's Back button, in that same tab, is at z 20 (Back.brctr)
+static const float eventTableHintZ = 20.0f;
 
 ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false) {
     this->onRandomComboClick.subject = this;
@@ -79,6 +82,7 @@ void ExpVR::OnInit() {
     const float hintScale = SystemManager::sInstance->isWideScreen ? eventTableHintScale : eventTableHintScale43;
     hintPlace.position.x = eventTableHintX;
     hintPlace.position.y = eventTableHintY;
+    hintPlace.position.z = eventTableHintZ;
     hintPlace.scale.x = hintScale;
     hintPlace.scale.z = hintScale;
     this->eventTableHint.CalcPositions();
@@ -204,8 +208,8 @@ static bool IsTopLayer(const Page& page) {
     return section->layerCount > 0 && section->activePages[section->layerCount] == &page;
 }
 
-//In a friend room's vote, Z (GameCube controller) or - (Wii Remote, Classic Controller) opens the Event Table over this page, while
-//there's time left in the vote; the hint says which
+//In a friend room's vote, L or Z (GameCube controller) or - (Wii Remote, Classic Controller) opens the Event Table over this page, while
+//there's time left in the vote; the hint says which (L for the GameCube controller)
 void ExpVR::AfterControlUpdate() {
     VR::AfterControlUpdate();
     const bool canOpen = !this->isEventTableUp && EventTablePage::IsAvailable() && !EventTablePage::IsClosingSoon();
