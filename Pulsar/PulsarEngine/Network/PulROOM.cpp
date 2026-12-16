@@ -4,6 +4,7 @@
 #include <Settings/UI/SettingsPanel.hpp>
 #include <Settings/Settings.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <Settings/UI/ExpFroomPage.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
 
@@ -104,27 +105,28 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
  
         const Settings::Mgr& settings = Settings::Mgr::Get();
 
-        const u8 koSetting = settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_ENABLED) && destPacket->message == 0;
+        //Game Mode: Normal, Online TT, KO or Mogi (HostGameMode), one at a time
+        const u8 gameMode = settings.GetHostGameMode();
+        const u8 koSetting = gameMode == HOSTGAMEMODE_KO && destPacket->message == 0;
 
         bool isFroomStart = destPacket->message == 0;
 
-        const u8 ottOnline = settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ONLINE);
-        const u8 regOnly = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_REGS);
+        const u8 isHostOTT = gameMode == HOSTGAMEMODE_OTT;
+        //the old Tracks setting (allow regs) is gone: its byte is Force 1v1 Final's now, and the context bits below never used it
 
 
         const u8 isStartOPTWW = (originalMessage == 4);
         const u8 isStartOTWW = (originalMessage == 5);
 
-        destPacket->hostSystemContext = (ottOnline != OTTSETTING_OFFLINE_DISABLED) << PULSAR_MODE_OTT //ott
-            | (ottOnline == OTTSETTING_ONLINE_FEATHER) << PULSAR_FEATHER //ott feather
+        //no PULSAR_FEATHER: Game Mode's Online TT is with mushrooms, the settings never offered feathers
+        destPacket->hostSystemContext = isHostOTT << PULSAR_MODE_OTT //ott
             | (settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ALLOWUMTS) ^ true) << PULSAR_UMTS //ott umts
             | koSetting << PULSAR_MODE_KO
-            | (settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_MIIHEADS) ^ false) << PULSAR_MIIHEADS
-            | settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS) << PULSAR_HAW
-            //| settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_REGS) << PULSAR_REGS
-            //| (regOnly == HOSTSETTING_ALLOW_REGONLY_ENABLED) << PULSAR_REGSONLY
+            | settings.AreHostMiiHeadsAllowed() << PULSAR_MIIHEADS //off in a Mogi
+            | settings.IsHostAlwaysWins() << PULSAR_HAW //off in a Mogi
             | isStartOPTWW << PULSAR_STARTOPTWW
             | isStartOTWW << PULSAR_STARTOTTWW
+            | (gameMode == HOSTGAMEMODE_MOGI) << PULSAR_MOGI //for the start message's "MODE: MOGI" (ExpGlobe)
             /*
                 The whole room follows the host here: extended teams replaces the vanilla
                 red/blue split, so it cannot be a per-player choice. It is also off for the
@@ -212,6 +214,17 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
             destPacket->extendedTeams[byte] |= (playerInfo[i].team & 0x0F) << shift;
         }
     }
+
+    /*
+        Every ROOM packet the host sends carries its Game Mode as it is now, for the guests' mode bubble in the friend room (UI::ExpFroom).
+        The handler hands each guest its packet again every 170 ms or more, one guest at a time (ROOMHandler::ExportROOMandUSER), and the
+        Game Mode scroller takes effect at once, so a change reaches the guests within a second or two. Only the start packet's other data
+        counts (AfterROOMReception), so the rest of a longer packet can be anything
+    */
+    if(sub.localAid == sub.hostAid) {
+        if(packetHolder->packetSize < sizeof(PulROOM)) packetHolder->packetSize = sizeof(PulROOM);
+        destPacket->liveGameMode = liveGameModeMark | Settings::Mgr::Get().GetHostGameMode();
+    }
 }
 kmCall(0x8065b15c, BeforeROOMSend);
 
@@ -253,6 +266,14 @@ static void AfterROOMReception(const RKNet::PacketHolder<PulROOM>* packetHolder,
     if(src.messageType == UI::ExtendedTeamManager::MSG_TYPE_UPDATE_TEAMS && !isHost && isFromHost
        && packetHolder->packetSize == sizeof(PulROOM)) {
         HandleExtendedTeamUpdates(src);
+    }
+
+    //the host's Game Mode as it is now, in every packet from the host (BeforeROOMSend), for the friend room's mode bubble
+    if(!isHost && isFromHost && packetHolder->packetSize >= sizeof(PulROOM)) {
+        const u8 liveGameMode = src.liveGameMode;
+        if((liveGameMode & 0xF0) == liveGameModeMark && (liveGameMode & 0x0F) <= HOSTGAMEMODE_MOGI) {
+            UI::ExpFroom::hostGameMode = liveGameMode & 0x0F;
+        }
     }
 
     UI::ExtendedTeamManager* extendedTeamManager = UI::ExtendedTeamManager::sInstance;

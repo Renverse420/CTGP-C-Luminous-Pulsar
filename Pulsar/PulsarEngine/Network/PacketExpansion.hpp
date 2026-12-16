@@ -59,7 +59,9 @@ struct PulROOM : public     RKNet::ROOMPacket {
     // Track blocking
     u8 blockedTrackCount;  // Number of valid entries in blockedTracks (up to MAX_TRACK_BLOCKING)
     u8 curBlockingArrayIdx;  // Current write index in circular buffer
-    u8 padding;
+    //liveGameModeMark | the host's Game Mode (HostGameMode) as it is now, in every ROOM packet the host sends, for the friend room's mode
+    //bubble (UI::ExpFroom); was padding: older builds leave whatever was in the buffer here, hence the mark
+    u8 liveGameMode;
     u16 blockedTracks[12];  // PulsarId array (up to MAX_TRACK_BLOCKING tracks)
 
     // Squadre estese: 4 bit per playerIdx, 12 giocatori = 48 bit = 6 byte
@@ -102,6 +104,8 @@ struct PulSELECT : public RKNet::SELECTPacket {
     u8 blockingPadding;
     u16 blockedTracks[12];  // PulsarId array (up to MAX_TRACK_BLOCKING tracks)
 };
+
+const u8 liveGameModeMark = 0xA0; //PulROOM::liveGameMode's high 4 bits
 
 struct PulRACEDATA : public RKNet::RACEDATAPacket {};
 struct PulUSER : public     RKNet::USERPacket {};

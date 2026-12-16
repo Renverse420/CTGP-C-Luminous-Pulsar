@@ -235,9 +235,14 @@ void SettingsPanel::SetButtonHandlers(PushButton& button) {
 }
 
 void SettingsPanel::OnActivate() {
-    this->titleBmg = this->bmgOffset + BMG_SETTINGS_TITLE + this->catIdx;
+    if(this->isStartCheck) this->titleBmg = BMG_START_CHECK_TITLE;
+    else this->titleBmg = this->bmgOffset + BMG_SETTINGS_TITLE + this->catIdx;
     this->externControls[0]->SelectInitial(0);
-    this->bottomText->SetMessage(BMG_SETTINGS_BOTTOM); //no need for any offset here as this is the default "save" bottom msg
+    //no need for any offset here as this is the default "save" bottom msg
+    this->bottomText->SetMessage(this->isStartCheck ? BMG_START_CHECK_BOTTOM : BMG_SETTINGS_BOTTOM);
+    this->externControls[0]->SetMessage(this->isStartCheck ? BMG_START_CHECK_BUTTON : BMG_SETTINGS_SAVE);
+
+    const bool isVotingSection = IsVotingSection();
 
 
     const u32 radioCount = this->GetRadioCount();
@@ -333,6 +338,7 @@ void SettingsPanel::OnExternalButtonSelect(PushButton& button, u32 r5) {
 
     if(id == 1) bmgId += 1 + this->GetNextBMGOffset(1);
     else if(id == 2)  bmgId += 1 + this->GetNextBMGOffset(-1);
+    else if(this->isStartCheck) bmgId = BMG_START_CHECK_BOTTOM;
     this->bottomText->SetMessage(bmgId);
 }
 
@@ -359,6 +365,26 @@ void SettingsPanel::LoadPrevMenuAndSaveSettings(PushButton& button) {
     }
     //else if(this->prevPageId == PAGE_SINGLE_PLAYER_MENU) ExpSinglePlayer::topSettingsPage = static_cast<PulPageId>(this->pageId);
     this->SaveSettings(true);
+    this->EndStartCheck();
+}
+
+void SettingsPanel::BeginStartCheck() {
+    if(!this->isStartCheck) this->sheetBeforeStartCheck = this->sheetIdx;
+    this->isStartCheck = true;
+    this->SetSheet(Settings::SETTINGSTYPE_HOST); //before OnActivate fills the rows
+}
+
+void SettingsPanel::CloseStartCheck(bool isStarting) {
+    if(!this->isStartCheck || this->prevPageId != PAGE_FRIEND_ROOM) return;
+    ExpFroom* froom = SectionMgr::sInstance->curSection->Get<ExpFroom>();
+    if(froom != nullptr) froom->EndStartCheck(isStarting);
+}
+
+//the rows keep the host page while they leave: AnimateRowGroups only moves the rows of the page PlaceRows laid out (groupRowsSheet)
+void SettingsPanel::EndStartCheck() {
+    if(!this->isStartCheck) return;
+    this->isStartCheck = false;
+    this->SetSheet(this->sheetBeforeStartCheck);
 }
 
 //On Save Click/Back Press, is called and updates PulsarSettings
@@ -385,12 +411,14 @@ void SettingsPanel::SaveSettings(bool writeFile) {
 }
 
 void SettingsPanel::OnBackPress(u32 hudSlotId) {
+    this->CloseStartCheck(false); //B: back to the room without starting
     PushButton& okButton = *this->externControls[0];
     okButton.SelectFocus();
     this->LoadPrevMenuAndSaveSettings(okButton);
 }
 
 void SettingsPanel::OnSaveButtonClick(PushButton& button, u32 hudSlotId) {
+    this->CloseStartCheck(true); //the start check's Start
     this->LoadPrevMenuAndSaveSettings(button);
 }
 
@@ -403,9 +431,8 @@ void SettingsPanel::OnLeftButtonClick(PushButton& button, u32 hudSlotId) {
 }
 
 void SettingsPanel::OnButtonClick(PushButton& button, u32 direction) {
-    SectionId id = SectionMgr::sInstance->curSection->sectionId;
-    bool isVotingSection = (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) 
-                          || (id == SECTION_P1_WIFI_VS_VOTING);
+    if(this->isStartCheck) return; //its arrows are hidden: the start check stays on the host page
+    const bool isVotingSection = IsVotingSection();
     int nextIdx = this->GetNextSheetIdx(direction);
     
     // Skip restricted pages in voting sections

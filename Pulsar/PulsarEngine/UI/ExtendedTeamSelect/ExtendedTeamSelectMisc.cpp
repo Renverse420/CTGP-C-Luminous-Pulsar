@@ -2,6 +2,7 @@
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <Settings/Settings.hpp>
+#include <Settings/UI/ExpFroomPage.hpp>
 #include <core/nw4r/lyt/ArcResourceAccessor.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/RKNet/ROOM.hpp>
@@ -98,6 +99,8 @@ kmCall(0x805dddb0, PrepareOnlinePages);
 //
 // Keep pkt as a raw word here; this hook works on the packed ROOM message value.
 void SetBroadcastROOMPacket(RKNet::ROOMHandler *_this, u32 pkt) {
+    //the host's start of a race or battle waits until the host has checked the host settings (ExpFroom::HoldStart), then comes back here
+    if(ExpFroom::HoldStart(pkt)) return;
     u8 messageType = (pkt >> 24) & 0xFF;
     u16 message = (pkt >> 8) & 0xFFFF;
     u8 messageSequence = pkt & 0xFF;

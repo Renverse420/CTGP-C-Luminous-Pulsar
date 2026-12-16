@@ -80,6 +80,23 @@ public:
     static void SaveGPResult(RKSYSRequester* requester, u32 r4, u32 r5, u32 r6, u32 r7, u32 r8, u32 r9, bool isNew);
     u8 GetSettingValue(Type type, u32 setting) const;
     u8 GetUserSettingValue(UserType type, u32 setting) const;
+    //the host page's Game Mode (HostGameMode) as the settings page shows it: a value the scroller has no option for is Normal
+    u8 GetHostGameMode() const {
+        return Params::GetValidScrollerValue(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_GAMEMODE - Params::maxRadioCount,
+            this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_GAMEMODE));
+    }
+    //Host Always Wins and the host's Mii Heads as the host's rooms play them: a Mogi turns both off, whatever the page has saved
+    bool IsHostAlwaysWins() const {
+        return this->GetHostGameMode() != HOSTGAMEMODE_MOGI && this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS) != HOSTSETTING_HOSTWINS_DISABLED;
+    }
+    bool AreHostMiiHeadsAllowed() const {
+        return this->GetHostGameMode() != HOSTGAMEMODE_MOGI && this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_MIIHEADS) != HOSTSETTING_ALLOW_MIIHEADS_DISABLED;
+    }
+    //a setting changed outside the settings panel (the cup select's CT order popup): the settings hooks run and the file is saved
+    static void ChangeSetting(Type type, u32 setting, u8 value) {
+        sInstance->SetSettingValue(type, setting, value);
+        sInstance->Update();
+    }
     static void Create();
 
 

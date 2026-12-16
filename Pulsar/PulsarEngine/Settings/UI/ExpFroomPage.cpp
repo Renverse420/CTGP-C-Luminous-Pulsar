@@ -1,7 +1,9 @@
 #include <MarioKartWii/UI/Page/Other/Globe.hpp>
 #include <MarioKartWii/3D/GlobeMgr.hpp>
+#include <core/System/SystemManager.hpp>
 #include <PulsarSystem.hpp>
 #include <Settings/UI/ExpFroomPage.hpp>
+#include <Settings/UI/ModeBubble.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <UI/TeamSelect/TeamSelect.hpp>
 #include <UI/UI.hpp>
@@ -58,7 +60,7 @@ ExpFroom::ExpFroom() : areControlsHidden(false), modeBubbleBmg(0), modeBubbleFra
 
 void ExpFroom::OnInit() {
 
-    this->InitControlGroup(8); //5 usually + settings button + teams button
+    this->InitControlGroup(11); //5 usually + settings, teams and kick buttons + the mode bubble + the room code + the room server bubble
     FriendRoom::OnInit();
 
     this->AddControl(5, settingsButton, 0);
@@ -79,15 +81,40 @@ void ExpFroom::OnInit() {
     this->kickButton.buttonId = 7;
     this->kickButton.SetOnClickHandler(this->onKickClickHandler, 0);
     this->kickButton.SetOnSelectHandler(this->onButtonSelectHandler);
+
+    this->AddControl(8, this->modeBubble, 0);
+    ModeBubble::Load(this->modeBubble);
+    this->modeBubbleBmg = 0;
+
+    this->AddControl(9, this->roomCode, 0);
+    LoadRoomCode(this->roomCode);
+    this->isRoomCodeSet = false;
+
+    this->AddControl(10, this->serverBubble, 0);
+    ModeBubble::Load(this->serverBubble);
+    this->serverBubbleBmg = 0;
 }
 
 void ExpFroom::OnResume() {
+    if(this->startCheck == START_CHECK_HELD) {
+        //the mode list closed on a held start: the host settings come up next frame (AfterControlUpdate), the room's controls stay hidden
+        this->startCheck = START_CHECK_OPENING;
+        this->areControlsHidden = true;
+        FriendRoom::OnResume();
+        return;
+    }
     if(this->areControlsHidden) GlobeMgr::sInstance->DisplayMii();
     this->areControlsHidden = false;
     FriendRoom::OnResume();
+    if(this->startCheck == START_CHECK_CONFIRMED) this->SendHeldStart();
+    this->startCheck = START_CHECK_NONE;
 }
 
 void ExpFroom::OnActivate() {
+    hostGameMode = unknownHostGameMode; //a guest learns it from this room's host
+    this->isModeBubblePlaced = false;
+    this->isRoomCodeSet = false; //a new room can have a new code
+    this->startCheck = START_CHECK_NONE;
     ExpWFCModeSel::ClearModeContexts();
     System::sInstance->netMgr.region = 0x29A;
     FriendRoom::OnActivate();
@@ -128,6 +155,64 @@ void ExpFroom::OnKickButtonClick(PushButton& button, u32 hudSlotId) {
     this->AddPageLayer(static_cast<PageId>(PULPAGE_ROOMKICK), 0);
 }
 
+//the host, with another console in the room: when the room shows its Start button (FriendRoom::AfterControlUpdate)
+static bool CanHostStart() {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    return sub.localAid == sub.hostAid && (sub.availableAids & ~(1 << sub.localAid)) != 0;
+}
+
+bool ExpFroom::HoldStart(u32 packet) {
+    const u32 messageType = packet >> 24;
+    const u32 message = packet >> 8 & 0xFFFF;
+    if(messageType != RKNet::ROOM_START || message > 3) return false; //4 and 5 take the room to the worldwide ones: no check
+    ExpFroom* page = SectionMgr::sInstance->curSection->Get<ExpFroom>();
+    if(page == nullptr || page->startCheck == START_CHECK_SENDING) return false;
+    page->startCheck = START_CHECK_HELD;
+    page->heldStartMode = message;
+    page->heldStartPacket = packet;
+    return true;
+}
+
+bool ExpFroom::IsStartHeld(u32 packet) {
+    const ExpFroom* page = SectionMgr::sInstance->curSection->Get<ExpFroom>();
+    return page != nullptr && page->startCheck == START_CHECK_HELD && page->heldStartPacket == packet;
+}
+
+void ExpFroom::EndStartCheck(bool isStarting) {
+    if(this->startCheck == START_CHECK_OPEN) this->startCheck = isStarting ? START_CHECK_CONFIRMED : START_CHECK_NONE;
+}
+
+//What FriendRoomMessages::OnModeButtonClick does for a start, which HoldStart held: a new message id, the start to every guest (with what
+//SetBroadcastROOMPacket changes for them), and the start as the host's sent message, which the host's own room handles like a guest's
+//(UnkFriendRoomManager::Update): the globe shows it and the room closes
+void ExpFroom::SendHeldStart() {
+    if(!CanHostStart()) return; //everybody else left meanwhile: the room has no Start button then either
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    Pages::FriendRoomManager* mgr = SectionMgr::sInstance->curSection->Get<Pages::FriendRoomManager>();
+    if(mgr == nullptr) return;
+    ++mgr->lastMessageId;
+    RKNet::ROOMPacketReg start;
+    start.packetArg = RKNet::ROOM_START << 24 | this->heldStartMode << 8 | mgr->lastMessageId;
+    this->startCheck = START_CHECK_SENDING;
+    SetBroadcastROOMPacket(RKNet::ROOMHandler::sInstance, start.packetArg);
+    this->startCheck = START_CHECK_NONE;
+    mgr->lastSentPacket = start.packet;
+    mgr->localAid = sub.localAid;
+}
+
+//the room server bubble's text (ExpFroom::UpdateServerBubble)
+static u32 GetServerBubbleBmg(DirectJoin::TraversalStatus status) {
+    switch(status) {
+        case DirectJoin::TRAVERSAL_CONNECTED: return BMG_ROOM_SERVER_CONNECTED;
+        case DirectJoin::TRAVERSAL_NO_ANSWER: return BMG_ROOM_SERVER_NO_ANSWER;
+        case DirectJoin::TRAVERSAL_NOT_FOUND: return BMG_ROOM_SERVER_NOT_FOUND;
+        case DirectJoin::TRAVERSAL_CODE_IN_USE: return BMG_ROOM_SERVER_CODE_IN_USE;
+        default: return BMG_ROOM_SERVER_OFF;
+    }
+}
+
 void ExpFroom::AfterControlUpdate() {
     FriendRoom::AfterControlUpdate();
 
@@ -137,6 +222,21 @@ void ExpFroom::AfterControlUpdate() {
         this->addFriendsButton.manipulator.inaccessible = true;
     }
     const Section* section = SectionMgr::sInstance->curSection;
+
+    //the held start's host settings: the panel comes up over the room, as from the Settings button, but with only the host page
+    if(this->startCheck == START_CHECK_OPENING && section->GetTopLayerPage() == this) {
+        if(CanHostStart()) {
+            this->startCheck = START_CHECK_OPEN;
+            SettingsPanel* panel = ExpSection::GetSection()->GetPulPage<SettingsPanel>();
+            panel->prevPageId = PAGE_FRIEND_ROOM;
+            panel->BeginStartCheck();
+            this->AddPageLayer(static_cast<PageId>(SettingsPanel::id), 0);
+        }
+        else { //everybody else left while the mode list closed
+            this->startCheck = START_CHECK_NONE;
+            this->areControlsHidden = false;
+        }
+    }
     Pages::Globe* globe = section->Get<Pages::Globe>();
     Pages::FriendRoomWaiting* waiting = section->Get<Pages::FriendRoomWaiting>();
     Pages::FriendRoomManager* mgr = section->Get<Pages::FriendRoomManager>();
@@ -172,6 +272,148 @@ void ExpFroom::AfterControlUpdate() {
     this->kickButton.isHidden = this->teamsButton.isHidden;
     this->kickButton.manipulator.inaccessible = this->teamsButton.isHidden;
 
+    //the host's Game Mode: the host's own setting (the Game Mode scroller takes effect at once), or what the host's packets say
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    const u8 gameMode = sub.hostAid == sub.localAid ? Settings::Mgr::Get().GetHostGameMode() : hostGameMode;
+    this->UpdateModeBubble(hidden || gameMode == unknownHostGameMode ? 0 : ModeBubble::GetBmg(gameMode));
+    this->UpdateServerBubble(hidden || !DirectJoin::Mgr::IsActive() ? 0 : GetServerBubbleBmg(DirectJoin::GetTraversalStatus()));
+    this->UpdateRoomCode(hidden);
+}
+
+//Only on the Direct Join host's screen, from when its code exists (the room is made after that, so always in the room), as long as the
+//room's controls show (not under the settings, teams and kick pages)
+void ExpFroom::UpdateRoomCode(bool hidden) {
+    const DirectJoin::Mgr& mgr = DirectJoin::Mgr::sInstance;
+    const bool hasCode = DirectJoin::Mgr::IsHost() && (mgr.stage == DirectJoin::STAGE_HOST_READY || mgr.stage == DirectJoin::STAGE_IN_ROOM);
+    this->roomCode.isHidden = hidden || !hasCode;
+    if(!hasCode) {
+        this->isRoomCodeSet = false;
+        return;
+    }
+    if(this->isRoomCodeSet && this->roomCodeShown == mgr.joinCode) return;
+    static wchar_t text[40]; //"Room Code: " and the code's 14 characters
+    wchar_t code[16];
+    DirectJoin::FormatJoinCode(mgr.joinCode, code, 16);
+    swprintf(text, 40, L"Room Code: %ls", code);
+    Text::Info info;
+    info.strings[0] = text;
+    this->roomCode.SetTextBoxMessage("user_id", BMG_TEXT, &info);
+    this->roomCode.SetTextBoxMessage("user_id_shadow", BMG_TEXT, &info);
+    this->roomCodeShown = mgr.joinCode;
+    this->isRoomCodeSet = true;
+}
+
+/*The mode bubble is centered over the right end of the bottom bar's text, its bottom just above the bar, where the user pointed: x 249 and
+y -152 on the screen (in screen units: 608 wide in 4:3, 832 in 16:9; the bar's text ends at x 272, its top line is at y -161). The host's
+Kick button (2 players or more) has its "Kick" label right above that spot: the bubble then slides left until it is clear of the label.
+Left of it, the globe shows the speaker's name and flag (to x 84) with a message*/
+static const float modeBubbleScale = 0.45f;
+static const float modeBubbleCenterX = 249.0f;
+static const float modeBubbleBottomY = -152.0f;
+static const float modeBubbleMargin = 6.0f; //from the Kick label and from the screen's sides
+//from the Kick button's center to its label's left end, at the button's scale 1: the label ends 20.4 left of the center (text_null's
+//scale 1.2 times the text's -17) and "Kick" is 62.4 wide (kart_kanji_font at 27.3 times 1.2)
+static const float kickLabelReach = 83.0f;
+static const float modeBubbleSlide = 0.2f; //of the way to its place each frame
+static const float serverBubbleGap = 3.0f; //between the room server bubble and the mode bubble under it
+
+//control positions are spread over the 832 wide screen in 16:9, while the control is drawn at its own size (608 units = the screen)
+static float GetControlSpread() {
+    return SystemManager::sInstance->isWideScreen == 1 ? 832.0f / 608.0f : 1.0f;
+}
+
+float ExpFroom::GetCornerBubbleX(float half) const {
+    const float spread = GetControlSpread();
+    const float screenEdge = 304.0f * spread;
+    float right = screenEdge - modeBubbleMargin;
+    if(!this->kickButton.isHidden) {
+        const PositionAndScale& kick = this->kickButton.positionAndscale[0];
+        const float kickLabelLeft = kick.position.x * spread - kickLabelReach * kick.scale.x;
+        if(kickLabelLeft - modeBubbleMargin < right) right = kickLabelLeft - modeBubbleMargin;
+    }
+    float center = modeBubbleCenterX;
+    if(center + half > right) center = right - half;
+    if(center - half < -screenEdge + modeBubbleMargin) center = -screenEdge + modeBubbleMargin + half;
+    return center;
+}
+
+void ExpFroom::UpdateModeBubble(u32 bmgId) {
+    LayoutUIControl& bubble = this->modeBubble;
+    bubble.isHidden = bmgId == 0;
+    if(bmgId == 0) {
+        this->modeBubbleFrame = 0; //each time it shows, it starts bright
+        this->isModeBubblePlaced = false;
+        return;
+    }
+    if(this->modeBubbleBmg != bmgId) {
+        this->modeBubbleBmg = bmgId;
+        this->modeBubbleWidth = ModeBubble::Shape(bubble, bmgId) * modeBubbleScale;
+    }
+
+    const float spread = GetControlSpread();
+    const float target = this->GetCornerBubbleX(this->modeBubbleWidth / 2);
+
+    if(!this->isModeBubblePlaced) {
+        this->modeBubbleX = target;
+        this->isModeBubblePlaced = true;
+    }
+    else {
+        const float distance = target - this->modeBubbleX;
+        if(distance < 0.5f && distance > -0.5f) this->modeBubbleX = target;
+        else this->modeBubbleX += distance * modeBubbleSlide;
+    }
+    PositionAndScale& place = bubble.positionAndscale[0];
+    const float x = this->modeBubbleX / spread;
+    const float y = modeBubbleBottomY + ModeBubble::bottom * modeBubbleScale;
+    if(place.position.x != x || place.position.y != y || place.scale.x != modeBubbleScale) {
+        place.position.x = x;
+        place.position.y = y;
+        place.scale.x = modeBubbleScale;
+        place.scale.z = modeBubbleScale;
+        bubble.CalcPositions();
+    }
+    ModeBubble::Flash(bubble, this->modeBubbleFrame++);
+}
+
+//Right above the mode bubble with its right end over the mode bubble's (which slides clear of the host's Kick label, so this one follows
+//it), or in the mode bubble's place while that one is hidden (a guest's, until the host's mode is known). Runs after UpdateModeBubble
+void ExpFroom::UpdateServerBubble(u32 bmgId) {
+    LayoutUIControl& bubble = this->serverBubble;
+    bubble.isHidden = bmgId == 0;
+    if(bmgId == 0) {
+        this->serverBubbleFrame = 0;
+        return;
+    }
+    if(this->serverBubbleBmg != bmgId) {
+        this->serverBubbleBmg = bmgId;
+        this->serverBubbleWidth = ModeBubble::Shape(bubble, bmgId) * modeBubbleScale;
+    }
+    const float spread = GetControlSpread();
+    const float screenEdge = 304.0f * spread;
+    const float half = this->serverBubbleWidth / 2;
+    const bool onModeBubble = !this->modeBubble.isHidden;
+    float center;
+    float bottom = modeBubbleBottomY;
+    if(onModeBubble) {
+        center = this->modeBubbleX + this->modeBubbleWidth / 2 - half;
+        bottom += (ModeBubble::bottom + ModeBubble::top) * modeBubbleScale + serverBubbleGap;
+    }
+    else center = this->GetCornerBubbleX(half);
+    if(center - half < -screenEdge + modeBubbleMargin) center = -screenEdge + modeBubbleMargin + half;
+
+    PositionAndScale& place = bubble.positionAndscale[0];
+    const float x = center / spread;
+    const float y = bottom + ModeBubble::bottom * modeBubbleScale;
+    if(place.position.x != x || place.position.y != y || place.scale.x != modeBubbleScale) {
+        place.position.x = x;
+        place.position.y = y;
+        place.scale.x = modeBubbleScale;
+        place.scale.z = modeBubbleScale;
+        bubble.CalcPositions();
+    }
+    //with the mode bubble, in step with its flashing (which has counted this frame already)
+    ModeBubble::Flash(bubble, onModeBubble ? this->modeBubbleFrame - 1 : this->serverBubbleFrame++);
 }
 
 void ExpFroom::OnMessageBoxClick(Pages::MessageBoxTransparent* msgBoxPage) {
