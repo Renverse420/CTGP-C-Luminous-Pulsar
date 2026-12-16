@@ -15,11 +15,11 @@
 
 namespace Pulsar {
 namespace Network {
-//No disconnect for being idle (Bully)
-//kmWrite32(0x80521408, 0x38000000);
-//kmWrite32(0x8053EF6C, 0x38000000);
-//kmWrite32(0x8053F0B4, 0x38000000);
-//kmWrite32(0x8053F124, 0x38000000);
+//No disconnect for being idle (Bully): each of these keeps an idle frame counter at 0 (addi r0, r3, 1 -> li r0, 0)
+kmWrite32(0x80521408, 0x38000000);
+kmWrite32(0x8053EF6C, 0x38000000);
+kmWrite32(0x8053F0B4, 0x38000000);
+kmWrite32(0x8053F124, 0x38000000);
 
 static bool IsWiFiMenuSection(SectionId id) {
     switch (id) {
