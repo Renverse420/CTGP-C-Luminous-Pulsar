@@ -253,9 +253,13 @@ void ExtendedTeamManager::VotePageSync() {
     memcpy(this->players, newPlayers, sizeof(ExtendedTeamPlayer) * 12);
 }
 
+bool ExtendedTeamManager::IsOfflineEnabled() {
+    return Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED;
+}
+
 void ExtendedTeamManager::ConfigureOfflineTeams() {
     RacedataScenario &scenario = Racedata::sInstance->racesScenario;
-    const u8 playersSetting = Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_EXTENDEDTEAMS, SCROLL_EXTENDEDTEAMSPLAYERS);
+    const u8 playersSetting = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_EXTENDEDTEAMSPLAYERS);
     u32 playersPerTeam = 2;
     switch (playersSetting) {
         case EXTENDEDTEAMS_PLAYERS_3:

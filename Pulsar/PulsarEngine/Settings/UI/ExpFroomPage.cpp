@@ -57,11 +57,8 @@ void ExpFroom::OnActivate() {
     ExpWFCModeSel::ClearModeContexts();
     System::sInstance->netMgr.region = 0x29C;
     FriendRoom::OnActivate();
-    /*
-        Senza questo lo stato resta su DONE dopo la prima gara: rientrando nella pagina
-        squadre, BeforeControlUpdate vede IsDoneStatus e fa partire subito la gara, che
-        con nextPageId = PAGE_CHARACTER_SELECT si vede come un salto ai personaggi.
-    */
+    //Without this the extended teams state stays DONE after the first race: coming back to the teams page, BeforeControlUpdate would
+    //see it and start the race at once, which shows as a jump to the character select
     if(ExtendedTeamManager::sInstance != nullptr) ExtendedTeamManager::sInstance->Reset();
 }
 void ExpFroom::ExtOnButtonSelect(PushButton& button, u32 hudSlotId) {
@@ -84,7 +81,7 @@ void ExpFroom::OnSettingsButtonClick(PushButton& button, u32 hudSlotId) {
 
 void ExpFroom::OnTeamsButtonClick(PushButton& button, u32 hudSlotId) {
     this->areControlsHidden = true;
-    if(Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_EXTENDEDTEAMS, RADIO_EXTENDEDTEAMSENABLED) == EXTENDEDTEAMS_ENABLED) {
+    if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED) {
         this->AddPageLayer(static_cast<PageId>(PULPAGE_EXTENDEDTEAMSELECT), 0);
     }
     else {

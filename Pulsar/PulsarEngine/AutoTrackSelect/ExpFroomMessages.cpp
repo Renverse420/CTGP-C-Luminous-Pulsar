@@ -141,7 +141,7 @@ u32 CorrectModeButtonsBMG(const RKNet::ROOMPacket& packet) {
             Read from the settings and not from the context: this is the host's own button,
             drawn before any ROOM packet has gone out, so the context is still empty here.
         */
-        const bool isExtendedTeams = settings.GetUserSettingValue(Settings::SETTINGSTYPE_EXTENDEDTEAMS, RADIO_EXTENDEDTEAMSENABLED) == EXTENDEDTEAMS_ENABLED;
+        const bool isExtendedTeams = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED;
 
         if (isOTT && isKO) {
             bmgId = BMG_PLAY_OTTKO;

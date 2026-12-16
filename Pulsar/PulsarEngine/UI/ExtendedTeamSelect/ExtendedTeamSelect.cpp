@@ -5,6 +5,7 @@
 #include <MarioKartWii/System/random.hpp>
 #include <Network/GPReport.hpp>
 #include <core/nw4r/ut/Misc.hpp>
+#include <core/nw4r/lyt/Picture.hpp>
 
 
 namespace Pulsar {
@@ -349,6 +350,42 @@ void ExtendedTeamSelect::UpdatePlayerTeamByAID(u8 aid, u8 playerIdOnConsole, Ext
     }
 }
 
+/*
+    The team rows of Check Members (the VR page: MenuOther's control/blyt/common_w100_earth_mii_point_wifi), the vote (MenuOther's
+    control/blyt/common_w058_vote) and the team select (UIAssets' button/blyt/common_w100_earth_mii_point_wifi, Retro Rewind's) all
+    show the team as a band (black_parts_r_l and _r_r) under the row's stripes (line_t and line_t_00), fading out to the row's ends.
+    The pack's own two layouts make the stripes dark, (45, 45, 45) at 221/255 on Check Members and (107, 107, 107) at 160 on the vote
+    (Retro Rewind's team select row has them white at 30), so a team showed as thin dark lines. The stripes are let through about a
+    quarter as strong, the band keeps some color at the row's ends, and the row's top and bottom lines (bou_t, bou_t_00) take the team
+    color too. None of these layouts' animations touch those panes.
+*/
+static const u8 teamRowStripesAlpha = 70;
+static const u8 teamRowBandEndAlpha = 140; //the band's alpha at the row's ends (it's 255 in the middle)
+
+static void BrightenTeamRow(LayoutUIControl &row, u8 r, u8 g, u8 b) {
+    const char *const stripes[2] = {"line_t", "line_t_00"};
+    for (int i = 0; i < 2; ++i) {
+        nw4r::lyt::Pane *pane = row.layout.GetPaneByName(stripes[i]);
+        if (pane != nullptr) pane->alpha = teamRowStripesAlpha;
+    }
+    //vertex colors: top left, top right, bottom left, bottom right; each half of the band fades out toward its row end
+    nw4r::lyt::Picture *right = static_cast<nw4r::lyt::Picture *>(row.layout.GetPaneByName("black_parts_r_r"));
+    if (right != nullptr) right->vertexColours[1].a = right->vertexColours[3].a = teamRowBandEndAlpha;
+    nw4r::lyt::Picture *left = static_cast<nw4r::lyt::Picture *>(row.layout.GetPaneByName("black_parts_r_l"));
+    if (left != nullptr) left->vertexColours[0].a = left->vertexColours[2].a = teamRowBandEndAlpha;
+
+    const char *const lines[2] = {"bou_t", "bou_t_00"};
+    for (int i = 0; i < 2; ++i) {
+        nw4r::lyt::Pane *pane = row.layout.GetPaneByName(lines[i]);
+        if (pane == nullptr) continue;
+        nw4r::lyt::Material *mat = pane->GetMaterial();
+        mat->tevColours[1].r = r;
+        mat->tevColours[1].g = g;
+        mat->tevColours[1].b = b;
+        mat->tevColours[1].a = 255;
+    }
+}
+
 const void ExtendedTeamSelect::ChangeVRButtonColors(LayoutUIControl &button, ExtendedTeamID team) {
     button.SetPaneVisibility("blue_null", false);
     button.SetPaneVisibility("red_null", true);
@@ -368,6 +405,8 @@ const void ExtendedTeamSelect::ChangeVRButtonColors(LayoutUIControl &button, Ext
         teamColor1->tevColours[i].b = teamColor2->tevColours[i].b = b;
         teamColor1->tevColours[i].a = teamColor2->tevColours[i].a = 255;
     }
+
+    BrightenTeamRow(button, r, g, b);
 }
 
 struct InternalTeamColor {
