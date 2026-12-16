@@ -94,6 +94,14 @@ int GetTrackVariantBMGId(PulsarId pulsarId, u8 variantIdx) {
     return BMG_TRACKS + VARIANT_TRACKS_BASE + (realId << 4) + static_cast<u32>(variantIdx);
 }
 
+int GetTrackAuthorBMGId(u32 trackBmgId) {
+    if (trackBmgId < BMG_TRACKS) return BMG_NINTENDO;
+    if (trackBmgId < BMG_TRACKS + VARIANT_TRACKS_BASE) return trackBmgId + BMG_AUTHORS - BMG_TRACKS;
+    const u32 key = trackBmgId - (BMG_TRACKS + VARIANT_TRACKS_BASE); //(trackIdx << 4) + variantIdx
+    if ((key & 0xF) == 0) return BMG_AUTHORS + (key >> 4); //the main version: the track's own author
+    return VARIANT_AUTHORS + key;
+}
+
 /*
     Same as GetTrackBMGId(id, false), except the variant comes from the caller instead of
     from GetCurVariantIdx(). Online that matters: GetCurVariantIdx() is what *this* console

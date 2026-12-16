@@ -16,6 +16,14 @@ namespace UI {
 */
 static const u32 VARIANT_TRACKS_BASE = 0x400000;
 
+/*
+    The authors the pack creator writes with those names: a variant's (1 and up) at VARIANT_AUTHORS + (trackIdx << 4) + variantIdx,
+    an absolute id (0x520000 for the first variant of track 0). A track's main version keeps its author at BMG_AUTHORS + trackIdx, as a
+    track without variants does.
+*/
+static const u32 VARIANT_AUTHORS = 0x520000;
+
+int GetTrackAuthorBMGId(u32 trackBmgId); //the author of a name GetTrackBMGId and the like give; BMG_NINTENDO for the game's tracks
 int GetTrackBMGId(PulsarId pulsarId, bool useCommonName);
 int GetTrackVariantBMGId(PulsarId pulsarId, u8 variantIdx);
 int GetTrackBMGIdForVariant(PulsarId pulsarId, u8 variantIdx);
