@@ -100,7 +100,8 @@ private:
     bool areGhostsSaving; //0x34
     u8 variantIdx; //0x35
     s32 expertEntryNum; //0x38
-    u32 reservedPadding[5];
+    u32 bestGhostIndex; //0x3c the saved ghost of the leaderboard's first time, 0xFF if there is none
+    u32 reservedPadding[4];
 
     alignas(0x40) RKG rkg; //0x80 aligned for file operations
     Leaderboard leaderboard; //aligned for file operations
