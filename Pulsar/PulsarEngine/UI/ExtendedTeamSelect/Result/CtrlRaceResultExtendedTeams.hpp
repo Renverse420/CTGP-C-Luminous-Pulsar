@@ -15,6 +15,7 @@ public:
 
     void Load(ExtendedTeamID teamID, int numTeams, int teamIdx);
     bool IsResultAnimDone() const;
+    void SetTeamPoint(); //the team's total (textInfo's intToPass[0]) above its players
 
     ExtendedTeamID teamId;
     CtrlRaceResultTeam::Player players[6];
@@ -25,6 +26,12 @@ public:
     Text::Info textInfo;
     float currentScore;
     u32 teamScore;
+
+    //the total in the game's number font in the team's color, as the battle point counter (2026-12-14): numberFont false, the plain
+    //digits tinted in the team's color as before (when there was no memory for the recolored copy). numbers: the race's copy for the
+    //team (shared with the point counters), none for red and blue
+    TeamNumbers* numbers;
+    bool numberFont;
 };
 
 }  // namespace UI

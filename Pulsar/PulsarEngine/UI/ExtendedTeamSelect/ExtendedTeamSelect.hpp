@@ -6,9 +6,29 @@
 #include <UI/UI.hpp>
 #include <UI/ToggleControls.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
+#include <core/rvl/gx/GXStruct.hpp>
 
 namespace Pulsar {
 namespace UI {
+
+//a team's color in the game's number font (ExtendedTeamBattle.cpp): the red and blue teams use its red and blue fonts (messages 1900
+//and 1901: the number in intToPass[0]), the other colors a copy of the blue font's picture sheets recolored for them. One copy per
+//team for a whole race (2026-12-14: it was one per control), shared by every control showing that team's points: the battle point
+//counters with their +1/-1 and the team totals
+struct TeamNumbers {
+    u8* image; //the copy (96 KB, after this struct in the same block of the race's MEM2 heap)
+    u32 size;
+    ExtendedTeamID team; //whose color it gets
+    bool isRecolored; //at the first message shown with it
+    GX::TexObj texObjs[3];
+};
+static const u32 BMG_RED_NUMBER = 1900;
+static const u32 BMG_BLUE_NUMBER = 1901;
+//while a race loads (its heap takes no allocations later): the race's copy for a team, made for the first control that asks; nullptr
+//for red, blue, no team, or no room
+TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control);
+//after each message in the blue number font: the control's glyphs on the team's copy (recolored the first time); false if it can't
+bool ShowTeamNumbers(LayoutUIControl& control, TeamNumbers* numbers, ExtendedTeamID team);
 
 class ExtendedTeamSelect : public Pages::MenuInteractable {
 public:
@@ -46,8 +66,10 @@ public:
     void UpdatePlayerTeam(u32 idx, ExtendedTeamID team);
     void UpdatePlayerTeamByAID(u8 aid, u8 playerIdOnConsole, ExtendedTeamID team);
 
+    //A team is its color (ExtendedTeamID). Offline, at a series' start, six different teams at random among all 15 (RandomizeTeamColors):
+    //GetOfflineTeam(n) is the series' team n (n: a player's index / Offline Team Size), TEAM_COUNT past the sixth
     static void RandomizeTeamColors();
-    static void ResetTeamColors();
+    static ExtendedTeamID GetOfflineTeam(u32 idx);
     static void GetTeamColor(ExtendedTeamID team, u8 &r, u8 &g, u8 &b);
 
 private:

@@ -17,7 +17,7 @@ static void ResetTeamPlayer(ExtendedTeamPlayer &player, u32 index) {
     player.playerIdOnConsole = 0xFF;
     player.active = 0;
     player.done = 0;
-    player.team = static_cast<ExtendedTeamID>(index % TEAM_COUNT);
+    player.team = static_cast<ExtendedTeamID>(index % USUAL_TEAM_COUNT); //one of the old six to start with
 }
 
 ExtendedTeamManager::ExtendedTeamManager() {
@@ -288,14 +288,35 @@ void ExtendedTeamManager::ConfigureOfflineTeams() {
         playerOrder[other] = player;
     }
 
-    for (u32 i = 0; i < scenario.playerCount; ++i) {
-        this->SetPlayerIndexes(i, playerOrder[i], 0xFF, 0xFF);
-        this->SetPlayerTeam(i, static_cast<ExtendedTeamID>(i / playersPerTeam));
-    }
-
+    //a series' teams: at its start, six different colors at random among all of them, kept for its races
     if (scenario.settings.raceNumber == 0) {
         ExtendedTeamSelect::RandomizeTeamColors();
     }
+
+    for (u32 i = 0; i < scenario.playerCount; ++i) {
+        this->SetPlayerIndexes(i, playerOrder[i], 0xFF, 0xFF);
+        this->SetPlayerTeam(i, ExtendedTeamSelect::GetOfflineTeam(i / playersPerTeam));
+    }
+}
+
+bool ExtendedTeamManager::AreTeamsRegular() {
+    //how many players a team may have for the regular page, by how many teams are in play (0 or 1 team: never; more than 6: never)
+    static const u8 maxPlayersPerTeam[USUAL_TEAM_COUNT + 1] = { 0, 0, 6, 4, 3, 2, 2 };
+    if (sInstance == nullptr) return false;
+    const RacedataScenario &scenario = Racedata::sInstance->racesScenario;
+    u8 players[TEAM_COUNT];
+    for (u32 t = 0; t < TEAM_COUNT; ++t) players[t] = 0;
+    u32 teamCount = 0;
+    for (u32 i = 0; i < scenario.playerCount; ++i) {
+        const ExtendedTeamID team = sInstance->GetPlayerTeam(i);
+        if (team >= TEAM_COUNT) continue;
+        if (players[team]++ == 0) ++teamCount;
+    }
+    if (teamCount > USUAL_TEAM_COUNT) return false;
+    for (u32 t = 0; t < TEAM_COUNT; ++t) {
+        if (players[t] > maxPlayersPerTeam[teamCount]) return false;
+    }
+    return true;
 }
 
 void ExtendedTeamManager::Reset() {
@@ -304,7 +325,6 @@ void ExtendedTeamManager::Reset() {
     this->lastUpdateTimer.isActive = false;
     this->waitingTimer.isActive = false;
     this->hasFriendRoomStarted = false;
-    ExtendedTeamSelect::ResetTeamColors();
 }
 
 void ExtendedTeamManager::ResetPlayers() {

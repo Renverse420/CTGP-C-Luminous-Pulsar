@@ -15,6 +15,7 @@
 #include <MarioKartWii/UI/Page/Menu/MainMenu.hpp>
 #include <Dolphin/DolphinIOS.hpp>
 #include <UI/OnlineModePopup.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <Network/OnlineMode.hpp>
 
 
@@ -81,7 +82,10 @@ kmWritePointer(0x808da0f4, MainMenuOnResume); //Pages::MainMenu's vtable, OnResu
 static void FixStartMessageFroom(CtrlRaceWifiStartMessage* startMsg, u32 bmgId, Text::Info* info) {
     const SectionMgr* sectionMgr = SectionMgr::sInstance;
     const SectionId id = sectionMgr->curSection->sectionId;
-    if (id == SECTION_P1_WIFI_FRIEND_VS || id == SECTION_P1_WIFI_FRIEND_TEAMVS
+    //an Extended Teams battle plays in the friend VS section (UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp): the game's text for a battle,
+    //as its battle sections have it ("Balloon Battle" 1445, "Coin Runners" 1446)
+    if (UI::ExtendedTeamManager::IsBattleActivated()) bmgId = Racedata::sInstance->racesScenario.settings.battleType == BATTLE_BALLOON ? 1445 : 1446;
+    else if (id == SECTION_P1_WIFI_FRIEND_VS || id == SECTION_P1_WIFI_FRIEND_TEAMVS
         || id == SECTION_P2_WIFI_FRIEND_VS || id == SECTION_P2_WIFI_FRIEND_TEAMVS) {
         const System* system = System::sInstance;
         const u32 raceNumber = sectionMgr->sectionParams->onlineParams.currentRaceNumber + 1;

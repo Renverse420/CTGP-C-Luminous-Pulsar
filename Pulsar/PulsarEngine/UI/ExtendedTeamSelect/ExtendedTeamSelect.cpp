@@ -135,12 +135,13 @@ void ExtendedTeamSelect::BeforeControlUpdate() {
         savedTeams[i][0] = this->manager->GetPlayerTeamByAID(i, 0);
         savedTeams[i][1] = this->manager->GetPlayerTeamByAID(i, 1);
 
+        //nobody's team yet: one of the old six, as before the other colors came (the arrow goes through all of them)
         if (savedTeams[i][0] == TEAM_COUNT) {
-            savedTeams[i][0] = (ExtendedTeamID)(i % TEAM_COUNT);
+            savedTeams[i][0] = (ExtendedTeamID)(i % USUAL_TEAM_COUNT);
         }
 
         if (savedTeams[i][1] == TEAM_COUNT) {
-            savedTeams[i][1] = (ExtendedTeamID)(i % TEAM_COUNT);
+            savedTeams[i][1] = (ExtendedTeamID)(i % USUAL_TEAM_COUNT);
         }
     }
 
@@ -409,64 +410,45 @@ const void ExtendedTeamSelect::ChangeVRButtonColors(LayoutUIControl &button, Ext
     BrightenTeamRow(button, r, g, b);
 }
 
-struct InternalTeamColor {
-    u8 color[3];
-    u8 text1[3];  // Lighter color
-    u8 text2[3];  // Darker color
+//the team screens' colors, by team (ExtendedTeamID: a team is its color). The six old ones as they were; the others (asked 2026-12-14:
+//more team colors) with the HUD color presets' names, in values that show as a team
+static const u8 TEAM_COLORS[TEAM_COUNT][3] = {
+    {255, 0, 0}, //Red
+    {33, 33, 33}, //Black, #212121
+    {255, 255, 0}, //Yellow
+    {0, 255, 0}, //Green
+    {0, 64, 255}, //Blue
+    {185, 242, 255}, //Diamond, #B9F2FF
+    {255, 255, 255}, //White
+    {255, 140, 0}, //Orange
+    {144, 0, 255}, //Purple
+    {255, 105, 180}, //Pink
+    {128, 128, 0}, //Olive, #808000 (magenta until Beta 57)
+    {0, 224, 255}, //Cyan
+    {202, 155, 255}, //Lavender
+    {212, 175, 55}, //Gold
+    {80, 200, 120} //Emerald
 };
 
-static const InternalTeamColor TEAM_COLORS[TEAM_COUNT] = {
-    {// TEAM_RED
-     {255, 0, 0},
-     {230, 70, 0},
-     {180, 30, 0}},
-    {// TEAM_ORANGE
-     {255, 165, 0},
-     {255, 165, 0},
-     {255, 165, 0}},
-    {// TEAM_YELLOW
-     {255, 255, 0},
-     {255, 255, 0},
-     {255, 255, 0}},
-    {// TEAM_GREEN
-     {0, 255, 0},
-     {0, 255, 0},
-     {0, 255, 0}},
-    {// TEAM_BLUE
-     {0, 64, 255},
-     {0, 180, 255},
-     {80, 80, 255}},
-    {// TEAM_PURPLE
-     {128, 0, 128},
-     {128, 0, 128},
-     {128, 0, 128}
+//offline: the series' teams, six different ones at random among all of them (RandomizeTeamColors); the Offline Team Size setting's
+//first team is offlineTeams[0], the next offlineTeams[1]... (ExtendedTeamManager::ConfigureOfflineTeams)
+static ExtendedTeamID offlineTeams[USUAL_TEAM_COUNT] = { TEAM_RED, TEAM_BLACK, TEAM_YELLOW, TEAM_GREEN, TEAM_BLUE, TEAM_DIAMOND };
 
-    }};
-
-static ExtendedTeamID teamColors[TEAM_COUNT] = {
-    TEAM_RED,
-    TEAM_ORANGE,
-    TEAM_YELLOW,
-    TEAM_GREEN,
-    TEAM_BLUE,
-    TEAM_PURPLE};
-
-void ExtendedTeamSelect::ResetTeamColors() {
-    for (u32 i = 0; i < TEAM_COUNT; ++i) {
-        teamColors[i] = static_cast<ExtendedTeamID>(i);
+void ExtendedTeamSelect::RandomizeTeamColors() {
+    ExtendedTeamID all[TEAM_COUNT];
+    for (u32 t = 0; t < TEAM_COUNT; ++t) all[t] = static_cast<ExtendedTeamID>(t);
+    Random random;
+    for (u32 i = 0; i < USUAL_TEAM_COUNT; ++i) { //the first six of a random order
+        const u32 other = i + random.NextLimited(TEAM_COUNT - i);
+        const ExtendedTeamID team = all[i];
+        all[i] = all[other];
+        all[other] = team;
+        offlineTeams[i] = all[i];
     }
 }
 
-void ExtendedTeamSelect::RandomizeTeamColors() {
-    ExtendedTeamSelect::ResetTeamColors();
-
-    Random random;
-    for (u32 i = TEAM_COUNT; i > 1; --i) {
-        const u32 other = random.NextLimited(i);
-        const ExtendedTeamID color = teamColors[i - 1];
-        teamColors[i - 1] = teamColors[other];
-        teamColors[other] = color;
-    }
+ExtendedTeamID ExtendedTeamSelect::GetOfflineTeam(u32 idx) {
+    return idx < USUAL_TEAM_COUNT ? offlineTeams[idx] : TEAM_COUNT;
 }
 
 void ExtendedTeamSelect::GetTeamColor(ExtendedTeamID team, u8 &r, u8 &g, u8 &b) {
@@ -475,9 +457,9 @@ void ExtendedTeamSelect::GetTeamColor(ExtendedTeamID team, u8 &r, u8 &g, u8 &b) 
         g = 0;
         b = 0;
     } else {
-        r = TEAM_COLORS[teamColors[team]].color[0];
-        g = TEAM_COLORS[teamColors[team]].color[1];
-        b = TEAM_COLORS[teamColors[team]].color[2];
+        r = TEAM_COLORS[team][0];
+        g = TEAM_COLORS[team][1];
+        b = TEAM_COLORS[team][2];
     }
 }
 

@@ -269,8 +269,18 @@ void ExpFroom::AfterControlUpdate() {
         this->teamsButton.isHidden = teamHidden;
         this->teamsButton.manipulator.inaccessible = teamHidden;
     }
-    this->kickButton.isHidden = this->teamsButton.isHidden;
-    this->kickButton.manipulator.inaccessible = this->teamsButton.isHidden;
+    //Team VS is gone (2026-12-14): teams are Extended Teams', or a battle's red and blue (TeamSelect's page sets those too); none for the
+    //worldwide starts, which leave the room
+    const Settings::Mgr& settings = Settings::Mgr::Get();
+    const u8 hostMode = settings.GetHostGameMode();
+    const bool hasTeams = hostMode != HOSTGAMEMODE_WORLDWIDE
+        && (hostMode == HOSTGAMEMODE_BATTLE
+            || settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED);
+    const bool teamsHidden = hidden || hostButtonsHidden || !hasTeams;
+    this->teamsButton.isHidden = teamsHidden;
+    this->teamsButton.manipulator.inaccessible = teamsHidden;
+    this->kickButton.isHidden = hidden || hostButtonsHidden;
+    this->kickButton.manipulator.inaccessible = hidden || hostButtonsHidden;
 
     //the host's Game Mode: the host's own setting (the Game Mode scroller takes effect at once), or what the host's packets say
     const RKNet::Controller* controller = RKNet::Controller::sInstance;

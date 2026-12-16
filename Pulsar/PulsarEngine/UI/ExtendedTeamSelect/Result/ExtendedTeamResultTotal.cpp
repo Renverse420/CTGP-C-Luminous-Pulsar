@@ -5,15 +5,13 @@ namespace Pulsar {
 namespace UI {
 
 PageId ExtendedTeamResultTotal::GetNextPage() const {
-    SectionId currentId = SectionMgr::sInstance->curSection->sectionId;
-    if ((currentId != SECTION_P1_WIFI_FRIEND_VS) && (currentId != SECTION_P1_WIFI_FRIEND_BALLOON) && (currentId != SECTION_P1_WIFI_FRIEND_COIN) && (currentId != SECTION_P1_WIFI_FRIEND_TEAMVS)) {
-        if (currentId != SECTION_GP) {
-            return PAGE_VS_RACEENDMENU;
-        }
-        return PAGE_GP_ENDMENU;
-    }
-
-    return PAGE_WIFI_VS_RESULTS;
+    const SectionId currentId = SectionMgr::sInstance->curSection->sectionId;
+    //every friend room race section: the two-player ones were missing, and got the offline end menu, a page their sections don't have
+    if (currentId >= SECTION_P1_WIFI_FRIEND_VS && currentId <= SECTION_P2_WIFI_FRIEND_COIN) return PAGE_WIFI_VS_RESULTS;
+    //an offline battle's own end menus, as after its results (BattleLeaderboardTotal::GetNextPage)
+    if (currentId >= SECTION_P1BATTLE && currentId <= SECTION_P4BATTLE) return ExtendedTeamManager::GetOfflineBattleEndMenu();
+    if (currentId != SECTION_GP) return PAGE_VS_RACEENDMENU;
+    return PAGE_GP_ENDMENU;
 }
 
 void ExtendedTeamResultTotal::OnInit() {
@@ -27,15 +25,19 @@ void ExtendedTeamResultTotal::OnInit() {
 
     for (int i = 0; i < scenario.playerCount; i++) {
         ExtendedTeamID team = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
+        if (team >= TEAM_COUNT) continue;
         if (!teamPresent[team]) {
             teamCount++;
             teamPresent[team] = true;
         }
     }
+    //teams this page doesn't fit (more than its layouts have, or too many players in one): the irregular page shows them, so nothing is
+    //made here, no team totals' copies of the number font either (ExtendedTeamManager::AreTeamsRegular, as GetNextPage decides)
+    if (teamCount > maxTeams || !ExtendedTeamManager::AreTeamsRegular()) teamCount = 0;
 
     int controlLoadedCount = 0;
     this->InitControlGroup(teamCount);
-    for (int i = 0; i < TEAM_COUNT; i++) {
+    for (int i = 0; i < TEAM_COUNT && controlLoadedCount < teamCount; i++) {
         if (!teamPresent[i])
             continue;
 
@@ -47,7 +49,7 @@ void ExtendedTeamResultTotal::OnInit() {
 }
 
 bool ExtendedTeamResultTotal::CanEnd() {
-    for (int i = 0; i < TEAM_COUNT; i++) {
+    for (int i = 0; i < maxTeams; i++) {
         if (this->results[i].IsResultAnimDone()) {
             return true;
         }

@@ -4,15 +4,13 @@ namespace Pulsar {
 namespace UI {
 
 PageId ExtendedTeamResultIrregularTotal::GetNextPage() const {
-    SectionId currentId = SectionMgr::sInstance->curSection->sectionId;
-    if ((currentId != SECTION_P1_WIFI_FRIEND_VS) && (currentId != SECTION_P1_WIFI_FRIEND_BALLOON) && (currentId != SECTION_P1_WIFI_FRIEND_COIN) && (currentId != SECTION_P1_WIFI_FRIEND_TEAMVS)) {
-        if (currentId != SECTION_GP) {
-            return PAGE_VS_RACEENDMENU;
-        }
-        return PAGE_GP_ENDMENU;
-    }
-
-    return PAGE_WIFI_VS_RESULTS;
+    const SectionId currentId = SectionMgr::sInstance->curSection->sectionId;
+    //every friend room race section, the two-player ones too (as ExtendedTeamResultTotal)
+    if (currentId >= SECTION_P1_WIFI_FRIEND_VS && currentId <= SECTION_P2_WIFI_FRIEND_COIN) return PAGE_WIFI_VS_RESULTS;
+    //an offline battle's own end menus, as after its results (BattleLeaderboardTotal::GetNextPage)
+    if (currentId >= SECTION_P1BATTLE && currentId <= SECTION_P4BATTLE) return ExtendedTeamManager::GetOfflineBattleEndMenu();
+    if (currentId != SECTION_GP) return PAGE_VS_RACEENDMENU;
+    return PAGE_GP_ENDMENU;
 }
 
 void ExtendedTeamResultIrregularTotal::OnInit() {
@@ -61,6 +59,7 @@ void ExtendedTeamResultIrregularTotal::FillRows() {
 
     for (int i = 0; i < menuScenario.playerCount; i++) {
         ExtendedTeamID team = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
+        if (team >= TEAM_COUNT) continue;
         if (!scores[team].present) {
             teamCount++;
             scores[team].present = true;

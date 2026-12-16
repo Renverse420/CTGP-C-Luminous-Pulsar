@@ -1503,6 +1503,13 @@ GetRuntimeTypeInfo__12CtrlRaceBaseCFv = 0x807ec8ec
 IsOnlineVS__12CtrlRaceTimeFRC8Racedata = 0x807f83a4
 __vt__12CtrlRaceBase = 0x808d3a98
 
+#ObjBalloon (a battle balloon; declared in ExtendedTeamBattle.cpp)
+__ct__10ObjBalloonFUcUc = 0x8086e224
+
+#CtrlRaceBattleTotalPoint
+Load__24CtrlRaceBattleTotalPointFv = 0x807ed9e8
+Load__19CtrlRaceBattlePointFPCcUc = 0x807ed1f0
+
 #CtrlRace2DMap
 __vt__19CtrlRace2DMapObject = 0x808d3900
 LoadPictureLayout__15LayoutUIControlFPCcPCc = 0x8063d9c0
@@ -1790,6 +1797,7 @@ OnDeactivate__Q25Pages14SELECTStageMgrFv = 0x80650214
 BeforeControlUpdate__Q25Pages14SELECTStageMgrFv = 0x80650218
 AfterControlUpdate__Q25Pages14SELECTStageMgrFv = 0x80650274
 GetInstructionBmgId__Q25Pages14SELECTStageMgrCFv = 0x80650be0
+IsPublicBattle__Q25Pages14SELECTStageMgrFv = 0x80650af4
 PrepareRace__Q25Pages14SELECTStageMgrFv = 0x80650e24
 UpdateOnlineParams__Q25Pages14SELECTStageMgrFv = 0x806515cc
 SetModeTypes__Q25Pages14SELECTStageMgrFv = 0x80651854
@@ -2019,6 +2027,7 @@ __dt__Q25Pages8RaceMenuFv = 0x80624b38
 SetNextPage__Q25Pages8RaceMenuF6PageId = 0x8063240c
 GetNextPage__Q25Pages8RaceMenuCFv = 0x80632414
 __ct__Q25Pages8RaceMenuFv = 0x80858ca4
+IsFinalRace__Q25Pages8RaceMenuFv = 0x8085bc10
 OnInit__Q25Pages8RaceMenuFv = 0x80858d60
 OnActivate__Q25Pages8RaceMenuFv = 0x80859a2c
 OnActivate__Q25Pages8RaceMenuFv = 0x80859a2c

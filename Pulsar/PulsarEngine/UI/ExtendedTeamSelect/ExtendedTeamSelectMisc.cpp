@@ -31,6 +31,15 @@ void Racedata_InitRace(Racedata *racedata) {
         ExtendedTeamManager::sInstance->ConfigureOfflineTeams();
         racedata->racesScenario.settings.modeFlags &= ~ExtendedTeamManager::TEAM_MODE_FLAG;
     }
+    //an offline Extended Teams battle: the six teams as in offline Team VS, and nobody in the game's red or blue team in the race, as in
+    //a friend room's, where the vote gives nobody a team (ExtendedTeamBattle.cpp). The menus keep theirs (VSTeamsView_AssignTeams)
+    if (ExtendedTeamManager::IsOfflineBattleActivated()) {
+        ExtendedTeamManager::sInstance->ConfigureOfflineTeams();
+        for (u32 i = 0; i < 12; ++i) racedata->racesScenario.players[i].team = TEAM_NONE;
+    }
+    //an Extended Teams battle has no red and blue teams: with the race's team switch off, the game's item and bump checks protect
+    //nobody (team attack on, ExtendedTeamBattle.cpp)
+    if (ExtendedTeamManager::IsBattleActivated()) racedata->racesScenario.settings.modeFlags &= ~ExtendedTeamManager::TEAM_MODE_FLAG;
 }
 
 kmCall(0x80530878, Racedata_InitRace);
@@ -38,25 +47,32 @@ kmCall(0x80530ef4, Racedata_InitRace);
 kmCall(0x80553c90, Racedata_InitRace);
 kmCall(0x80554ab0, Racedata_InitRace);
 
-//offline Team VS played as extended teams: it skips the red/blue teams screen, so it follows the same setting as IsActivated
+//offline Team VS, Balloon Battle and Coin Runners played as extended teams: they skip the red/blue teams screen, so they follow the same
+//setting as IsActivated
 static bool IsExtendedTeamVSSelected() {
     const RacedataSettings &settings = Racedata::sInstance->menusScenario.settings;
-    return settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG)
-        && ExtendedTeamManager::IsOfflineEnabled();
+    const bool isTeams = (settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG))
+        || settings.gamemode == MODE_BATTLE;
+    return isTeams && ExtendedTeamManager::IsOfflineEnabled();
 }
 
 //VSTeamsView::AssignTeams; upstream called the PAL address 0x8084ffc8 directly, which on the other regions lands in the middle of
 //the function and crashes when a character is picked in offline Team VS or Battle. kmRuntimeAddr gets the region's address
 kmRuntimeUse(0x8084ffc8);
 void VSTeamsView_AssignTeams(Pages::Menu *_this) {
-    if (!IsExtendedTeamVSSelected()) {
+    //a battle still gets the game's red and blue teams here (only their screen is skipped): the battle kart select draws the karts in
+    //the player's team color (BattleKartSelect::OnActivate), and with no team it crashed. The race has no red and blue (Racedata_InitRace)
+    if (!IsExtendedTeamVSSelected() || Racedata::sInstance->menusScenario.settings.gamemode == MODE_BATTLE) {
         reinterpret_cast<void (*)(Pages::Menu *)>(kmRuntimeAddr(0x8084ffc8))(_this);
     }
 }
 kmCall(0x8083e528, VSTeamsView_AssignTeams);
 
+//the teams screen's own next page (VSTeamsView::OnButtonClick): a battle's kart select for a battle
 void CharacterSelect_LoadNextPage(Pages::Menu *_this, PageId pageId, float delay) {
-    if (pageId == PAGE_VS_TEAMS_VIEW && IsExtendedTeamVSSelected()) pageId = PAGE_KART_SELECT;
+    if (pageId == PAGE_VS_TEAMS_VIEW && IsExtendedTeamVSSelected()) {
+        pageId = Racedata::sInstance->menusScenario.settings.gamemode == MODE_BATTLE ? PAGE_BATTLE_KART_SELECT : PAGE_KART_SELECT;
+    }
     _this->LoadNextPageWithDelayById(pageId, delay);
 }
 kmCall(0x8083e54c, CharacterSelect_LoadNextPage);
@@ -139,9 +155,10 @@ kmCall(0x805db1dc, RecvRoomPacket);
 void VotingVRPage_SetControlState(Pages::VR *_this, u32 idx, u32 playerId, Team team, u32 type, bool isLocalPlayer) {
     _this->FillVRControl(idx, playerId, team, type, isLocalPlayer);
     if (ExtendedTeamManager::IsActivated()) {
+        //idx is the row, playerId the player (they differ in the team layout: red rows 0, 2, 4..., blue ones 1, 3, 5...)
         Pages::SELECTStageMgr *selectStageMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
-        u8 aid = selectStageMgr->infos[idx].aid;
-        u8 playerIdOnConsole = selectStageMgr->infos[idx].hudSlotid;
+        u8 aid = selectStageMgr->infos[playerId].aid;
+        u8 playerIdOnConsole = selectStageMgr->infos[playerId].hudSlotid;
 
         ExtendedTeamSelect::ChangeVRButtonColors(_this->vrControls[idx], ExtendedTeamManager::sInstance->GetPlayerTeamByAID(aid, playerIdOnConsole));
     }
@@ -412,6 +429,7 @@ void WiFiVSResults_setCongratulationText(Pages::WiFiVSResults *_this) {
 
         for (int i = 0; i < scenario.playerCount; i++) {
             ExtendedTeamID team = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
+            if (team >= TEAM_COUNT) continue;
             if (!scores[team].present) {
                 teamCount++;
                 scores[team].present = true;
