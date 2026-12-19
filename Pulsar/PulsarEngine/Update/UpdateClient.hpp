@@ -36,6 +36,16 @@ public:
         u32 downloadSize; //0: this pack can't download it
     };
 
+    //What changed in the betas between this one and the newest, newest first (djserver.py's PAST, since Beta 103): the window shows each on a page of
+    //its own after the newest beta's. Only what the server still has, maxOlder at most; a server from before PAST gives none
+    static const u32 maxOlder = 9;
+    struct Note {
+        char name[nameMax + 1];
+        char text[textMax + 1];
+    };
+    static u32 GetOlderCount(); //that came with the news GetNews gives
+    static const Note& GetOlder(u32 index); //0: the beta just before the newest one
+
     enum DownloadState {
         DOWNLOAD_NONE,
         DOWNLOAD_RUNNING,

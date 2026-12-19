@@ -13,7 +13,8 @@ namespace Update {
 The window that tells the player about a newer beta and downloads it (Client, Storage): the game's large message window with one or two of its popup buttons under it. The main
 menu opens it when there is something to say, the license page's button (LicensePage) to ask for the newest beta. What it shows changes in place:
     the check       Cancel, then the news, or OK (this is the newest), or Try Again and Close (no answer)
-    the news        Download, Not Now        (only OK if this pack can't download the beta)
+    the news        Download, Not Now        (only OK if this pack can't download the beta); since Beta 103, when the player missed several betas, what changed
+                    in each of them on a page of its own (Client::GetOlder), with two small arrow buttons at the window's sides
     the progress    Cancel
     how it ended    Restart Now and Later, with a countdown to the restart (Restart), or only OK where the game can't restart itself; Try Again and Close if it didn't work
 It also says when an update didn't start, so that the pack itself is running again (Status in UpdateState.hpp).
@@ -53,6 +54,9 @@ private:
     void ShowProgress();
     void SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info); //0: without it
     void SetText(u32 bmgId, const Text::Info& info);
+    void ShowNotes(); //the news' text, of the page shown
+    void SetPageButtons(bool isShown);
+    void TurnPage(bool isOlder);
     void OnButtonClick(PushButton& button, u32 hudSlotId);
     void OnBackPress(u32 hudSlotId);
     void Choose(bool isFirst);
@@ -62,9 +66,11 @@ private:
     BlackBackControlForMessage backdrops[2];
     MessageWindowControlScaleFade window;
     PushButtonScaleFade buttons[2];
+    PushButtonScaleFade pageButtons[2]; //newer, older: buttonId 2 and 3
     PtmfHolder_2A<UpdatePage, void, PushButton&, u32> onButtonClickHandler;
     PtmfHolder_1A<UpdatePage, void, u32> onBackPressHandler;
     View view;
+    u32 notePage; //0: the newest beta's
     u32 shownDone; //the progress on the screen
     u32 viewFrames; //since the view came up
     bool isClosing;

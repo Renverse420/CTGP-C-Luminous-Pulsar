@@ -83,7 +83,8 @@ enum MessageType {
     MESSAGE_ROOTIS = 8,
     MESSAGE_GET = 9,
     MESSAGE_PART = 10,
-    MESSAGE_GONE = 11
+    MESSAGE_GONE = 11,
+    MESSAGE_PAST = 16 //a beta's number follows: the server answers with that beta's announcement (NEWS) or NONE
 };
 struct Header {
     u32 magic; //'PULU'
@@ -211,6 +212,9 @@ static u32 ownNumber = 0;
 static u32 newNumber = 0;
 static volatile u32 downloadedNumber = 0;
 static Client::News news;
+static Client::Note older[Client::maxOlder]; //the betas between this one and the newest, newest first
+static u32 olderCount = 0;
+static u32 askedNumber = 0; //the beta PAST asks about
 
 static volatile Client::DownloadState downloadState = Client::DOWNLOAD_NONE;
 static volatile u32 downloadDone = 0;
@@ -279,16 +283,20 @@ static u32 Receive(Work& work, u32 ms) {
     return size;
 }
 
-//Asks again every 1.5 seconds, for 6, until it gets an answer that this understands
-static bool Ask(Work& work, MessageType type, bool (*understand)(Work& work, const Header& answer)) {
+//Asks again every 1.5 seconds, for waitMs, until it gets an answer that this understands. A value goes after the header (PAST's beta number)
+static bool Ask(Work& work, MessageType type, bool (*understand)(Work& work, const Header& answer), u32 waitMs = 6000, u32 value = 0) {
     memset(work.question, 0, messageSize);
     Header& question = *reinterpret_cast<Header*>(work.question);
     question.magic = 'PULU';
     question.version = 1;
     question.type = type;
     question.nonce = OS::GetTick();
+    if(value != 0) {
+        *reinterpret_cast<u32*>(work.question + sizeof(Header)) = value;
+        question.length = sizeof(u32);
+    }
     const u32 start = GetMs();
-    for(u32 waited = 0, next = 0; waited < 6000 && !isStopAsked; waited = GetMs() - start) {
+    for(u32 waited = 0, next = 0; waited < waitMs && !isStopAsked; waited = GetMs() - start) {
         if(waited >= next) {
             SOSendTo(work.socket, work.question, messageSize, 0, &work.server);
             next += 1500;
@@ -322,6 +330,26 @@ static bool ReadNews(Work& work, const Header& answer) {
     return true;
 }
 
+//An earlier beta's announcement (PAST), signed as the news: NONE, the server no longer has it (or it was never announced)
+static bool ReadPast(Work& work, const Header& answer) {
+    if(answer.type == MESSAGE_NONE) return true;
+    if(answer.type != MESSAGE_NEWS) return false;
+    const u8* data = work.answer + sizeof(Header);
+    const Announcement& said = *reinterpret_cast<const Announcement*>(data);
+    if(answer.length < announcementHeaderSize + RSANUMBYTES || said.magic != 'LUPD' || said.format != 1 || said.zero != 0 || said.number != askedNumber
+        || said.nameLength == 0 || said.nameLength > Client::nameMax || said.textLength > Client::textMax) return false;
+    const u32 signedSize = announcementHeaderSize + said.nameLength + said.textLength;
+    if(answer.length != signedSize + RSANUMBYTES || !IsSigned(work, data, signedSize)) return false;
+    if(olderCount < Client::maxOlder) {
+        Client::Note& note = older[olderCount++];
+        memcpy(note.name, said.said, said.nameLength);
+        note.name[said.nameLength] = '\0';
+        memcpy(note.text, said.said + said.nameLength, said.textLength);
+        note.text[said.textLength] = '\0';
+    }
+    return true;
+}
+
 static u32 GetRegionIndex() {
     switch(*reinterpret_cast<const char*>(0x80000003)) {
         case 'E': return 1;
@@ -352,11 +380,20 @@ static bool IsRightRelease(const Root& root) {
 }
 
 static void Check(Work& work) {
+    olderCount = 0;
     if(!Ask(work, MESSAGE_ASK, &ReadNews)) return;
     hasAnswer = true;
     if(newNumber == 0) return;
     news.downloadSize = 0;
     if(Storage::IsPossible() && Ask(work, MESSAGE_ROOT, &ReadRoot) && IsRightRelease(work.root)) news.downloadSize = work.root.bytes[GetRegionIndex()];
+    //what changed in the betas in between, newest first, 20 questions at most (not every beta is announced). A server from before PAST doesn't answer
+    //the first one: then a second (one question, no second try: a lost answer is a page less), and no more. In Dolphin that second is several
+    //(its network waits in real time), a reason to have the server answer PAST
+    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && olderCount < Client::maxOlder && asked < 20 && !isStopAsked; --number, ++asked) {
+        askedNumber = number;
+        if(!Ask(work, MESSAGE_PAST, &ReadPast, 1000, number)) break;
+    }
+    if(olderCount != 0) OS::Report("Pulsar: update: what changed in %d betas before it\n", olderCount);
     if(!isStopAsked) hasNews = true;
     else hasAnswer = false; //again when the player is back
 }
@@ -720,6 +757,10 @@ const Client::News* Client::GetNews() {
 }
 
 void Client::SetNewsShown() { hasNews = false; }
+
+u32 Client::GetOlderCount() { return olderCount; }
+
+const Client::Note& Client::GetOlder(u32 index) { return older[index < Client::maxOlder ? index : 0]; }
 
 bool Client::StartDownload() {
     downloadDone = 0;

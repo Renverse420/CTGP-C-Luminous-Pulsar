@@ -1,5 +1,6 @@
 #include <core/rvl/OS/OS.hpp>
 #include <core/System/SystemManager.hpp>
+#include <core/nw4r/lyt/Pane.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <PulsarSystem.hpp>
 #include <Update/UpdateClient.hpp>
@@ -20,6 +21,9 @@ static const float windowY = 18.0f;
 static const float buttonScale = 0.52f; //of the game's popup button, which takes the whole width
 static const float buttonY = -118.0f;
 static const float buttonX = 128.0f; //from the middle, when there are two: next to each other, also the chosen one, which is a little larger
+static const float pageButtonScale = 0.85f; //the arrows at the window's sides that turn the news' pages: inside a 4:3 screen, also the chosen one, which is larger
+static const float pageButtonX = 250.0f;
+static const float pageButtonY = 18.0f; //half way up the window: up from a button under it goes to the arrow on its side, left and right go from arrow to arrow
 static const u32 restartSeconds = 5;
 
 static void Widen(wchar_t* to, const char* from) {
@@ -56,7 +60,7 @@ void UpdatePage::OpenCheck(Page& page) {
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isCounting(false), isRestartWanted(false), isLeaving(false) {
+UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isCounting(false), isRestartWanted(false), isLeaving(false) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -74,7 +78,7 @@ void UpdatePage::OnInit() {
     this->manipulatorManager.SetGlobalHandler(BACK_PRESS, this->onBackPressHandler, false, false);
     this->SetTransitionSound(0, 0);
 
-    this->InitControlGroup(5);
+    this->InitControlGroup(7);
     for(int i = 0; i < 2; ++i) { //twice as dark as behind the game's own windows: the buttons are see-through, and the menu has text where they are
         this->AddControl(i, this->backdrops[i], 0);
         this->backdrops[i].Load("message_window", "BlackBack", "BlackBack");
@@ -98,6 +102,17 @@ void UpdatePage::OnInit() {
         this->buttons[i].Load("message_window", "YesNoButton", "Option0Popup", 1, 0, false); //SetButtons places it
         this->buttons[i].buttonId = i;
         this->buttons[i].SetOnClickHandler(this->onButtonClickHandler, 0);
+    }
+    for(int i = 0; i < 2; ++i) {
+        PushButton& button = this->pageButtons[i];
+        this->AddControl(5 + i, button, 0);
+        button.Load(UI::buttonFolder, "TeamArrow", "Arrow0", 1, 0, false); //the team select's arrow, all of it in UIAssets.szs: any menu has it
+        if(i == 0) { //turned round for the left one (mirrored, it isn't drawn: its back would face the screen)
+            nw4r::lyt::Pane* root = button.layout.GetPaneByName("RootPane");
+            if(root != nullptr) root->rotate.z = 180.0f;
+        }
+        button.buttonId = 2 + i;
+        button.SetOnClickHandler(this->onButtonClickHandler, 0);
     }
 }
 
@@ -143,6 +158,58 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
 }
 
 static Client::News shown; //what the window was opened with: GetNews only has it until it is marked as shown
+static Client::Note shownOlder[Client::maxOlder]; //and what changed in the betas before it that the player missed
+static u32 shownOlderCount = 0;
+
+//The page buttons' places: at the window's sides, half way up
+void UpdatePage::SetPageButtons(bool isShown) {
+    const float spread = SystemManager::sInstance->isWideScreen == 1 ? 832.0f / 608.0f : 1.0f;
+    for(int i = 0; i < 2; ++i) {
+        PushButton& button = this->pageButtons[i];
+        button.isHidden = !isShown;
+        button.manipulator.inaccessible = !isShown;
+        button.SetPlayerBitfield(isShown ? 1 : 0);
+        if(!isShown) continue;
+        PositionAndScale& place = button.positionAndscale[0];
+        place.position.x = (i == 0 ? -pageButtonX : pageButtonX) / spread;
+        place.position.y = pageButtonY;
+        place.scale.x = pageButtonScale;
+        place.scale.z = pageButtonScale;
+        button.CalcPositions();
+    }
+}
+
+void UpdatePage::ShowNotes() {
+    wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[16], pageName[Client::nameMax + 1];
+    Text::Info info;
+    info.strings[0] = name;
+    info.strings[1] = ownName;
+    info.strings[2] = text;
+    info.strings[3] = size;
+    info.strings[4] = pageName;
+    Widen(name, shown.name);
+    Client::GetOwnName(ownName);
+    WidenSize(size, shown.downloadSize);
+    if(shownOlderCount == 0) {
+        Widen(text, shown.text);
+        this->SetText(BMG_UPDATE_NEWS, info);
+        return;
+    }
+    const u32 page = this->notePage <= shownOlderCount ? this->notePage : 0;
+    Widen(pageName, page == 0 ? shown.name : shownOlder[page - 1].name);
+    Widen(text, page == 0 ? shown.text : shownOlder[page - 1].text);
+    info.intToPass[0] = page + 1;
+    info.intToPass[1] = shownOlderCount + 1;
+    this->SetText(BMG_UPDATE_NEWS_PAGE, info);
+}
+
+//The right button goes back in time, the left one forward, round and round
+void UpdatePage::TurnPage(bool isOlder) {
+    if(this->view != VIEW_NEWS || shownOlderCount == 0 || this->isClosing) return;
+    const u32 pages = shownOlderCount + 1;
+    this->notePage = (this->notePage + (isOlder ? 1 : pages - 1)) % pages;
+    this->ShowNotes();
+}
 
 void UpdatePage::Show(View view) {
     this->view = view;
@@ -156,8 +223,12 @@ void UpdatePage::Show(View view) {
     const Client::News* news = Client::GetNews();
     if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr) {
         shown = *news;
+        shownOlderCount = Client::GetOlderCount();
+        for(u32 i = 0; i < shownOlderCount; ++i) shownOlder[i] = Client::GetOlder(i);
+        this->notePage = 0;
         Client::SetNewsShown();
     }
+    this->SetPageButtons(view == VIEW_NEWS && shownOlderCount != 0);
     Widen(name, shown.name);
     Client::GetOwnName(ownName);
     Widen(text, shown.text);
@@ -177,7 +248,7 @@ void UpdatePage::Show(View view) {
             break;
         }
         case VIEW_NEWS:
-            this->SetText(BMG_UPDATE_NEWS, info);
+            this->ShowNotes();
             if(shown.downloadSize != 0) this->SetButtons(BMG_UPDATE_DOWNLOAD, BMG_UPDATE_NOTNOW, &info);
             else this->SetButtons(BMG_UPDATE_OK, 0, &info);
             break;
@@ -301,7 +372,10 @@ void UpdatePage::AfterControlUpdate() {
     }
 }
 
-void UpdatePage::OnButtonClick(PushButton& button, u32 hudSlotId) { this->Choose(button.buttonId == 0); }
+void UpdatePage::OnButtonClick(PushButton& button, u32 hudSlotId) {
+    if(button.buttonId >= 2) this->TurnPage(button.buttonId == 3);
+    else this->Choose(button.buttonId == 0);
+}
 
 //B: what the second button does, or the only one
 void UpdatePage::OnBackPress(u32 hudSlotId) {
