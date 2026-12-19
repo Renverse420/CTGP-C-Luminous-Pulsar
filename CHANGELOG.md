@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-16 to 2026-12-18: Luminous Redux Betas 90 to 113
+
+### In-game updater
+- **New betas in the game** (Beta 91): the main menu says once per start of the game that a newer beta is out, and what changed in it. The room server keeps the newest beta's announcement, signed with the pack maker's key (`DirectJoinServer/announce.ps1`, `Announce Beta.bat`).
+- **Download** (Beta 92): the message's Download button gets the code, texts, archives, `Config.pul`, tracks and music from the room server, checked against the signed list, and keeps them on the SD card or NAND. The loader (`loader/update.cpp`) starts the downloaded code. The game's side is in `PulsarEngine/Update/`.
+- The license page's **Check for Updates** button shows which beta is in use and checks again (Beta 95); the code knows its own beta number.
+- After a download the game **restarts itself** (Beta 96), after a 5-second countdown (Beta 104).
+- Downloads can bring **new files and remove files** (new tracks, ghosts); small ones travel in one bundle (Beta 102).
+- A player who missed several betas sees **each missed beta's notes**, page by page (Beta 103).
+- Beta 112: files come over **TCP** (UDP parts when that fails) and a download that was cut off **goes on** where it stopped; the size and time are shown before Download; releases of up to 1 GB, bundled per beta, and a pack skips what it already has; **Use Beta N** goes back to the pack's own beta; notes of up to 20 lines; a **QR code** with a link for a beta that only comes as a zip.
+
+### Online play
+- **Late join** (Betas 109 and 110): join a friend room in the middle of a GP, watch, and play from the next race. Works in every mode: battles, Online TT and team races; KO as a spectator (`DirectJoin/LateJoin.cpp`).
+- Friend room battles have no Host Always Wins (Beta 111).
+- **Direct Connection worldwides for the Discord bot** (Beta 113): a worldwide room's host tells the room server who plays (Mii names, friend codes, VR or BR, voting or racing), and a console that looks alone tells it who it is. The server offers the rooms and the searching players as JSON on its own machine only (`GET /worldwide` on 127.0.0.1:47801). No room keys or addresses are in it.
+
+### Menus and settings
+- **Cup organizer** (Beta 90): the CT Layout popup's Custom and Edit Custom (offline), a CTGP-style page that orders the cups, saved in `LUMLayout.pul`. Its list scrolls with arrows in the tracks' button style (Beta 99).
+- The **speedometer** choices are one scroller (Beta 94).
+- **My Stuff as a setting** (Beta 97). Since Beta 108 textures and music change without a restart; a window offers one when the sound bank or the font would change.
+- BRSAR patching is always on, and skipped for the player's own sound archive; Battle Glitch is back on Menu & Race (Beta 98). Pack Music is always on (Beta 99).
+- **Trophies** for beaten expert ghosts are kept in `Trophy.pul` files in each track's ghost folder (Retro Rewind's format), moved from `Settings.pul` once (Beta 100).
+- **HUD Colors** has a Disabled/Enabled switch (Beta 105).
+- Korean disc: the boot screen is full width in 16:9 (Beta 93).
+
+### Room server (`DirectJoinServer/`)
+- New betas' announcements and files (signed with the pack maker's key), past announcements for players who missed betas, files over TCP on the same port (Beta 112), and the worldwide API for the Discord bot (Beta 113).
+- **Two packs**: Luminous Redux and CTGP Classic, each with its own announcements, files and key. `check_server.py` checks both.
+
 ## 2026-12-16: Luminous Redux update
 
 ### Time trials
