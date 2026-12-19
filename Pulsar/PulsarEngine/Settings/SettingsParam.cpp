@@ -22,7 +22,7 @@ u8 Params::radioCount[Params::pageCount] ={
     0, 8, 8, 0, 0, 6, 0, //menu (not shown), race (Battle Glitch hidden), host, OTT (not shown), KO (not shown), menu 2, HUD colors
     0 //user pages: Extended Teams' old page
 };
-u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 0, 2, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
+u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 0, 3, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
 
 u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (5)
 {
@@ -214,7 +214,9 @@ u16 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCoun
     { 15, 4, 4, HOSTGAMEMODE_COUNT, 0, 0, 0, 0 },
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
-    { 4, 5, 0, 0, 0, 0, 0, 0 }, //Menu2: Offline Team Size (2, 3, 4, 6 players per team), Boot To Retro WFC (Disabled, License 1-4)
+    //Menu2: Offline Team Size (2, 3, 4, 6 players per team), Boot To Retro WFC (Disabled, License 1-4), My Stuff (Disabled, From Pack, CTGP,
+    //CTGP Music Only)
+    { 4, 5, MENUSETTING2_MYSTUFF_COUNT, 0, 0, 0, 0, 0 },
     //HUD colors: Bottom Blue, Green, Red (0 to 255), Bottom's picker (the presets and Custom), then the same for Top
     { 256, 256, 256, Params::hudColorPresetCount + 1, 256, 256, 256, Params::hudColorPresetCount + 1 },
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //Extended Teams' old page

@@ -9,6 +9,7 @@
 #include <IO/IO.hpp>
 #include <IO/RiivoIO.hpp>
 #include <Network/OnlineMode.hpp>
+#include <IO/MyStuff.hpp>
 #include <Update/Restart.hpp>
 #include <Update/UpdateStorage.hpp>
 
@@ -385,7 +386,8 @@ struct Starter {
     Starter() {
         const State* state = Storage::GetActive();
         if(state == nullptr) return;
-        for(u32 i = 0; i < state->fileCount; ++i) entryNums[i] = DVD::ConvertPathToEntryNum(state->files[i].path);
+        //the disc's own files: one of the player's (My Stuff) takes the place of the update's as of the pack's
+        for(u32 i = 0; i < state->fileCount; ++i) entryNums[i] = MyStuff::GetEntryNumWithout(state->files[i].path);
         WriteBranch(kmRuntimeAddr(0x8015e2b8), reinterpret_cast<u32>(&AfterFastOpen), false);
         WriteBranch(kmRuntimeAddr(0x8015e2bc), reinterpret_cast<u32>(&OpenPath), false);
         WriteBranch(kmRuntimeAddr(0x8015e7fc), reinterpret_cast<u32>(&ReadPlace), true);
