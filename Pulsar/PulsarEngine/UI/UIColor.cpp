@@ -14,8 +14,18 @@
 #include <Settings/Settings.hpp>
 #include <IO/MyStuff.hpp>
 
+//ControlManipulator's color functions after their first instruction, which their kmBranch below takes the place of
+extern "C" void GetHudColor2nd(); //805f03e0, ControlManipulator::GetHudColor's second instruction
+extern "C" void GetHudSlotIdColor2nd(); //805f0444, ControlManipulator::GetHudSlotIdColor's
+extern "C" void GetHudSlotIdColorSingle2nd(); //805f04dc, ControlManipulator::GetHudSlotIdColorSingle's
+
 namespace Pulsar {
 namespace UI {
+//HUD Colors, the HUD color page's switch (2026-12-17): Disabled leaves every color below as the game has it
+static bool IsHUDColorOn() {
+    return Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HUDCOLOR, SETTINGHUDCOLOR_RADIO_SWITCH) != HUDCOLORS_DISABLED;
+}
+
 //HUD Color (Top) in hudR/G/B and (Bottom) in hudRR/GG/BB, from the HUD color settings page
 static u8 hudR = 255;
 static u8 hudG = 255;
@@ -64,10 +74,46 @@ void GetHUDColor(void* self, RGBA16* c0, RGBA16* c1) {
     c0->alpha = 0xFD;
 
 }
-kmBranch(0x805f03dc, GetHUDColor);
-kmBranch(0x805f0440, GetHUDColor);
+
+//The game's own colors for menu buttons, from its table of a color set per player (single player first): each function's first
+//instruction, then the rest of it
+static asm void GameGetHudColor(register const void* manipulator, register RGBA16* primary, register RGBA16* secondary) {
+    nofralloc
+    lwz r0, 0x78(r3)
+    b GetHudColor2nd
+}
+
+static asm void GameGetHudSlotIdColor(register u32 hudSlotId, register RGBA16* primary, register RGBA16* secondary) {
+    nofralloc
+    cmpwi r3, 0
+    b GetHudSlotIdColor2nd
+}
+
+//black unless a player's cursor is on the control, then the third color of that player's set
+static asm void GameGetHudSlotIdColorSingle(register const void* manipulator, register RGBA16* color) {
+    nofralloc
+    li r0, 5
+    b GetHudSlotIdColorSingle2nd
+}
+
+//ControlManipulator::GetHudColor (a control's frame, every frame) and GetHudSlotIdColor (a player's): the HUD colors, or the game's
+static void GetManipulatorHUDColor(const void* manipulator, RGBA16* c0, RGBA16* c1) {
+    if (IsHUDColorOn()) GetHUDColor(nullptr, c0, c1);
+    else GameGetHudColor(manipulator, c0, c1);
+}
+kmBranch(0x805f03dc, GetManipulatorHUDColor);
+
+static void GetSlotHUDColor(u32 hudSlotId, RGBA16* c0, RGBA16* c1) {
+    if (IsHUDColorOn()) GetHUDColor(nullptr, c0, c1);
+    else GameGetHudSlotIdColor(hudSlotId, c0, c1);
+}
+kmBranch(0x805f0440, GetSlotHUDColor);
 
 void GetHUDBaseColor(void* self, RGBA16* c) {
+    if (!IsHUDColorOn()) {
+        GameGetHudSlotIdColorSingle(self, c);
+        return;
+    }
     UpdateHUDColor();
     c->red = 0;
     c->green = 0;
@@ -77,6 +123,10 @@ void GetHUDBaseColor(void* self, RGBA16* c) {
 kmBranch(0x805f04d8, GetHUDBaseColor);
 
 void GetHUDRaceColor(nw4r::lyt::Pane* _this, u32 idx, nw4r::ut::Color color) {
+    if (!IsHUDColorOn()) { //the game's color
+        _this->SetVtxColor(idx, color);
+        return;
+    }
     UpdateHUDColor();
     if (idx < 2) {
         color.r = hudR;
@@ -93,8 +143,14 @@ void GetHUDRaceColor(nw4r::lyt::Pane* _this, u32 idx, nw4r::ut::Color color) {
 }
 kmCall(0x807ec1dc, GetHUDRaceColor);
 
-//true when the HUD colors change how the race HUD looks (not both White)
+//true when the HUD colors change how the race HUD looks (not both White, nor HUD Colors off: then hudR to hudBB are White, so that
+//TintMenuBand gives the bands back their white)
 static bool IsHUDTinted() {
+    if (!IsHUDColorOn()) {
+        hudR = hudG = hudB = 255;
+        hudRR = hudGG = hudBB = 255;
+        return false;
+    }
     UpdateHUDColor();
     UpdateHUDColor2();
     return hudR != 255 || hudG != 255 || hudB != 255 || hudRR != 255 || hudGG != 255 || hudBB != 255;
@@ -237,6 +293,80 @@ static void TintMenuBand(const MainLayout& layout) {
     if (isTinted) hasTintedMenuBands = true;
 }
 
+//HUD Colors off: the panes colored below get back the colors the game had given them. Every pane of a layout and name has the colors of
+//the first one met in the section (the section's archives give every copy of a layout the same file): those are kept before this file
+//first changes them, and a pane it colors is marked (PANEFLAG_HUD_TINTED) until they are given back, once. Colors that animations set
+//every frame (the pointer's, a scroller arrow's border, a row name's white color) come back by themselves
+struct SavedColors {
+    const Section* section; //the section they were kept in, nullptr for none yet
+    SectionId sectionId;
+    GX::ColorS10 material[2]; //the material's black and white colors (C0, C1)
+    nw4r::ut::Color pane[4]; //a picture's vertex colors, or a text's top and bottom colors (0 and 1)
+};
+enum RestoredColors {
+    RESTORE_MATERIAL = 1,
+    RESTORE_PANE = 2
+};
+
+static bool IsSavedHere(const SavedColors& saved) {
+    const Section* section = SectionMgr::sInstance->curSection;
+    return saved.section != nullptr && saved.section == section && saved.sectionId == section->sectionId;
+}
+
+//right before a pane is colored: keeps its colors if none of its layout and name have been kept in this section
+static void SaveColors(SavedColors& saved, nw4r::lyt::Pane* pane, bool isText) {
+    if ((pane->flag & PANEFLAG_HUD_TINTED) != 0 || IsSavedHere(saved)) return;
+    const Section* section = SectionMgr::sInstance->curSection;
+    if (section == nullptr) return;
+    const nw4r::lyt::Material* material = pane->GetMaterial();
+    if (material != nullptr) {
+        saved.material[0] = material->tevColours[0];
+        saved.material[1] = material->tevColours[1];
+    }
+    if (isText) {
+        const nw4r::lyt::TextBox* text = static_cast<const nw4r::lyt::TextBox*>(pane);
+        saved.pane[0] = text->color1[0];
+        saved.pane[1] = text->color1[1];
+    }
+    else {
+        const nw4r::lyt::Picture* picture = static_cast<const nw4r::lyt::Picture*>(pane);
+        for (u32 vtx = 0; vtx < 4; ++vtx) saved.pane[vtx] = picture->vertexColours[vtx];
+    }
+    saved.section = section;
+    saved.sectionId = section->sectionId;
+}
+
+static void SetSavedRGB(nw4r::ut::Color& color, const nw4r::ut::Color& from) { //the alphas stay: they were never changed, and some fade
+    color.r = from.r;
+    color.g = from.g;
+    color.b = from.b;
+}
+
+//HUD Colors off: a pane colored here gets its kept colors back (what of them: RestoredColors bits), once
+static void RestoreColors(const SavedColors& saved, nw4r::lyt::Pane* pane, bool isText, u32 what) {
+    if ((pane->flag & PANEFLAG_HUD_TINTED) == 0) return;
+    pane->flag &= ~PANEFLAG_HUD_TINTED;
+    if (!IsSavedHere(saved)) return;
+    nw4r::lyt::Material* material = pane->GetMaterial();
+    if ((what & RESTORE_MATERIAL) != 0 && material != nullptr) {
+        for (u32 i = 0; i < 2; ++i) {
+            material->tevColours[i].r = saved.material[i].r;
+            material->tevColours[i].g = saved.material[i].g;
+            material->tevColours[i].b = saved.material[i].b;
+        }
+    }
+    if ((what & RESTORE_PANE) == 0) return;
+    if (isText) {
+        nw4r::lyt::TextBox* text = static_cast<nw4r::lyt::TextBox*>(pane);
+        SetSavedRGB(text->color1[0], saved.pane[0]);
+        SetSavedRGB(text->color1[1], saved.pane[1]);
+    }
+    else {
+        nw4r::lyt::Picture* picture = static_cast<nw4r::lyt::Picture*>(pane);
+        for (u32 vtx = 0; vtx < 4; ++vtx) SetSavedRGB(picture->vertexColours[vtx], saved.pane[vtx]);
+    }
+}
+
 //Settings rows: the rows of option buttons (RadioButtonControl, in the settings and in the game's VS and battle rules) use
 //common_w023_rule_menu, whose fuchi_pattern is the thin line under the row. The layout's vertex colors tint it (yellow in the game's
 //copy) and nothing changes them, while RadioButtonControl::Update gives the option buttons' frames the HUD colors every frame. The line
@@ -247,11 +377,19 @@ static bool IsRuleRowLayout(const char* layoutName) {
     return strcmp(layoutName, "common_w023_rule_menu") == 0;
 }
 
+static SavedColors savedRuleRowLine;
+
 static void TintRuleRowLine(const MainLayout& layout) {
     nw4r::lyt::Picture* line = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName("fuchi_pattern"));
     if (line == nullptr) return;
     nw4r::lyt::Material* material = line->GetMaterial();
     if (material == nullptr) return;
+    if (!IsHUDColorOn()) {
+        RestoreColors(savedRuleRowLine, line, false, RESTORE_MATERIAL | RESTORE_PANE);
+        return;
+    }
+    SaveColors(savedRuleRowLine, line, false);
+    line->flag |= PANEFLAG_HUD_TINTED;
     UpdateHUDColor();
     UpdateHUDColor2();
     GX::ColorS10& bottom = material->tevColours[0]; //where the pattern is dark
@@ -302,6 +440,7 @@ static const HUDFlash hudFlashes[] = {
     { "common_w044_id_key", "text_light_01", true },
     { "SettingsButton", "text_light_01", true }, //Save and the page buttons
 };
+static SavedColors savedFlashes[sizeof(hudFlashes) / sizeof(hudFlashes[0])];
 
 static void SetRGB(nw4r::ut::Color& color, u8 red, u8 green, u8 blue) { //the alpha stays: the animations fade the flashes with the pane's
     color.r = red;
@@ -340,6 +479,12 @@ static void TintHUDFlashes(const MainLayout& layout) {
         if (strcmp(layout.lytName, flash.layout) != 0) continue;
         nw4r::lyt::Pane* pane = layout.GetPaneByName(flash.pane);
         if (pane == nullptr) continue;
+        if (!IsHUDColorOn()) {
+            RestoreColors(savedFlashes[i], pane, flash.isText, RESTORE_MATERIAL | RESTORE_PANE);
+            continue;
+        }
+        SaveColors(savedFlashes[i], pane, flash.isText);
+        pane->flag |= PANEFLAG_HUD_TINTED;
         if (!isRead) {
             UpdateHUDColor();
             UpdateHUDColor2();
@@ -370,6 +515,7 @@ static const HUDBase hudBases[] = {
     { "RadioButton", "active_base" }, //the settings' option buttons
     { "common_w024_rule_icon", "active_base" }, //the game's option buttons, which RadioButton copies
 };
+static SavedColors savedBases[sizeof(hudBases) / sizeof(hudBases[0])];
 
 static void TintHUDBases(const MainLayout& layout) {
     for (u32 i = 0; i < sizeof(hudBases) / sizeof(hudBases[0]); ++i) {
@@ -377,6 +523,12 @@ static void TintHUDBases(const MainLayout& layout) {
         if (strcmp(layout.lytName, base.layout) != 0) continue;
         nw4r::lyt::Picture* picture = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName(base.pane));
         if (picture == nullptr) continue;
+        if (!IsHUDColorOn()) {
+            RestoreColors(savedBases[i], picture, false, RESTORE_MATERIAL | RESTORE_PANE);
+            continue;
+        }
+        SaveColors(savedBases[i], picture, false);
+        picture->flag |= PANEFLAG_HUD_TINTED;
         nw4r::lyt::Material* material = picture->GetMaterial();
         if (material != nullptr) {
             GX::ColorS10& dark = material->tevColours[0];
@@ -409,6 +561,7 @@ static const HUDArrow hudArrows[] = {
     { "common_w016_yajirushi_left", "color_yajirushi" }, //the game's page arrows
     { "common_w021_yajirushi_right", "color_yajirushi" },
 };
+static SavedColors savedArrows[sizeof(hudArrows) / sizeof(hudArrows[0])];
 static const float ARROW_EDGE_WHITE = 0.8f; //how far the edge goes from HUD Color (Bottom) toward white
 
 static void TintHUDArrows(const MainLayout& layout) {
@@ -419,6 +572,12 @@ static void TintHUDArrows(const MainLayout& layout) {
         if (pane == nullptr) continue;
         nw4r::lyt::Material* material = pane->GetMaterial();
         if (material == nullptr) continue;
+        if (!IsHUDColorOn()) {
+            RestoreColors(savedArrows[i], pane, false, RESTORE_MATERIAL);
+            continue;
+        }
+        SaveColors(savedArrows[i], pane, false);
+        pane->flag |= PANEFLAG_HUD_TINTED;
         UpdateHUDColor2();
         GX::ColorS10& inside = material->tevColours[1]; //the alphas stay: they cut the arrow out of its texture
         inside.r = hudRR;
@@ -449,12 +608,20 @@ static void ApplyHUDColors(const MainLayout& layout) {
 static const u8 rowNameFree[3] = { 150, 140, 128 }; //common_w023_rule_menu's text, its white color while not selected
 static const u8 rowNameSelectedRed = 255; //and the red of its yellow
 
+static SavedColors savedRowName;
+
 static void TintSelectedRowName(const MainLayout& layout) {
     if (!IsRuleRowLayout(layout.lytName)) return;
     nw4r::lyt::Pane* name = layout.GetPaneByName("text");
     if (name == nullptr) return;
     nw4r::lyt::Material* material = name->GetMaterial();
     if (material == nullptr) return;
+    if (!IsHUDColorOn()) { //its white color is the animation's again from this frame on
+        RestoreColors(savedRowName, name, true, RESTORE_PANE);
+        return;
+    }
+    SaveColors(savedRowName, name, true);
+    name->flag |= PANEFLAG_HUD_TINTED;
     GX::ColorS10& white = material->tevColours[1];
     float selected = static_cast<float>(white.r - rowNameFree[0]) / (rowNameSelectedRed - rowNameFree[0]);
     if (selected < 0.0f) selected = 0.0f;
@@ -490,7 +657,7 @@ static void SetBrightColor(nw4r::lyt::Pane* pane, u8 red, u8 green, u8 blue) {
 }
 
 static void TintPointer(const MainLayout& layout) {
-    if (!IsPointerLayout(layout.lytName)) return;
+    if (!IsPointerLayout(layout.lytName) || !IsHUDColorOn()) return;
     const DpdPointerControl& pointer = *reinterpret_cast<const DpdPointerControl*>(reinterpret_cast<const u8*>(&layout)
         - offsetof(LayoutUIControl, layout)); //every pointer layout is a DpdPointerControl's
     if (pointer.idx != 0) return;
@@ -518,6 +685,7 @@ static void SetColor(GX::ColorS10& color, const RGBA16& from) {
 
 static void TintScrollerArrowBorder(const MainLayout& layout) {
     if (strcmp(layout.lytName, "common_w134_rule_rap_yaji_l") != 0 && strcmp(layout.lytName, "common_w135_rule_rap_yaji_r") != 0) return;
+    if (!IsHUDColorOn()) return;
     nw4r::lyt::Pane* border = layout.GetPaneByName("fuchi_pattern");
     if (border == nullptr) return;
     nw4r::lyt::Material* material = border->GetMaterial();

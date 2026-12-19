@@ -205,10 +205,12 @@ enum Menu2Settings {
     SETTINGMENU2_SCROLL_COLOR2 = 1 + Settings::Params::maxRadioCount
 };
 
-//HUD Color (Top) and (Bottom): a preset (HUDColorPreset) or Custom, which takes the color's Red, Green and Blue (0 to 255). The panel
-//lists the rows from scroller 7 down to 0 (SettingsPanel::PlaceHUDRows), so each color's picker is above its Red, Green and Blue, which
-//only show while the picker is on Custom
+//HUD Colors (Enabled or Disabled, 2026-12-17) above HUD Color (Top) and (Bottom): each a preset (HUDColorPreset) or Custom, which takes
+//the color's Red, Green and Blue (0 to 255). The panel lists the switch first, then the scrollers from 7 down to 0
+//(SettingsPanel::PlaceHUDRows), so each color's picker is above its Red, Green and Blue, which only show while the picker is on Custom;
+//while HUD Colors is Disabled only the switch shows
 enum HUDColorSettings {
+    SETTINGHUDCOLOR_RADIO_SWITCH = 0, //HUDColorSwitch. Its byte was 0 in every file until then: InitNewPages cleared the page, nothing wrote it
     SETTINGHUDCOLOR_SCROLL_BOTTOM_BLUE = 0 + Settings::Params::maxRadioCount,
     SETTINGHUDCOLOR_SCROLL_BOTTOM_GREEN = 1 + Settings::Params::maxRadioCount,
     SETTINGHUDCOLOR_SCROLL_BOTTOM_RED = 2 + Settings::Params::maxRadioCount,
@@ -217,6 +219,13 @@ enum HUDColorSettings {
     SETTINGHUDCOLOR_SCROLL_TOP_GREEN = 5 + Settings::Params::maxRadioCount,
     SETTINGHUDCOLOR_SCROLL_TOP_RED = 6 + Settings::Params::maxRadioCount,
     SETTINGHUDCOLOR_SCROLL_TOP = 7 + Settings::Params::maxRadioCount
+};
+
+//HUD Colors: Enabled is 0, so files from before keep their colors; Disabled leaves every color the HUD colors change as the game has it
+//(UI/UIColor.cpp). The row shows Disabled first, as the pack's other rows do
+enum HUDColorSwitch {
+    HUDCOLORS_ENABLED,
+    HUDCOLORS_DISABLED
 };
 
 //the options of the HUD color pickers: Settings::Params::hudColorPresets in this order, then Custom

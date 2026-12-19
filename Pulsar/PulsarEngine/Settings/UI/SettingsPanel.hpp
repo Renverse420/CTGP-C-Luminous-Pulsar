@@ -90,6 +90,8 @@ private:
     bool IsRadioShown(u32 rowIdx) const; //on the page and not in a closed group of rows (Settings::Params::GetRowGroup)
     bool IsScrollerShown(u32 scrollerIdx) const; //the HUD color page only shows a color's Red, Green and Blue while its picker is on Custom
     bool IsCustomColor(u32 picker) const; //a HUD color picker is on Custom
+    bool IsHUDColorOn() const; //the HUD color page's HUD Colors is on Enabled: its pickers show
+    bool IsHUDColorOpen(u32 picker) const; //a picker's Red, Green and Blue rows open: HUD Colors on, its picker shown and on Custom
     bool IsGroupOpen(u32 page, u32 group) const; //the setting opening a group of rows is on an option that does (Settings::Params::GetGroupSetting)
     bool IsHUDColorSheet() const;
     void PlaceRows(); //spreads the current sheet's rows over the panel
@@ -99,8 +101,12 @@ private:
     const RowLayout& GetRowLayout(u32 openGroups) const; //CalcRowLayout's, made once per PlaceSheetRows (a small cache)
     bool IsRowInLayout(bool isScroller, u32 idx, u32 openGroups) const; //a row CalcRowLayout gives a place
     u8 GetGroupRowOpacity(u32 group, u32 place) const; //a group's row fades in when the other rows have made room for it
-    void PlaceHUDRows(); //places the HUD color page's rows for how far each color's Red, Green and Blue rows are open (hudOpenFrames)
-    void AnimateHUDRows(); //every frame: opens or closes a color's Red, Green and Blue rows when its picker goes to or leaves Custom
+    //places the HUD color page's rows for how far the pickers are shown (hudShownFrames) and each color's Red, Green and Blue rows are open
+    //(hudOpenFrames)
+    void PlaceHUDRows();
+    //every frame: shows or hides the pickers when HUD Colors goes on or off, and opens or closes a color's Red, Green and Blue rows when its
+    //picker goes to or leaves Custom
+    void AnimateHUDRows();
     void AnimateRowGroups(); //every frame: opens or closes a group of rows when its radio goes on or off
     static u32 GetRadioBottomBmg(u32 rowIdx, u32 optionId); //description of a radio option, from the category's radio base
     u32 GetTextId(const TextUpDownValueControl::TextControl& text) const {
@@ -130,6 +136,7 @@ private:
     u8 scrollerControlCount;
     u8 optionButtonCount[Settings::Params::maxRadioCount]; //option buttons each radio row was created with: as many as its fullest sheet shows
     u8 hudOpenFrames[Settings::Params::maxScrollerCount]; //by HUD color picker: frames its Red, Green and Blue rows have been open, 0 when closed
+    u8 hudShownFrames; //frames the HUD color pickers have been shown (HUD Colors on), 0 when hidden
     //the rows are the HUD color page's: OnActivate laid them out for it. Not sheetIdx, which the arrows set to the next sheet while the
     //last one's rows are still leaving
     bool areHUDRowsShown;
