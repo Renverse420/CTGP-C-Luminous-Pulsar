@@ -101,34 +101,8 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
     this->MoveSettings();
     io->Overwrite(this->rawBin->header.fileSize, this->rawBin);
     io->Close();
-}
-
-TrackTrophy* Mgr::FindTrackTrophy(u32 crc32, TTMode mode) const {
-    u32 trackCount = this->rawBin->GetSection<MiscParams>().trackCount;
-    TrophiesHolder& trophiesHolder = this->rawBin->GetSection<TrophiesHolder>();
-
-    for(int i = 0; i < trackCount; ++i) if(trophiesHolder.trophies[i].crc32 == crc32) {
-        return &trophiesHolder.trophies[i];
-    }
-    return nullptr;
-}
-
-void Mgr::AddTrophy(u32 crc32, TTMode mode) {
-    TrackTrophy* trophy = this->FindTrackTrophy(crc32, mode);
-    if(trophy != nullptr && !trophy->hastrophy[mode]) {
-        ++(this->rawBin->GetSection<TrophiesHolder>().trophyCount[mode]);
-        trophy->hastrophy[mode] = true;
-    }
-}
-
-bool Mgr::HasTrophy(u32 crc32, TTMode mode) const {
-    const TrackTrophy* trophy = this->FindTrackTrophy(crc32, mode);
-    if(trophy != nullptr && trophy->hastrophy[mode]) return true;
-    return false;
-}
-
-bool Mgr::HasTrophy(PulsarId id, TTMode mode) const {
-    return this->HasTrophy(CupsConfig::sInstance->GetCRC32(id), mode);
+    this->LoadTrophies(); //after the settings file is closed: IO::sInstance has one file at a time
+    this->MoveTrophiesToFiles();
 }
 
 //Settings are numbered radios first, then scrollers from Params::maxRadioCount (the enums in SettingsParam.hpp).
@@ -317,6 +291,160 @@ void Mgr::MoveSettings() {
         this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_OLDBRSTM) = RACESETTING_BRSTM_ENABLED;
         moved2 |= SETTINGSMOVE2_PACKMUSIC;
     }
+}
+
+//---------------- trophies: a Trophy.pul in each track's ghost folder (TrophyFile, Settings.hpp) ----------------
+
+static const char trophyFileName[] = "Trophy.pul";
+
+//A file's 0x18 bytes in a buffer that has a whole cache line to itself: IOS reads and writes it in place
+union TrophyBuffer {
+    TrophyFile file;
+    u8 line[0x20];
+};
+
+s32 Mgr::GetTrophyIdx(PulsarId id) const { //the reverse of CupsConfig::ConvertTrack_IdxToPulsarId
+    const CupsConfig* cups = CupsConfig::sInstance;
+    if(this->trophyFlags == nullptr || id == PULSARID_NONE) return -1;
+    s32 idx;
+    if(id < PULSARID_FIRSTCT) {
+        if(!cups->HasRegs() || id >= 32) return -1;
+        idx = id;
+    }
+    else idx = (id - PULSARID_FIRSTCT) + (cups->HasRegs() ? 32 : 0);
+    return idx < cups->GetEffectiveTrackCount() ? idx : -1;
+}
+
+void Mgr::GetTrophyPath(char* path, PulsarId id) const {
+    char folder[IOS::ipcMaxPath];
+    CupsConfig::sInstance->GetTrackGhostFolder(folder, id, 0); //the track's own folder, also for its variants
+    snprintf(path, IOS::ipcMaxPath, "%s/%s", folder, trophyFileName);
+}
+
+bool Mgr::ReadTrophyFile(PulsarId id, u8& flags) const {
+    char path[IOS::ipcMaxPath];
+    this->GetTrophyPath(path, id);
+    IO* io = this->trophyIO;
+    if(!io->OpenFile(path, FILE_MODE_READ)) return false;
+    alignas(0x20) TrophyBuffer buffer;
+    const TrophyFile& file = buffer.file;
+    const bool isGood = io->Read(sizeof(TrophyBuffer), &buffer) >= static_cast<s32>(sizeof(TrophyFile)) && file.header.magic == TrophyFile::fileMagic
+        && file.header.version == TrophyFile::fileVersion && file.crc32 == CupsConfig::sInstance->GetCRC32(id); //not another track's file
+    io->Close();
+    if(!isGood) return false;
+    for(int mode = 0; mode < 4; ++mode) if(file.hasTrophy[mode] != 0) flags |= 1 << mode;
+    return true;
+}
+
+bool Mgr::WriteTrophyFile(PulsarId id) const {
+    const s32 idx = this->GetTrophyIdx(id);
+    if(idx < 0) return false;
+    IO* io = this->trophyIO;
+    char path[IOS::ipcMaxPath];
+    CupsConfig::sInstance->GetTrackGhostFolder(path, id, 0); //made when the track is first picked in a time trial: not there yet for a trophy of the settings file
+    if(!io->FolderExists(path) && !io->CreateFolder(path)) return false;
+    this->GetTrophyPath(path, id);
+
+    alignas(0x20) TrophyBuffer buffer;
+    memset(&buffer, 0, sizeof(TrophyBuffer));
+    TrophyFile& file = buffer.file;
+    file.header.magic = TrophyFile::fileMagic;
+    file.header.version = TrophyFile::fileVersion;
+    file.header.size = sizeof(TrophyFile);
+    file.crc32 = CupsConfig::sInstance->GetCRC32(id);
+    for(int mode = 0; mode < 4; ++mode) file.hasTrophy[mode] = (this->trophyFlags[idx] >> mode) & 1;
+    if(!io->OpenFile(path, FILE_MODE_WRITE) && !io->CreateAndOpen(path, FILE_MODE_WRITE)) return false;
+    const bool isWritten = io->Overwrite(sizeof(TrophyFile), &buffer) == static_cast<s32>(sizeof(TrophyFile));
+    io->Close();
+    return isWritten;
+}
+
+void Mgr::CountTrophies() {
+    for(int mode = 0; mode < 4; ++mode) this->trophyCount[mode] = 0;
+    const u32 count = CupsConfig::sInstance->GetEffectiveTrackCount();
+    for(u32 idx = 0; idx < count; ++idx) {
+        for(int mode = 0; mode < 4; ++mode) if(((this->trophyFlags[idx] >> mode) & 1) != 0) ++this->trophyCount[mode];
+    }
+}
+
+//Every track's file, once at the start of the game: a file each, also where there is none (Retro Rewind does the same)
+void Mgr::LoadTrophies() {
+    const System* system = System::sInstance;
+    const CupsConfig* cups = CupsConfig::sInstance;
+    const u32 count = cups->GetEffectiveTrackCount();
+    this->trophyIO = IO::CreateSeparate(IO::sInstance->type, system->heap, system->taskThread);
+    this->trophyFlags = new (system->heap) u8[count];
+    memset(this->trophyFlags, 0, count);
+
+    const s64 start = OS::GetTime();
+    u32 tried = 0;
+    u32 found = 0;
+    for(u32 idx = 0; idx < count; ++idx) {
+        const PulsarId id = cups->ConvertTrack_IdxToPulsarId(idx);
+        if(cups->GetCRC32(id) == 0) continue; //an empty place of a cup
+        ++tried;
+        if(this->ReadTrophyFile(id, this->trophyFlags[idx])) ++found;
+    }
+    this->CountTrophies();
+    OS::Report("Pulsar: trophies: %d of %d tracks have a %s, %d of them at 150cc, read in %d ms\n", found, tried, trophyFileName, this->trophyCount[TTMODE_150],
+        static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime() - start)));
+}
+
+//The trophies the settings file had (TrophiesHolder: a track's crc32, then a bool per TTMode) into their tracks' files, once: at the next start again if a file
+//couldn't be written. The settings file keeps them as they were (an older beta still shows them)
+void Mgr::MoveTrophiesToFiles() {
+    u8& moved2 = this->rawBin->GetSection<MiscParams>().extraSettings[movedSettings2Idx]; //its magic is there: MoveSettings
+    if((moved2 & SETTINGSMOVE2_TROPHYFILES) != 0) return;
+    const CupsConfig* cups = CupsConfig::sInstance;
+    const TrophiesHolder& old = this->rawBin->GetSection<TrophiesHolder>();
+    const u32 slots = (old.header.size - sizeof(TrophiesHolder)) / sizeof(TrackTrophy) + 1;
+    const u32 trackCount = this->rawBin->GetSection<MiscParams>().trackCount;
+    const u32 oldCount = trackCount < slots ? trackCount : slots;
+    const u32 count = cups->GetEffectiveTrackCount();
+    bool isDone = true;
+    u32 written = 0;
+    for(u32 i = 0; i < oldCount; ++i) {
+        const TrackTrophy& trophy = old.trophies[i];
+        u8 flags = 0;
+        for(int mode = 0; mode < 4; ++mode) if(trophy.hastrophy[mode]) flags |= 1 << mode;
+        if(trophy.crc32 == 0 || flags == 0) continue;
+        for(u32 idx = 0; idx < count; ++idx) {
+            const PulsarId id = cups->ConvertTrack_IdxToPulsarId(idx);
+            if(cups->GetCRC32(id) != trophy.crc32) continue;
+            if((this->trophyFlags[idx] | flags) != this->trophyFlags[idx]) {
+                this->trophyFlags[idx] |= flags;
+                if(this->WriteTrophyFile(id)) ++written;
+                else isDone = false;
+            }
+            break;
+        }
+    }
+    this->CountTrophies();
+    OS::Report("Pulsar: trophies: %d moved from the settings file into %s files%s\n", written, trophyFileName, isDone ? "" : ", some couldn't be written");
+    if(isDone) {
+        moved2 |= SETTINGSMOVE2_TROPHYFILES;
+        this->Save();
+    }
+}
+
+void Mgr::AddTrophy(PulsarId id, TTMode mode) {
+    const s32 idx = this->GetTrophyIdx(id);
+    if(idx < 0 || ((this->trophyFlags[idx] >> mode) & 1) != 0) return;
+    this->trophyFlags[idx] |= 1 << mode;
+    ++this->trophyCount[mode];
+    this->trophyToSave = id;
+}
+
+void Mgr::SaveTrophy() {
+    const PulsarId id = this->trophyToSave;
+    if(id == PULSARID_NONE) return;
+    this->trophyToSave = PULSARID_NONE;
+    if(!this->WriteTrophyFile(id)) OS::Report("Pulsar: trophies: the %s couldn't be written\n", trophyFileName);
+}
+
+bool Mgr::HasTrophy(PulsarId id, TTMode mode) const {
+    const s32 idx = this->GetTrophyIdx(id);
+    return idx >= 0 && ((this->trophyFlags[idx] >> mode) & 1) != 0;
 }
 
 void Mgr::AdjustSections() {
