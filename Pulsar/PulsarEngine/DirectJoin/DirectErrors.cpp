@@ -29,24 +29,32 @@
 #include <DirectJoin/DirectJoin.hpp>
 #include <core/rvl/DWC/DWCError.hpp>
 #include <core/rvl/OS/OS.hpp>
+#include <runtimeWrite.hpp>
 
 namespace Pulsar {
 namespace DirectJoin {
 
 // DWC's last error and that error's code. The pack this comes from writes them at their PAL
-// addresses (803862a8 and 803862ac), which are other things on the NTSC discs. The game itself
-// reaches them from its small data base, r13, at the same two offsets on every disc (checked in
-// the PAL, NTSC-U and NTSC-J main.dol: the function this replaces is byte for byte the same),
-// so this does too. Pulsar's own code never uses r13 (it is built without small data).
-static const s32 DWC_LAST_ERROR_OFFSET = -0x6958;
-static const s32 DWC_ERROR_CODE_OFFSET = -0x6954;
+// addresses (803862a8 and 803862ac), which are other things on the other discs. The game itself
+// reaches them from its small data base, r13. How far from it is the same on the PAL, NTSC-U and
+// NTSC-J discs, but not on the Korean one (-0x6938 and -0x6934 instead of -0x6958 and -0x6954:
+// until 2026-12-19 every network error went to a wrong place there, and the game waited on
+// instead of showing it). So it is read from the two instructions that store them in the function
+// this replaces (only its first instruction is gone). Pulsar's own code never uses r13 (it is
+// built without small data).
+kmRuntimeUse(0x800ccc74);  // stw r3, the error (r13)
+kmRuntimeUse(0x800ccc78);  // stw r4, its code (r13)
 static const u32 DWC_ERROR_FATAL = 9;
 
-static void DirectSetError(DWC::Error error, s32 errorCode) {
+static u32 GetStoredAddress(u32 store) {
     register u32 smallData;
     asm(mr smallData, r13;);
-    volatile u32* const DWC_LAST_ERROR = reinterpret_cast<volatile u32*>(smallData + DWC_LAST_ERROR_OFFSET);
-    volatile s32* const DWC_ERROR_CODE = reinterpret_cast<volatile s32*>(smallData + DWC_ERROR_CODE_OFFSET);
+    return smallData + *reinterpret_cast<const s16*>(store + 2);
+}
+
+static void DirectSetError(DWC::Error error, s32 errorCode) {
+    volatile u32* const DWC_LAST_ERROR = reinterpret_cast<volatile u32*>(GetStoredAddress(kmRuntimeAddr(0x800ccc74)));
+    volatile s32* const DWC_ERROR_CODE = reinterpret_cast<volatile s32*>(GetStoredAddress(kmRuntimeAddr(0x800ccc78)));
 
     OS::Report("DJ-DBG: [DirectSetError] Error: %d, Code: %d, IsActive: %d\n", error, errorCode, Mgr::IsActive());
     
@@ -72,10 +80,8 @@ kmBranch(0x800ccc68, DirectSetError);
 // shutdown (800d0fec) then uses the socket. Network::SetOnlineMode clears it, with the network
 // down, before the next session after a Direct Join one.
 void ClearDWCError() {
-    register u32 smallData;
-    asm(mr smallData, r13;);
-    volatile u32* const DWC_LAST_ERROR = reinterpret_cast<volatile u32*>(smallData + DWC_LAST_ERROR_OFFSET);
-    volatile s32* const DWC_ERROR_CODE = reinterpret_cast<volatile s32*>(smallData + DWC_ERROR_CODE_OFFSET);
+    volatile u32* const DWC_LAST_ERROR = reinterpret_cast<volatile u32*>(GetStoredAddress(kmRuntimeAddr(0x800ccc74)));
+    volatile s32* const DWC_ERROR_CODE = reinterpret_cast<volatile s32*>(GetStoredAddress(kmRuntimeAddr(0x800ccc78)));
     if (*DWC_LAST_ERROR != 0) OS::Report("DJ: clearing DWC error %d (%d) left by the last session\n", *DWC_LAST_ERROR, *DWC_ERROR_CODE);
     *DWC_LAST_ERROR = 0;
     *DWC_ERROR_CODE = 0;
