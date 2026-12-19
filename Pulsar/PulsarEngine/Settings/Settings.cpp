@@ -312,9 +312,9 @@ void Mgr::MoveSettings() {
         extra[movedSettings2Idx] = 0;
     }
     u8& moved2 = extra[movedSettings2Idx];
-    //Pack Music on by default: on once for everybody, who can turn it off again
+    //Pack Music on once (Beta 98, when it became on by default; no setting since Beta 99): an older build still reads it
     if((moved2 & SETTINGSMOVE2_PACKMUSIC) == 0) {
-        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_BRSTM) = RACESETTING_BRSTM_ENABLED;
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_OLDBRSTM) = RACESETTING_BRSTM_ENABLED;
         moved2 |= SETTINGSMOVE2_PACKMUSIC;
     }
 }
