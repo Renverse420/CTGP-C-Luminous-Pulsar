@@ -141,6 +141,19 @@ players. Without a server that knows worldwide rooms, the game says after a few 
 - `check_server.py` tests this as well (the lines starting with "worldwide:").
 - The activity line in the log also counts worldwide rooms and games that are looking.
 
+### Who plays: the Discord bot
+
+Since Beta 113 a room's host also says who plays in its room (Mii names, friend codes, VR or BR, and whether the room votes or races),
+and a game that looks alone says who it is. The server keeps that for a program on the same machine: `GET http://127.0.0.1:47801/worldwide`
+answers JSON with the rooms and the games that look (the notes at the top of `djserver.py`, "6 ROSTER" and "The worldwide API"). No room
+keys or addresses are in it.
+
+- The pack's Discord bot (lumbot, `/opt/lumbot` on the rented server) asks it at each check. It keeps one message per room in its
+  channel, next to the Retro WFC rooms, and one message of who is searching. An rwfc.net outage leaves these messages alone.
+- It listens on this machine only (`--api 127.0.0.1:47801`, the default; `--api ""` turns it off). Don't open it in the firewall.
+- A room whose host plays an older beta shows its player count only.
+- Tests: `.claude/tools/autotest/test_djserver.py`, and the bot's own in `.claude/tools/lumbot` (its readme.txt).
+
 ## New betas
 
 From Beta 91 on, the pack's main menu tells a player once per start of the game that a newer beta is out, and what changed in it. From Beta 92 on, the game

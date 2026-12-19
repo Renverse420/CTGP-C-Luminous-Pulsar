@@ -127,6 +127,7 @@ void Mgr::Reset() {
     wwLastState = 0;
     wwLastPlayers = -1;
     wwLastFlags = -1;
+    wwNextRosterMs = 0;
     StirServerToken();  // every session starts and ends here, when the player pressed something
 }
 
