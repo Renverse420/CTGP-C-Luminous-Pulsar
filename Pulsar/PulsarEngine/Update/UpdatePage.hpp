@@ -15,7 +15,7 @@ menu opens it when there is something to say, the license page's button (License
     the check       Cancel, then the news, or OK (this is the newest), or Try Again and Close (no answer)
     the news        Download, Not Now        (only OK if this pack can't download the beta)
     the progress    Cancel
-    how it ended    OK, or Try Again and Close
+    how it ended    Restart Now and Later, with a countdown to the restart (Restart), or only OK where the game can't restart itself; Try Again and Close if it didn't work
 It also says when an update didn't start, so that the pack itself is running again (Status in UpdateState.hpp).
 */
 class UpdatePage : public Page {
@@ -27,6 +27,7 @@ public:
     UpdatePage();
     PageId GetNextPage() const override { return PAGE_NONE; } //a layer that ends without a next page is taken off, and the main menu resumes
     void OnInit() override;
+    void OnDispose() override;
     void OnActivate() override;
     void BeforeEntranceAnimations() override;
     void AfterControlUpdate() override;
@@ -41,12 +42,16 @@ private:
         VIEW_NOSPACE,
         VIEW_CHECKING,
         VIEW_NEWEST,
-        VIEW_NOCHECK
+        VIEW_NOCHECK,
+        VIEW_RESTART,
+        VIEW_RESTARTING
     };
     void Show(View view);
     void StartCheck();
+    void ShowReady(bool isCounting);
+    void UpdateRestart();
     void ShowProgress();
-    void SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info); //0: no second one
+    void SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info); //0: without it
     void SetText(u32 bmgId, const Text::Info& info);
     void OnButtonClick(PushButton& button, u32 hudSlotId);
     void OnBackPress(u32 hudSlotId);
@@ -64,6 +69,9 @@ private:
     u32 viewFrames; //since the view came up
     bool isClosing;
     bool isCheck; //the license page opened it
+    bool isCounting; //to the restart
+    bool isRestartWanted;
+    bool isLeaving; //Later: as soon as the preparation is over
     static bool isNoStartTold;
     static bool isCheckWanted; //by the one who opens this page now
 };

@@ -3053,3 +3053,7 @@ __ct__29MessageWindowControlScaleFadeFv = 0x805f9820
 __dt__29MessageWindowControlScaleFadeFv = 0x805f985c
 __ct__19PushButtonScaleFadeFv = 0x805be448
 __dt__19PushButtonScaleFadeFv = 0x805be55c
+#The restart after it (Update/Restart.cpp)
+WPADGetAddress = 0x801bf694
+WPADProbe = 0x801c0990
+btm_remove_acl = 0x801396c4

@@ -9,6 +9,7 @@
 #include <IO/IO.hpp>
 #include <IO/RiivoIO.hpp>
 #include <Network/OnlineMode.hpp>
+#include <Update/Restart.hpp>
 #include <Update/UpdateStorage.hpp>
 
 //The network heap's two functions, behind its mutex: the other heaps are only safe on one thread (UpdateClient.cpp has more on it)
@@ -230,7 +231,8 @@ void Storage::CleanUp() {
 //---------------- the log ----------------
 
 //"2026-12-16 16:40 pack 92, running 93, loader 1, stored 93 for 92, starts 1, reached 2": for whoever looks into an update that isn't used (a player's console said "You have
-//Beta 92" after it had been updated to 93, 2026-12-16). The loader's number is a Status; stored and starts are what is in the folder now
+//Beta 92" after it had been updated to 93, 2026-12-16). The loader's number is a Status; stored and starts are what is in the folder now.
+//"running 93 (restarted)": by itself, after the download; "(restart failed)": an earlier one didn't come back, and the player is asked to do it by hand since (Restart)
 void Storage::LogStart(u32 running) {
     static bool isLogged = false;
     if(isLogged || !IsPossible()) return;
@@ -243,7 +245,7 @@ void Storage::LogStart(u32 running) {
     State* state = static_cast<State*>(RKNetSOAlloc(0, sizeof(State)));
     if(state == nullptr) return;
     alignas(0x20) Trial trial;
-    alignas(0x20) char line[0x80];
+    alignas(0x20) char line[0xA0];
     char stored[32], name[16];
     GetRegionName(name, "State", GetRegion());
     const s32 fd = Open(name, false);
@@ -256,8 +258,8 @@ void Storage::LogStart(u32 running) {
     if(!ReadWhole(name, &trial, sizeof(Trial))) trial.starts = trial.reached = 99;
     OS::CalendarTime time;
     OS::TicksToCalendarTime(OS::GetTime(), &time);
-    const int length = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d pack %d, running %d, loader %d, stored %s, starts %d, reached %d\n", time.year, time.mon + 1, time.mday, time.hour,
-        time.min, GetPackVersion(), running, GetHandoff()->status, stored, trial.starts, trial.reached);
+    const int length = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d pack %d, running %d%s, loader %d, stored %s, starts %d, reached %d\n", time.year, time.mon + 1, time.mday, time.hour,
+        time.min, GetPackVersion(), running, Restart::IsRestarted() ? " (restarted)" : Restart::HasFailed() ? " (restart failed)" : "", GetHandoff()->status, stored, trial.starts, trial.reached);
     s32 log = Create("Log.txt");
     if(log >= 0 && IOS::Seek(log, 0, IOS::SEEK_END) > logMax) {
         IOS::Close(log);
