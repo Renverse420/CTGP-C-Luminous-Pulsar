@@ -130,7 +130,10 @@ enum SettingsMove {
     SETTINGSMOVE_KOPAGE = 1 << 3, //the KO page's settings to the host page (Host KO, Force 1v1 Final, SETTINGHOST_SCROLL_KOPERRACE/RACESPERKO)
     SETTINGSMOVE_GAMEMODE = 1 << 4, //Host Online TT and Host KO fused into Game Mode, a radio then (SETTINGHOST_RADIO_OLDGAMEMODE)
     SETTINGSMOVE_GAMEMODESCROLLER = 1 << 5, //Game Mode from that radio to a scroller (SETTINGHOST_SCROLL_GAMEMODE)
-    SETTINGSMOVE_SPEEDOMETER = 1 << 6 //Speedometer from its radio (SETTINGRACE_RADIO_OLDSOM) to a scroller (SETTINGRACE_SCROLL_SPEEDOMETER)
+    SETTINGSMOVE_SPEEDOMETER = 1 << 6, //Speedometer from its radio (SETTINGRACE_RADIO_OLDSOM) to a scroller (SETTINGRACE_SCROLL_SPEEDOMETER)
+    //not a move: My Stuff's byte (SETTINGMENU2_SCROLL_MYSTUFF) cleared once, as a byte no page used can hold another page's value (seen in a test's
+    //save). The byte's last bit: another move needs another byte
+    SETTINGSMOVE_MYSTUFF = 1 << 7
 };
 
 enum ExtendedTeams {
@@ -183,6 +186,9 @@ enum Menu2Settings {
     //Boot To Retro WFC: MenuSettingBoot, from the menu page (Mgr::MoveSettings). It has the byte of HUD Color (Top)'s old picker,
     //SETTINGMENU2_SCROLL_COLOR2; the panel shows it above Offline Team Size
     SETTINGMENU2_SCROLL_BOOT = 1 + Settings::Params::maxRadioCount,
+    //My Stuff: MenuSetting2MyStuff, the Riivolution XML's option until Beta 97 (IO/MyStuff.cpp). Its byte had no setting before, and is
+    //cleared once (SETTINGSMOVE_MYSTUFF); the panel shows it above Boot To Retro WFC
+    SETTINGMENU2_SCROLL_MYSTUFF = 2 + Settings::Params::maxRadioCount,
 
     //no longer on the page: the HUD color presets players had picked here (HUD Color (Bottom), then (Top)) before the HUD color page,
     //which takes their colors once, when the file gets that page (Mgr::InitNewPages). Mgr::Init does that before Offline Team Size and
@@ -395,6 +401,15 @@ enum MenuSetting2FOV {
     MENUSETTING2_FOV_DEFAULT,
     MENUSETTING2_FOV_169,
     MENUSETTING2_FOV_43
+};
+
+//My Stuff (SETTINGMENU2_SCROLL_MYSTUFF): which of the player's folders the game takes files from, as the XML's choices were (IO/MyStuff.hpp)
+enum MenuSetting2MyStuff {
+    MENUSETTING2_MYSTUFF_DISABLED,
+    MENUSETTING2_MYSTUFF_PACK, //From Pack: LumReduxBETA/My Stuff
+    MENUSETTING2_MYSTUFF_CTGP, //ctgpr/My Stuff
+    MENUSETTING2_MYSTUFF_CTGPMUSIC, //CTGP Music Only: its music and sound bank
+    MENUSETTING2_MYSTUFF_COUNT
 };
 /*
 enum MenuSetting2COLOR {

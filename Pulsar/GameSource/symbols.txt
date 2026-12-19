@@ -3057,3 +3057,5 @@ __dt__19PushButtonScaleFadeFv = 0x805be55c
 WPADGetAddress = 0x801bf694
 WPADProbe = 0x801c0990
 btm_remove_acl = 0x801396c4
+#My Stuff (IO/MyStuff.cpp)
+DVDConvertPathToEntryNum2nd = 0x8015df50

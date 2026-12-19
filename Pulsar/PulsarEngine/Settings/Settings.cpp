@@ -297,6 +297,10 @@ void Mgr::MoveSettings() {
         this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER) = radio < sizeof(fromRadio) ? fromRadio[radio] : RACESETTING_SOM_CLASSIC_RIGHT;
         moved |= SETTINGSMOVE_SPEEDOMETER;
     }
+    if((moved & SETTINGSMOVE_MYSTUFF) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_MYSTUFF) = MENUSETTING2_MYSTUFF_DISABLED;
+        moved |= SETTINGSMOVE_MYSTUFF;
+    }
 }
 
 void Mgr::AdjustSections() {

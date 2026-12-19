@@ -9,6 +9,7 @@
 #include <core/nw4r/ut/Misc.hpp>
 #include <include/c_string.h>
 #include <PulsarSystem.hpp>
+#include <IO/MyStuff.hpp>
 
 namespace Pulsar {
 
@@ -300,7 +301,8 @@ kmCall(0x80529e24, RequestMovie);
 //module is linked. This code is there already (the loader takes it in at the end of EGG::TSystem::InitMemory and applies its patches to
 //main.dol at once, those to StaticR after the link), but nothing of StaticR may be used yet: only main.dol's functions below. When the
 //disc's file is an original (until Beta 68 the XML put menus\Strap.szs in the place of all 10), LumMenus.pul's strap.szs, stored as it
-//is, in a buffer of the size and heap RipFromDisc would have given; a boot screen of the player's own is read as usual
+//is, in a buffer of the size and heap RipFromDisc would have given; a boot screen of the player's own is read as usual (My Stuff, which
+//knows its setting before the settings are read: MyStuff::ReadEarly)
 static const u32 strapSizes[] = { //Europe: Dutch, English, French, German, Italian, Spanish; US: English (French and Spanish as Europe's); Japan;
     304878, 299969, 317803, 326932, 305184, 305751, 290147, 318534, 141552 //Korea (kr/Korean.szs: 4:3 pictures only, the pack's has both)
 };
@@ -316,6 +318,7 @@ static bool IsStrapPath(const char* path) {
 //SystemManager::RipFromDisc(path, heap, allocFromHead, size), whole: the game's goes straight on to RipFromDiscImpl, as this does
 static void* RipFromDiscHook(const char* path, EGG::Heap* heap, bool allocFromHead, u32* size) {
     if(IsStrapPath(path)) {
+        MyStuff::ReadEarly();
         const u32 discSize = GetDiscSize(path);
         bool isOriginal = false;
         for(u32 i = 0; i < sizeof(strapSizes) / sizeof(strapSizes[0]); ++i) if(strapSizes[i] == discSize) isOriginal = true;

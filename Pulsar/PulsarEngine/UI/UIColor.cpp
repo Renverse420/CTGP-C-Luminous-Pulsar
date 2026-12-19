@@ -12,6 +12,7 @@
 #include <core/rvl/dvd/dvd.hpp>
 #include <core/rvl/OS/OS.hpp>
 #include <Settings/Settings.hpp>
+#include <IO/MyStuff.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -159,7 +160,7 @@ static u32 GetDiscFileSize(const char* path) { //0 when the file isn't on the di
     return size;
 }
 
-//My Stuff: Riivolution swaps the player's files in by name, so a Title, Globe or MenuSingle .szs of their own replaces the game's, and
+//My Stuff (IO/MyStuff.cpp): the player's files take the place of the game's by name, so a Title, Globe or MenuSingle .szs of their own replaces the game's, and
 //its bands keep their own colors. The game's archives are the same size on the Japanese, European and US discs (the pack's changes are
 //in <Menu>Assets.szs since 2026-12-14, IO/Misc.cpp): another size is someone else's archive. The Korean disc's are <Menu>_R.szs, sizes of
 //their own (IO/Misc.cpp has the same list)
@@ -169,11 +170,12 @@ struct PackArchive {
     u32 koreanSize;
     bool isChecked;
     bool isCustom;
+    u8 checkedMode; //My Stuff's when it was checked
 };
 static PackArchive packArchives[] = {
-    { "/Scene/UI/Title", 1721264, 1679455, false, false },
-    { "/Scene/UI/Globe", 685243, 641695, false, false },
-    { "/Scene/UI/MenuSingle", 1331300, 1131230, false, false }
+    { "/Scene/UI/Title", 1721264, 1679455, false, false, 0 },
+    { "/Scene/UI/Globe", 685243, 641695, false, false, 0 },
+    { "/Scene/UI/MenuSingle", 1331300, 1131230, false, false, 0 }
 };
 
 //true when the current section's controls come from one of the archives above (the UI archive GameScene loads for the section)
@@ -186,8 +188,10 @@ static bool IsCustomSectionArchive() {
     for (u32 i = 0; i < sizeof(packArchives) / sizeof(packArchives[0]); ++i) {
         PackArchive& pack = packArchives[i];
         if (strcmp(archive, pack.name) != 0) continue;
-        if (!pack.isChecked) { //the disc's files don't change while the game runs
+        const u8 myStuff = MyStuff::GetMode();
+        if (!pack.isChecked || pack.checkedMode != myStuff) { //the disc's files don't change while the game runs, only which ones My Stuff takes
             pack.isChecked = true;
+            pack.checkedMode = myStuff;
             const bool isKorean = *reinterpret_cast<const char*>(0x80000003) == 'K'; //the disc's id, RMCK
             char path[0x40];
             snprintf(path, sizeof(path), isKorean ? "%s_R.szs" : "%s.szs", pack.name);
