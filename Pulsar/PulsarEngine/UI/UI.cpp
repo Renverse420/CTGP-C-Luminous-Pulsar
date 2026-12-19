@@ -29,6 +29,7 @@
 #include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
 #include <UI/EventTable/EventTable.hpp>
 #include <UI/EventTable/RoomTable.hpp>
+#include <Update/UpdatePage.hpp>
 
 
 namespace Pulsar {
@@ -205,6 +206,7 @@ void ExpSection::CreatePulPages() {
     if(this->pages[PAGE_MAIN_MENU] != nullptr && this->pages[PAGE_VOTERANDOM_MESSAGE_BOX] == nullptr) {
         this->CreateAndInitPage(*this, PAGE_VOTERANDOM_MESSAGE_BOX);
     }
+    if(this->pages[PAGE_MAIN_MENU] != nullptr) this->CreateAndInitPage(*this, Update::UpdatePage::id); //a newer beta is out
 }
 
 void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
@@ -304,6 +306,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
         case CupOrganizer::id:
             page = new CupOrganizer;
             break;
+        case Update::UpdatePage::id:
+            page = new Update::UpdatePage;
+            break;
         case EventTablePage::id:
             page = new EventTablePage;
             break;
@@ -323,11 +328,7 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
     }
     if(id < PULPAGE_INITIAL) self.Set(page, initId);
     else self.SetPulPage(page, static_cast<PulPageId>(id));
-    if(id == PAGE_MESSAGE_BOX_TRANSPARENT && self.sectionId >= SECTION_MAIN_MENU_FROM_BOOT && self.sectionId <= SECTION_MAIN_MENU_FROM_LICENSE) {
-        TextBoxChars chars(250); //the main menu's message about a newer beta can be longer than the usual 147 characters (Network/UpdateCheck)
-        page->Init(initId);
-    }
-    else page->Init(initId);
+    page->Init(initId);
 
 }
 kmBranch(0x80622d08, ExpSection::CreateAndInitPage);

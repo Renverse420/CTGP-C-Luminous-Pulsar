@@ -1,22 +1,27 @@
-# Tells the players' games that a new beta is out: "Beta 92 is available!" in their main menu, with what changed (PulsarEngine/Network/UpdateCheck).
-# The announcement is signed with the pack's private key, which only this PC has, and goes to the room server (djserver.py), which the games ask.
+# Tells the players' games that a new beta is out: "Beta 93 is available!" in their main menu, with what changed (PulsarEngine/Update), and uploads the beta's files, so
+# that the window can download it. Both are signed with the pack's private key, which only this PC has, and go to the room server (djserver.py), which the games ask.
 #   announce.ps1                     asks for the beta's number and what changed, shows the message, and sends it after a Yes
-#   announce.ps1 -Number 92 -Text 'New cups\nFixed the item wheel'   without those questions; -Yes: without the last one too
+#   announce.ps1 -Number 93 -Text 'New cups\nFixed the item wheel'   without those questions; -Yes: without the last one too
 #   announce.ps1 -Withdraw           no message any more (until the next announcement)
+#   -NoFiles                         only the message: nobody can download the beta in the game
+# The files: what is different in the beta's zip (make-beta-zip.ps1's, in -BetaFolder) from the older betas' zips next to it. A game can only take what replaces a file its pack
+# has: the code, the archives, the texts, tracks that were there before. A beta with new files, another Loader.pul or another XML can't be downloaded by packs from before it;
+# they get the message alone, and the script says so
 #   announce.ps1 -Status             only says what the games are told now
 # The key:
 #   announce.ps1 -NewKey             makes it, once. Never replaces one: the games out there only believe the key they know
-#   announce.ps1 -ShowKey            its public half, as PulsarEngine/Network/UpdateKey.hpp and djserver.py have it (-ShowKey -As Game, -As Server)
+#   announce.ps1 -ShowKey            its public half, as PulsarEngine/Update/UpdateKey.hpp and djserver.py have it (-ShowKey -As Game, -As Server)
 #   announce.ps1 -BackupKey x.key    a copy of it, locked with a password you choose; -RestoreKey x.key puts it back, on a new PC for example
-# -Server, -Port, -KeyFolder are for tests
-param([int]$Number = -1, [string]$Name = '', [string]$Text = '', [switch]$Withdraw, [switch]$Status, [switch]$Yes, [switch]$NewKey, [switch]$ShowKey, [string]$As = '',
-    [string]$BackupKey = '', [string]$RestoreKey = '', [string]$Password = '', [string]$Server = 'server.renverse.xyz', [int]$Port = 47800, [string]$KeyFolder = '')
+# -Server, -Port, -KeyFolder, -BetaFolder are for tests
+param([int]$Number = -1, [string]$Name = '', [string]$Text = '', [switch]$Withdraw, [switch]$Status, [switch]$Yes, [switch]$NoFiles, [switch]$NewKey, [switch]$ShowKey, [string]$As = '',
+    [string]$BackupKey = '', [string]$RestoreKey = '', [string]$Password = '', [string]$Server = 'server.renverse.xyz', [int]$Port = 47800, [string]$KeyFolder = '',
+    [string]$BetaFolder = (Join-Path $env:USERPROFILE 'Desktop\Dolphin-x64\User\Load\Riivolution'))
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "$($_.Exception.Message)" -ForegroundColor Red; exit 1 } # only what went wrong, without PowerShell's own details
 if (-not $KeyFolder) { $KeyFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Luminous Update Key' }
 $keyFile = Join-Path $KeyFolder 'update-key.dat'
-$betaFolder = (Join-Path $env:USERPROFILE 'Desktop\Dolphin-x64\User\Load\Riivolution') # make-beta-zip.ps1's
-# what the game's window has room for (PulsarEngine/Network/UpdateCheck.hpp, djserver.py)
+$firstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
+# what the game's window has room for (PulsarEngine/Update/UpdateClient.hpp, djserver.py)
 $lineMax = 32; $linesMax = 5; $nameMax = 20; $textMax = 180
 $questionSize = 1024
 Add-Type -AssemblyName System.Security, System.Numerics
@@ -29,9 +34,9 @@ function Save-Key([string]$xml) {
     $locked = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($xml), $dpapiExtra, 'CurrentUser')
     [IO.File]::WriteAllBytes($keyFile, $locked)
     [IO.File]::WriteAllText((Join-Path $KeyFolder 'READ ME.txt'), @'
-update-key.dat is the private key that signs the "new beta" messages in the pack's main menu.
+update-key.dat is the private key that signs the "new beta" messages in the pack's main menu and the files the Download button gets.
 
-- Never share it or upload it: whoever has it can put any message in front of every player.
+- Never share it or upload it: whoever has it can put any message in front of every player, and any code into their game.
 - It only works on this PC, in this Windows account. A new PC or a fresh Windows needs the backup:
     announce.ps1 -BackupKey <file>     makes one, locked with a password you choose
     announce.ps1 -RestoreKey <file>    puts it back
@@ -91,7 +96,7 @@ if ($NewKey) {
     return
 }
 if ($ShowKey) {
-    if (-not $As -or $As -eq 'Game') { if (-not $As) { 'For PulsarEngine/Network/UpdateKey.hpp:' }; Get-PublicKeyText 'Game' }
+    if (-not $As -or $As -eq 'Game') { if (-not $As) { 'For PulsarEngine/Update/UpdateKey.hpp:' }; Get-PublicKeyText 'Game' }
     if (-not $As -or $As -eq 'Server') { if (-not $As) { "`nFor djserver.py (UPDATE_KEY_N):" }; Get-PublicKeyText 'Server' }
     return
 }
@@ -121,7 +126,7 @@ if ($RestoreKey) {
 # ---- the room server (djserver.py's notes, "News")
 function Add-BigEndian([Collections.Generic.List[byte]]$to, [uint32]$value, [int]$bytes) { for ($i = $bytes - 1; $i -ge 0; $i--) { $to.Add([byte](($value -shr (8 * $i)) -band 255)) } }
 function Get-BigEndian([byte[]]$from, [int]$at, [int]$bytes) { $v = [uint32]0; for ($i = 0; $i -lt $bytes; $i++) { $v = [uint32]($v * 256 + $from[$at + $i]) }; return $v }
-$types = @{ Ask = 1; News = 2; None = 3; Publish = 4; Published = 5; Refused = 6 }
+$types = @{ Ask = 1; News = 2; None = 3; Publish = 4; Published = 5; Refused = 6; Root = 7; RootIs = 8; Offer = 12; Wanted = 13 }
 function Send-Question([int]$type, [byte[]]$content = @()) { # the answer's type and content, or nothing if there is none
     $nonce = [uint32](Get-Random -Minimum 1 -Maximum 2147483647)
     $q = New-Object 'Collections.Generic.List[byte]'
@@ -159,6 +164,145 @@ function Get-Current { # what the games are told now: an announcement, or nothin
     if (-not $now.Signed) { throw "The server has an announcement that isn't signed with this PC's key." }
     return $now
 }
+function Get-WhoCanDownload([int]$number) { # the beta the games are told about
+    $a = Send-Question $types.Root
+    if ($null -eq $a -or $a.Type -ne $types.RootIs) { return "The server can't give the games files: its djserver.py is an older one." }
+    if ($a.Content.Length -lt 8 + 96 -or (Get-BigEndian $a.Content 16 4) -ne $number) { return 'Nobody can download it in the game.' }
+    return "Packs from Beta $(Get-BigEndian $a.Content 24 4) on can download it in the game ($('{0:n1}' -f ((Get-BigEndian $a.Content 72 4) / 1MB)) MB)."
+}
+
+# ---- the beta's files
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+if (-not ('BetaFiles' -as [type])) {
+    Add-Type -ReferencedAssemblies System, System.Core, System.IO.Compression, System.IO.Compression.FileSystem -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.IO.Compression; using System.Net.Sockets; using System.Text;
+public static class BetaFiles {
+    // a zip's files with their sizes and CRC32s, from its table of contents
+    public static Dictionary<string, string> Contents(string zip) {
+        var list = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var s = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            int tail = (int)Math.Min(s.Length, 65557); var b = new byte[tail]; s.Position = s.Length - tail; Fill(s, b);
+            int e = tail - 22; while (e >= 0 && BitConverter.ToUInt32(b, e) != 0x06054b50) e--; if (e < 0) throw new Exception(zip + " is no zip");
+            int count = BitConverter.ToUInt16(b, e + 10); uint size = BitConverter.ToUInt32(b, e + 12), at = BitConverter.ToUInt32(b, e + 16);
+            var d = new byte[size]; s.Position = at; Fill(s, d); int o = 0;
+            for (int i = 0; i < count; i++) {
+                int name = BitConverter.ToUInt16(d, o + 28); bool utf8 = (BitConverter.ToUInt16(d, o + 8) & 0x800) != 0;
+                string n = (utf8 ? Encoding.UTF8 : Encoding.GetEncoding(437)).GetString(d, o + 46, name).Replace('\\', '/');
+                if (!n.EndsWith("/")) list[n] = BitConverter.ToUInt32(d, o + 24) + "/" + BitConverter.ToUInt32(d, o + 16);
+                o += 46 + name + BitConverter.ToUInt16(d, o + 30) + BitConverter.ToUInt16(d, o + 32);
+            }
+        }
+        return list;
+    }
+    static void Fill(Stream s, byte[] b) { int n = 0, k; while (n < b.Length && (k = s.Read(b, n, b.Length - n)) > 0) n += k; if (n < b.Length) throw new EndOfStreamException(); }
+    public static byte[] Read(string zip, string name) {
+        using (var z = ZipFile.OpenRead(zip)) using (var s = z.GetEntry(name).Open()) using (var m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); }
+    }
+    static uint B32(byte[] b, int o) { return (uint)(b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]); }
+    static void P32(byte[] b, int o, uint v) { b[o] = (byte)(v >> 24); b[o + 1] = (byte)(v >> 16); b[o + 2] = (byte)(v >> 8); b[o + 3] = (byte)v; }
+    // all parts of a file to the server, up to 64 at a time, each again until it says that it has it. 1: complete and right, 2: complete but wrong, 0: no answer any more
+    public static int Send(Socket s, byte[] pass, byte[] id, byte[] data, Action<int> progress) {
+        int count = (data.Length + 1023) / 1024, done = 0, window = 16; var has = new bool[count]; var asked = new long[count]; var clock = Stopwatch.StartNew(); long last = 0;
+        uint nonce = (uint)new Random().Next(1, int.MaxValue); var q = new byte[1072]; var a = new byte[2048]; int first = 0; s.ReceiveTimeout = 0; s.Blocking = true;
+        P32(q, 0, 0x50554C55); q[4] = 1; q[5] = 14; P32(q, 8, nonce); Array.Copy(pass, 0, q, 16, 8); Array.Copy(id, 0, q, 24, 16);
+        while (true) {
+            long now = clock.ElapsedMilliseconds; if (now - last > 10000) return 0; int onTheirWay = 0;
+            while (first < count && has[first]) first++;
+            for (int i = first; i < count && onTheirWay < window; i++) {
+                if (has[i]) continue; onTheirWay++;
+                if (asked[i] != 0 && now - asked[i] < 500) continue;
+                if (asked[i] != 0) window = Math.Max(4, window - 1);
+                P32(q, 40, (uint)i); int n = Math.Min(1024, data.Length - i * 1024); Array.Copy(data, i * 1024, q, 48, n); Array.Clear(q, 48 + n, 1024 - n);
+                s.Send(q); asked[i] = Math.Max(1, now);
+            }
+            if (!s.Poll(20000, SelectMode.SelectRead)) continue;
+            while (s.Available > 0) {
+                int n; try { n = s.Receive(a); } catch (SocketException) { break; }
+                if (n != 29 || B32(a, 0) != 0x50554C55 || a[5] != 15 || B32(a, 8) != nonce) continue;
+                int i = (int)B32(a, 24); if (i >= count) continue; last = clock.ElapsedMilliseconds;
+                if (a[28] != 0) return a[28];
+                if (!has[i]) { has[i] = true; done++; if (window < 64) window++; if (progress != null) progress(done * 1024); }
+            }
+        }
+    }
+}
+'@
+}
+function Get-Hash([byte[]]$data, [string]$kind) { $h = [Security.Cryptography.HashAlgorithm]::Create($kind); try { return , $h.ComputeHash($data) } finally { $h.Dispose() } }
+function Get-DiscPath([string]$name) { # where the pack's XML puts a file on the disc; '' = a game can't take another version of it
+    if ($name -match '^LumReduxBETA/Assets/((Common|Race|UI)Assets\.szs)$') { return '/' + $Matches[1] }
+    if ($name -match '^LumReduxBETA/Binaries/([^/]+)$' -and $Matches[1] -notin 'CodeR.pul', 'Loader.pul', 'Version.txt') { return '/Binaries/' + $Matches[1] }
+    if ($name -match '^LumReduxBETA/Tracks/([^/]+\.szs)$') { return '/Race/Course/' + $Matches[1] }
+    return ''
+}
+function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) { if ($f.Name -match '^Luminous Redux v2 Beta (\d+)\.*\.zip$') { $list[[int]$Matches[1]] = $f.FullName } }; return $list }
+
+# What packs can become this beta, from which files: @{ Oldest; Files = disc path -> name in the zip; Why = what keeps the next older beta out }
+function Get-Release([int]$number) {
+    $betas = Get-Betas; $code = 'LumReduxBETA/Binaries/CodeR.pul'; $left = 'LumReduxBETA/Binaries/Version.txt'
+    if (-not $betas.ContainsKey($number)) { return @{ Oldest = 0; Why = "there is no zip of Beta $number in $BetaFolder" } }
+    $new = [BetaFiles]::Contents($betas[$number]); $files = [ordered]@{}; $oldest = 0; $why = ''
+    if (-not $new.ContainsKey($code)) { return @{ Oldest = 0; Why = "Beta $number's zip has no CodeR.pul" } }
+    for ($m = $number - 1; $m -ge $firstWithDownload; $m--) {
+        if (-not $betas.ContainsKey($m)) { $why = "there is no zip of Beta $m to compare with"; break }
+        $old = [BetaFiles]::Contents($betas[$m]); $changed = @($new.Keys | Where-Object { $_ -ne $left -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
+        $cant = @($changed | Where-Object { $_ -ne $code -and ((Get-DiscPath $_) -eq '' -or -not $old.ContainsKey($_)) })
+        if ($cant.Count -gt 0) { $why = "since Beta $m, $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $((($cant | Select-Object -First 3) -replace '^LumReduxBETA/', '') -join ', ')$(if ($cant.Count -gt 3) { " and $($cant.Count - 3) more" })"; break }
+        $both = [ordered]@{}; foreach ($k in $files.Keys) { $both[$k] = $files[$k] }; foreach ($c in $changed) { if ($c -ne $code) { $both[(Get-DiscPath $c)] = $c } }
+        if ($both.Count -gt 30) { $why = "more than 30 files changed since Beta $m"; break }
+        $bytes = (@($code) + @($both.Values) | ForEach-Object { [long]($new[$_] -split '/')[0] } | Measure-Object -Sum).Sum
+        if ($bytes -gt 60MB) { $why = "too much changed since Beta $m ({0:n0} MB)" -f ($bytes / 1MB); break } # djserver.py's RELEASE_BYTES_MAX is a little more
+        $files = $both; $oldest = $m
+    }
+    if ($oldest -eq 0 -and -not $why) { $why = "the first beta that can download another one is Beta $firstWithDownload" }
+    return @{ Oldest = $oldest; Files = $files; Why = $why; Zip = $betas[$number]; Code = $code }
+}
+# its list and root, and everything the server needs: SHA-256 (hex) -> bytes
+function Get-Upload([int]$number, [string]$name, [uint32]$serial, $release) {
+    $blobs = @{}; $bytes = [uint32[]](0, 0, 0, 0); $entries = New-Object 'Collections.Generic.List[byte]'; $count = 0
+    $add = { param([int]$region, [int]$kind, [byte[]]$data, [string]$path)
+        $sha = Get-Hash $data 'SHA256'; $blobs[[BitConverter]::ToString($sha)] = $data; $entries.Add([byte]$region); $entries.Add([byte]$kind); $entries.Add(0); $entries.Add(0)
+        Add-BigEndian $entries $data.Length 4; $entries.AddRange([byte[]]$sha); $entries.AddRange([byte[]]$(if ($kind -eq 1) { Get-Hash $data 'SHA1' } else { New-Object byte[] 20 }))
+        $p = [Text.Encoding]::ASCII.GetBytes($path); if ($p.Length -gt 35) { throw "a path is too long: $path" }; $entries.AddRange($p); $entries.AddRange((New-Object byte[] (36 - $p.Length))) }
+    $pul = [BetaFiles]::Read($release.Zip, $release.Code); $at = 16
+    for ($r = 0; $r -lt 4; $r++) { # CodeR.pul has the code for the discs of all regions, one after the other
+        $size = [int](Get-BigEndian $pul (4 * $r) 4); $part = New-Object byte[] $size; [Array]::Copy($pul, $at, $part, 0, $size); $at += $size
+        if ([Text.Encoding]::ASCII.GetString($part, 0, 5) -ne 'Kamek') { throw "that zip's CodeR.pul isn't as expected" }
+        & $add ([int][char]('PEJK'[$r])) 1 $part ''; $count++; $bytes[$r] += $size
+    }
+    foreach ($path in $release.Files.Keys) { $data = [BetaFiles]::Read($release.Zip, $release.Files[$path]); & $add 0 2 $data $path; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length } }
+    $list = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $list 0x4C55504C 4; Add-BigEndian $list 1 2; Add-BigEndian $list $count 2; Add-BigEndian $list ([uint32]$number) 4; Add-BigEndian $list 0 4; $list.AddRange($entries)
+    $listHash = Get-Hash $list.ToArray() 'SHA256'; $blobs[[BitConverter]::ToString($listHash)] = $list.ToArray()
+    $root = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $root 0x4C555052 4; Add-BigEndian $root 1 2; Add-BigEndian $root 0 2; Add-BigEndian $root ([uint32]$number) 4; Add-BigEndian $root $serial 4
+    Add-BigEndian $root ([uint32]$release.Oldest) 4; Add-BigEndian $root $list.Count 4; $root.AddRange([byte[]]$listHash); foreach ($b in $bytes) { Add-BigEndian $root $b 4 }
+    $n = [Text.Encoding]::ASCII.GetBytes($name); $root.AddRange($n); $root.AddRange((New-Object byte[] (24 - $n.Length)))
+    $root.AddRange((Get-Key).SignData($root.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1))
+    return @{ Root = $root.ToArray(); Blobs = $blobs; Bytes = $bytes }
+}
+function Send-Release([int]$number, [string]$name, $release) { # $true: the games get these files from now on
+    $serial = [uint32][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $up = Get-Upload $number $name $serial $release; $sent = 0; $damaged = 0
+    $total = ($up.Blobs.Values | ForEach-Object { $_.Length } | Measure-Object -Sum).Sum
+    $udp = New-Object Net.Sockets.UdpClient ([Net.Sockets.AddressFamily]::InterNetwork); $udp.Connect($Server, $Port); $udp.Client.SendBufferSize = 1 -shl 20; $udp.Client.ReceiveBufferSize = 1 -shl 20
+    try {
+        for (;;) {
+            $a = Send-Question $types.Offer $up.Root
+            if ($null -eq $a) { throw "$Server doesn't take files: its djserver.py is an older one. (-NoFiles announces the beta without them.)" }
+            if ($a.Type -eq $types.Refused -and $a.Content[0] -eq 2 -and $a.Content.Length -eq 5) { $up = Get-Upload $number $name ([uint32]((Get-BigEndian $a.Content 1 4) + 1)) $release; continue }
+            if ($a.Type -eq $types.Refused) { throw "The server refused the files: its djserver.py has another public key than this PC's private one." }
+            if ($a.Type -eq $types.Published) { Write-Progress -Activity 'Uploading' -Completed; return $true }
+            if ($a.Type -ne $types.Wanted -or $a.Content.Length -lt 24) { throw "The server's answer makes no sense." }
+            $pass = [byte[]]$a.Content[0..7]
+            for ($i = 8; $i -lt $a.Content.Length; $i += 16) {
+                $id = [byte[]]$a.Content[$i..($i + 15)]; $start = [BitConverter]::ToString($id); $key = @($up.Blobs.Keys | Where-Object { $_.StartsWith($start) })[0]; if (-not $key) { throw 'The server asks for a file this beta does not have.' }
+                $data = [byte[]]$up.Blobs[$key]; $shown = [Diagnostics.Stopwatch]::StartNew()
+                $show = [Action[int]] { param($n) if ($shown.ElapsedMilliseconds -gt 200) { $shown.Restart(); Write-Progress -Activity 'Uploading' -Status ('{0:n1} of {1:n1} MB' -f (($sent + $n) / 1MB), ($total / 1MB)) -PercentComplete ([math]::Min(100, 100 * ($sent + $n) / $total)) } }
+                $how = [BetaFiles]::Send($udp.Client, $pass, $id, $data, $show)
+                if ($how -eq 0) { throw 'The server stopped answering in the middle of the upload. Nothing has changed for the players: try again.' }
+                if ($how -eq 2) { if (++$damaged -gt 3) { throw 'The files keep arriving damaged.' } } else { $sent += $data.Length }
+            }
+        }
+    } finally { $udp.Close() }
+}
 
 # ---- the message
 function Get-Clean([string]$said) { # what the game can show: plain letters, digits and signs
@@ -185,7 +329,7 @@ function Show-Message([string]$name, [string[]]$lines) {
 }
 
 $now = Get-Current
-if ($null -eq $now) { 'The games show no message about a new beta now.' } else { "The games now say (if theirs is older than $($now.Number)):"; Show-Message $now.Name (Get-Lines $now.Text) }
+if ($null -eq $now) { 'The games show no message about a new beta now.' } else { "The games now say (if theirs is older than $($now.Number)):"; Show-Message $now.Name (Get-Lines $now.Text); if ($Status) { Get-WhoCanDownload $now.Number } }
 if ($Status) { return }
 ''
 if ($Withdraw) {
@@ -195,7 +339,7 @@ if ($Withdraw) {
 }
 else {
     if ($Number -lt 0) {
-        $newest = @(Get-ChildItem -LiteralPath $betaFolder -File -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Name -match '^Luminous Redux v2 Beta (\d+)\.*\.zip$') { [int]$Matches[1] } } | Sort-Object)[-1]
+        $newest = @((Get-Betas).Keys | Sort-Object)[-1]
         $answer = Read-Host $(if ($newest) { "Which beta is out now? Its number (Enter: $newest, the newest zip)" } else { 'Which beta is out now? Its number' })
         if (-not $answer.Trim()) { $answer = "$newest" }
         if ($answer -notmatch '^\s*(\d{1,6})\s*$') { throw 'That is no number.' }
@@ -215,7 +359,14 @@ else {
         }
     }
     if ($lines.Count -gt $linesMax -or ($lines -join "`n").Length -gt $textMax) { throw "Too long: $($lines.Count) lines, and the window has room for $linesMax of $lineMax characters." }
+    $release = if ($NoFiles) { @{ Oldest = 0; Why = '-NoFiles' } } else { Get-Release $Number }
     'The players will see:'; Show-Message $name $lines
+    if ($release.Oldest -gt 0) {
+        $size = (Get-Upload $Number $name 1 $release).Bytes[2]
+        "Packs from Beta $($release.Oldest) on can download it in the game ($('{0:n1}' -f ($size / 1MB)) MB): the code$(if ($release.Files.Count) { ', ' + (@($release.Files.Keys | ForEach-Object { ($_ -split '/')[-1] }) -join ', ') })."
+        if ($release.Why) { "Older ones only see the message ($($release.Why))." }
+    }
+    else { "Nobody can download it in the game: $($release.Why). Everybody sees the message." }
     if (-not $Yes -and (Read-Host 'Send it to everybody? (Y/N)') -notmatch '^\s*y') { 'Nothing was sent.'; return }
 }
 
@@ -228,6 +379,7 @@ function Get-Announcement([uint32]$serial) { # signed
     $b.AddRange((Get-Key).SignData($b.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1))
     return , $b.ToArray()
 }
+if (-not $Withdraw -and $release.Oldest -gt 0) { [void](Send-Release $Number $name $release); 'The files are on the server.' }
 $serial = [uint32][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $a = Send-Question $types.Publish (Get-Announcement $serial)
 if ($null -ne $a -and $a.Type -eq $types.Refused -and $a.Content[0] -eq 2 -and $a.Content.Length -eq 5) { # the last one was signed later than now: in the same second, or with a wrong clock

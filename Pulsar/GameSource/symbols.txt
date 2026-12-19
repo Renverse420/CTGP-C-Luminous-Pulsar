@@ -3035,3 +3035,10 @@ SOGetHostByName = 0x801edf00
 RKNetSOAlloc = 0x80658418
 RKNetSOFree = 0x80658498
 RKNetSuspendScheduler = 0x806760dc
+#The update the game downloads (Update/UpdateStorage.cpp)
+ReadAbsAsyncPrio__3DVDFPQ23DVD8FileInfoPvUiUiPFiPQ23DVD8FileInfo_vi = 0x801628cc
+IOSOpen2nd = 0x801938fc
+__ct__29MessageWindowControlScaleFadeFv = 0x805f9820
+__dt__29MessageWindowControlScaleFadeFv = 0x805f985c
+__ct__19PushButtonScaleFadeFv = 0x805be448
+__dt__19PushButtonScaleFadeFv = 0x805be55c

@@ -297,43 +297,48 @@ void LoadKamekBinaryFromDisc(LoaderParams* params) {
         return;
     }
 
-    const char* path = "/Binaries/Code.pul";
-    int entrynum = params->DVDConvertPathToEntrynum(path);
-    if (entrynum < 0) {
-        char err[512];
-        params->sprintf(err, "FATAL ERROR: Failed to locate file on the disc: %s", path);
-        DisplayError(params, err);
-    }
-
-    DVD::FileInfo fileInfo;
-    if (!params->DVDFastOpen(entrynum, &fileInfo)) DisplayError(params, "FATAL ERROR: Failed to open file!");
-    params->OSReport("DVD file located: addr=%p, size=%d\n", fileInfo.startAddr, fileInfo.length);
-
-    alignas(0x20) u32 sizes[4];
-    u32 roundedHeaderLength = nw4r::ut::RoundUp(sizeof(u32) * 4, 32);
-    params->DVDReadPrio(&fileInfo, &sizes, roundedHeaderLength, 0, 2);
-
-    sectionLength = sizes[params->region];
-    u32 roundedLength = nw4r::ut::RoundUp(sectionLength, 32);
-
-    // The file's part is read into the second memory (MEM2's root heap, as Retro Rewind's loader does since May 2026) and given back
-    // before this call ends. It used to stay in the system heap until the second call: there, with the code beside it, the game's own
-    // startup ran out of memory once the two took about 920,000 bytes together (December 2026). Without room in MEM2: as before
+    // An update the game downloaded for itself, if there is a good one (update.cpp): a file with only this region's part. Else the pack's
     codePulHeap = params->rkSystem->EGGRootMEM2;
-    if (codePulHeap != nullptr) codePulBuf = codePulHeap->alloc(roundedLength, -0x20);
+    codePulBuf = LoadUpdate(params, codePulHeap, &sectionLength);
+    u32 roundedLength = nw4r::ut::RoundUp(sectionLength, 32);
     if (codePulBuf == nullptr) {
-        codePulHeap = heap;
-        codePulBuf = heap->alloc(roundedLength, -0x20);
+        const char* path = "/Binaries/Code.pul";
+        int entrynum = params->DVDConvertPathToEntrynum(path);
+        if (entrynum < 0) {
+            char err[512];
+            params->sprintf(err, "FATAL ERROR: Failed to locate file on the disc: %s", path);
+            DisplayError(params, err);
+        }
+
+        DVD::FileInfo fileInfo;
+        if (!params->DVDFastOpen(entrynum, &fileInfo)) DisplayError(params, "FATAL ERROR: Failed to open file!");
+        params->OSReport("DVD file located: addr=%p, size=%d\n", fileInfo.startAddr, fileInfo.length);
+
+        alignas(0x20) u32 sizes[4];
+        u32 roundedHeaderLength = nw4r::ut::RoundUp(sizeof(u32) * 4, 32);
+        params->DVDReadPrio(&fileInfo, &sizes, roundedHeaderLength, 0, 2);
+
+        sectionLength = sizes[params->region];
+        roundedLength = nw4r::ut::RoundUp(sectionLength, 32);
+
+        // The file's part is read into the second memory (MEM2's root heap, as Retro Rewind's loader does since May 2026) and given back
+        // before this call ends. It used to stay in the system heap until the second call: there, with the code beside it, the game's own
+        // startup ran out of memory once the two took about 920,000 bytes together (December 2026). Without room in MEM2: as before
+        if (codePulHeap != nullptr) codePulBuf = codePulHeap->alloc(roundedLength, -0x20);
+        if (codePulBuf == nullptr) {
+            codePulHeap = heap;
+            codePulBuf = heap->alloc(roundedLength, -0x20);
+        }
+        if (!codePulBuf) DisplayError(params, "FATAL ERROR: Out of file memory");
+        u32 offset = sizeof(u32) * 4;
+        u32 region = PAL;
+        while (region < params->region) {
+            offset += sizes[region];
+            ++region;
+        }
+        params->DVDReadPrio(&fileInfo, codePulBuf, roundedLength, offset, 2);
+        params->DVDClose(&fileInfo);
     }
-    if (!codePulBuf) DisplayError(params, "FATAL ERROR: Out of file memory");
-    u32 offset = sizeof(u32) * 4;
-    u32 region = PAL;
-    while (region < params->region) {
-        offset += sizes[region];
-        ++region;
-    }
-    params->DVDReadPrio(&fileInfo, codePulBuf, roundedLength, offset, 2);
-    params->DVDClose(&fileInfo);
 
     LoadKamekBinary(params, codePulBuf, sectionLength, true);
 

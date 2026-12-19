@@ -65,8 +65,9 @@ enum PulPageId {
     PULPAGE_CTORDER, //popup over the cup select (SlotExpansion/UI/CTOrderPopup)
     PULPAGE_EVENTTABLE, //the friend room GP's points, over the VR page (UI/EventTable)
     PULPAGE_CUPORGANIZER, //the player's own cups, from the cup select (SlotExpansion/UI/CupOrganizer)
+    PULPAGE_UPDATE, //over the main menu: a newer beta, and its download (Update/UpdatePage)
 
-    PULPAGE_MAX = PULPAGE_CUPORGANIZER - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_UPDATE - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -320,7 +321,19 @@ enum BMG {
     BMG_ORGANIZER_HELP_CUP = 0x2d10,
     BMG_ORGANIZER_HELP_LIST = 0x2d18,
 
-    BMG_NEW_BETA = 0x2e00, //the main menu's message (Network/UpdateCheck): the newer beta's name, this one's, what changed
+    //the main menu's window about a newer beta (Update/UpdatePage). Its texts get the newer beta's name, this one's, what changed and the download's size
+    BMG_UPDATE_NEWS = 0x2e00,
+    BMG_UPDATE_PROGRESS = 0x2e01, //its own: the percent, how much is there, how much it is
+    BMG_UPDATE_DONE = 0x2e02,
+    BMG_UPDATE_NOANSWER = 0x2e03,
+    BMG_UPDATE_NOSPACE = 0x2e04,
+    BMG_UPDATE_NOSTART = 0x2e05,
+    BMG_UPDATE_DOWNLOAD = 0x2e10, //its buttons
+    BMG_UPDATE_NOTNOW = 0x2e11,
+    BMG_UPDATE_CANCEL = 0x2e12,
+    BMG_UPDATE_OK = 0x2e13,
+    BMG_UPDATE_TRYAGAIN = 0x2e14,
+    BMG_UPDATE_CLOSE = 0x2e15,
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,

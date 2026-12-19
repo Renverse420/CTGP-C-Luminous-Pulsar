@@ -15,6 +15,10 @@ typedef int (*sprintf_t)(char* str, const char* format, ...);
 typedef void (*NETSHA1Init_t)(void* ctx);
 typedef void (*NETSHA1Update_t)(void* ctx, const void* data, u32 length);
 typedef void (*NETSHA1GetDigest_t)(void* ctx, void* digest);
+typedef int (*IOSClose_t)(int fd);
+typedef int (*IOSRead_t)(int fd, void* buffer, int length);
+typedef int (*IOSWrite_t)(int fd, const void* buffer, int length);
+typedef int (*IOSSeek_t)(int fd, int offset, int whence);
 
 enum Region {
     PAL = 0,
@@ -35,9 +39,15 @@ struct LoaderParams {
     NETSHA1Init_t NETSHA1Init;
     NETSHA1Update_t NETSHA1Update;
     NETSHA1GetDigest_t NETSHA1GetDigest;
+    void* IOSOpen2nd;  // IOS_Open's second instruction, see update.cpp
+    IOSClose_t IOSClose;
+    IOSRead_t IOSRead;
+    IOSWrite_t IOSWrite;
+    IOSSeek_t IOSSeek;
     Region region;
     u32 relStart;
 };
 
 void LoadKamekBinaryFromDisc(LoaderParams* funcs);
+void* LoadUpdate(LoaderParams* params, EGG::ExpHeap* heap, u32* length);  // update.cpp
 #endif

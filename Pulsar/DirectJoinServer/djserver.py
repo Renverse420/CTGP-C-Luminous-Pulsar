@@ -12,7 +12,7 @@ join, and that console is told to expect it. The server only names consoles: who
 the races themselves are the games' own business.
 
 And it tells the games which beta of the pack is the newest and what changed in it (see "News" below), for the message
-in their main menu.
+in their main menu, and gives them that beta's files (see "Releases" below), for the download button under it.
 
 Needs Python 3.7 or newer and nothing else. Run: python3 djserver.py --port 47800
 
@@ -125,12 +125,33 @@ The announcement:
   20  the name ("Beta 92") and what changed, with a newline (10) between its lines: printable ASCII
   ..  the RSA signature (2048 bits, SHA-256, PKCS#1 v1.5) of everything before it: 256 bytes
 Whoever runs the server, or sits between it and a game, can't make up an announcement: the games check the signature themselves,
-with the public key in their code (PulsarEngine/Network/UpdateKey.hpp). The private key is only on the maker's PC.
+with the public key in their code (PulsarEngine/Update/UpdateKey.hpp). The private key is only on the maker's PC.
+
+Releases: the files that make the newest beta out of an older one, as the maker's announce.ps1 uploaded them. The same header as News, and these types:
+  7 ROOT      game -> server, 1024 bytes: which files are there?
+  8 ROOTIS    server -> game: a pass (8 bytes) and the release's root, or only the pass if there is no release
+  9 GET       game -> server, 64 bytes: the pass, a file's id (the first 16 bytes of its SHA-256), u32 the number of the part wanted
+ 10 PART      server -> game: u32 its number, then the part: 1024 bytes, the last one shorter
+ 11 GONE      server -> game: a byte follows: 1 = the pass is no longer good, ask for the root again, 2 = there is no such file or part
+ 12 OFFER     maker -> server, 1024 bytes: a new release's root
+ 13 WANTED    server -> maker: a pass for the upload (8 bytes) and the ids of files the server doesn't have yet (some of them, if there are many).
+              Once it has them all, it answers an OFFER with PUBLISHED, and the games are given the new release
+ 14 PUT       maker -> server, 1072 bytes: the pass, a file's id, u32 the part's number, u32 zero, the part
+ 15 HAVE      server -> maker: the id's first 8 bytes, u32 the part's number, and a byte: 0 = noted, 1 = the file is complete and right,
+              2 = it is complete but wrong: from the start again
+A game's pass is made from its address, so somebody who sends questions under another address never has the right one: PARTs, which are longer than the GETs,
+only go to whoever really asks.
+The root: u32 magic 'LUPR' (0x4C555052), u16 format 1, u16 zero, u32 number, u32 serial, u32 the oldest beta these files can be added to, u32 the list's size, the
+list's SHA-256, u32 the bytes to download on a disc of each region (P, E, J, K), 24 characters name, and the signature as in an announcement.
+The list: u32 magic 'LUPL' (0x4C55504C), u16 format 1, u16 how many files, u32 number, u32 zero, then 96 bytes for each file: its region's letter or 0 for all,
+a byte (1 = the code, 2 = a file on the disc), u16 zero, u32 size, its SHA-256, its SHA-1 (the code only, the game's loader uses it), 36 characters: its path on the disc.
+Only the root is signed. It vouches for the list, and the list for the files.
 """
 
 import argparse
 import asyncio
 import hashlib
+import hmac
 import ipaddress
 import logging
 import os
@@ -172,12 +193,25 @@ NEWS_QUESTION = 1024  # the size of an ASK or a PUBLISH
 NEWS_ASK, NEWS_NEWS, NEWS_NONE, NEWS_PUBLISH, NEWS_PUBLISHED, NEWS_REFUSED = range(1, 7)
 NEWS_NOT_VALID, NEWS_NOT_NEWER = 1, 2  # why a PUBLISH is refused
 
+ROOT, ROOTIS, GET, PART, GONE, OFFER, WANTED, PUT, HAVE = range(7, 16)
+GET_SIZE, PUT_SIZE, PART_SIZE, PASS_SIZE, ID_SIZE = 64, 1072, 1024, 8, 16
+GONE_PASS, GONE_FILE = 1, 2
+PUT_NOTED, PUT_COMPLETE, PUT_WRONG = 0, 1, 2
+RELEASE_ROOT = struct.Struct(">IHHIIII32s4I24s")
+RELEASE_LIST = struct.Struct(">IHHII")
+RELEASE_FILE = struct.Struct(">sBHI32s20s36s")
+assert (RELEASE_ROOT.size, RELEASE_LIST.size, RELEASE_FILE.size) == (96, 16, 96)
+ROOT_MAGIC, LIST_MAGIC = 0x4C555052, 0x4C55504C
+FILES_MAX = 200
+EMPTY_HASH = hashlib.sha256(b"").digest()
+RELEASE_BYTES_MAX = 64 << 20  # all files of a release together; they are kept in memory
+
 ANNOUNCEMENT = struct.Struct(">IHHIIHH")
 assert ANNOUNCEMENT.size == 20
 ANNOUNCEMENT_MAGIC = 0x4C555044
 ANNOUNCEMENT_FORMAT = 1
-NAME_MAX, TEXT_MAX, TEXT_LINES_MAX = 20, 180, 5  # what the game's window has room for (PulsarEngine/Network/UpdateCheck.hpp)
-# the public key announcements are signed with, the same as in PulsarEngine/Network/UpdateKey.hpp (announce.ps1 -ShowKey)
+NAME_MAX, TEXT_MAX, TEXT_LINES_MAX = 20, 180, 5  # what the game's window has room for (PulsarEngine/Update/UpdateClient.hpp)
+# the public key announcements are signed with, the same as in PulsarEngine/Update/UpdateKey.hpp (announce.ps1 -ShowKey)
 UPDATE_KEY_N = int("""
 a7159a60ef761949d8a98eeac32a5b40df8d410e0a5e621c1f0dbe8ef1905e5e
 a5fefa55adc93f82ae14fd48f77e0dfe86ae2a5bfe130128be8ccec606577588
@@ -311,6 +345,188 @@ class News:
             self.path = None
 
 
+class Release:
+    """A beta's files, as its signed root says. The list is read once it is there (read_list). Raises ValueError if something is not as it should be."""
+
+    def __init__(self, blob):
+        size = RELEASE_ROOT.size
+        if len(blob) != size + 256:
+            raise ValueError("not a release's root")
+        (magic, form, zero, self.number, self.serial, self.oldest, self.list_size, self.list_hash, *self.bytes, _name) = RELEASE_ROOT.unpack_from(blob)
+        if magic != ROOT_MAGIC or form != 1 or zero != 0 or self.number == 0 or not 1 <= self.oldest <= self.number:
+            raise ValueError("not a release's root")
+        if not RELEASE_LIST.size < self.list_size <= RELEASE_LIST.size + FILES_MAX * RELEASE_FILE.size:
+            raise ValueError("the list is too long")
+        if not signature_fits(blob[:size], blob[size:]):
+            raise ValueError("not signed with the pack's key")
+        self.blob = blob
+        self.wanted = {self.list_hash: self.list_size}  # SHA-256 -> size, of everything that belongs to it
+
+    def read_list(self, data):
+        magic, form, count, number, _zero = RELEASE_LIST.unpack_from(data)
+        if magic != LIST_MAGIC or form != 1 or number != self.number or len(data) != RELEASE_LIST.size + count * RELEASE_FILE.size:
+            raise ValueError("not a release's list")
+        wanted = dict(self.wanted)
+        for i in range(count):
+            _region, _kind, _zero, size, sha, _sha1, _path = RELEASE_FILE.unpack_from(data, RELEASE_LIST.size + i * RELEASE_FILE.size)
+            if wanted.get(sha, size) != size or (size == 0) != (sha == EMPTY_HASH):
+                raise ValueError("a file's size makes no sense")
+            if size != 0:  # an empty one, such as a track's place that is free again, has no parts to send
+                wanted[sha] = size
+        if sum(wanted.values()) > RELEASE_BYTES_MAX:
+            raise ValueError("too large")
+        self.wanted = wanted
+
+
+class Upload:
+    """A file that is on its way."""
+
+    def __init__(self, size):
+        self.data = bytearray(size)
+        self.missing = set(range((size + PART_SIZE - 1) // PART_SIZE))
+
+
+class Releases:
+    """The release the games are given, and the one being uploaded. With a folder, both survive a restart."""
+
+    def __init__(self, folder):
+        self.folder = folder  # None: in memory only
+        self.files = {}  # the first ID_SIZE bytes of a SHA-256 -> the file
+        self.current = None
+        self.offered = None
+        self.uploads = {}
+        self.upload_pass = None
+        self.secret = os.urandom(32)  # for the games' passes
+        if folder is None:
+            return
+        try:
+            os.makedirs(os.path.join(folder, "files"), exist_ok=True)
+            with open(os.path.join(folder, "release.bin"), "rb") as file:
+                release = Release(file.read(4096))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as error:
+            log.warning("release: the kept one can't be used: %s", error)
+            return
+        try:
+            if self.load(release):
+                raise ValueError("files are missing")
+            self.current = release
+        except (OSError, ValueError) as error:
+            log.warning("release: the kept one can't be used: %s", error)
+
+    def path(self, sha):
+        return os.path.join(self.folder, "files", sha.hex())
+
+    def load(self, release):
+        """Takes what there is of it from the disk; the SHA-256s of what isn't there."""
+        for step in range(2):  # the list first, then what it names
+            for sha, size in release.wanted.items():
+                if sha[:ID_SIZE] not in self.files and self.folder is not None:
+                    try:
+                        with open(self.path(sha), "rb") as file:
+                            data = file.read(size + 1)
+                    except OSError:
+                        continue
+                    if len(data) == size and hashlib.sha256(data).digest() == sha:
+                        self.files[sha[:ID_SIZE]] = data
+            if step == 0:
+                if release.list_hash[:ID_SIZE] not in self.files:
+                    return [release.list_hash]
+                release.read_list(self.files[release.list_hash[:ID_SIZE]])
+        return [sha for sha in release.wanted if sha[:ID_SIZE] not in self.files]
+
+    def game_pass(self, ip, hour):
+        return hmac.new(self.secret, ("%s %d" % (ip, hour)).encode(), hashlib.sha256).digest()[:PASS_SIZE]
+
+    def is_game_pass(self, ip, value):
+        hour = int(time.monotonic() // 3600)
+        return any(hmac.compare_digest(value, self.game_pass(ip, h)) for h in (hour, hour - 1))
+
+    def offer(self, blob):
+        """A new release's root: (0, what is still missing of it), or (why it is refused, None)."""
+        if self.offered is None or self.offered.blob != blob:
+            if self.current is not None and self.current.blob == blob:
+                return 0, []  # the same once more: the answer to the last one was lost
+            try:
+                release = Release(blob)
+            except ValueError as error:
+                log.info("release: an offer was refused: %s", error)
+                return NEWS_NOT_VALID, None
+            if self.current is not None and release.serial <= self.current.serial:
+                return NEWS_NOT_NEWER, None
+            self.offered = release
+            self.uploads = {}
+            self.upload_pass = os.urandom(PASS_SIZE)
+        try:
+            missing = self.load(self.offered)
+        except ValueError as error:
+            log.info("release: an offer was refused: %s", error)
+            self.offered = None
+            return NEWS_NOT_VALID, None
+        if not missing:
+            self.take()
+        return 0, missing
+
+    def put(self, sha_id, index, part):
+        """A part of an offered file: what to answer, or None if nobody wants it."""
+        if self.offered is None:
+            return None
+        if sha_id in self.files:
+            return PUT_COMPLETE
+        sha = next((s for s in self.offered.wanted if s[:ID_SIZE] == sha_id), None)
+        if sha is None:
+            return None
+        upload = self.uploads.get(sha_id)
+        if upload is None:
+            upload = self.uploads[sha_id] = Upload(self.offered.wanted[sha])
+        start = index * PART_SIZE
+        if start >= len(upload.data):
+            return None
+        if index in upload.missing:
+            size = min(PART_SIZE, len(upload.data) - start)
+            upload.data[start:start + size] = part[:size]
+            upload.missing.discard(index)
+        if upload.missing:
+            return PUT_NOTED
+        data = bytes(upload.data)
+        del self.uploads[sha_id]
+        if hashlib.sha256(data).digest() != sha:
+            return PUT_WRONG
+        self.files[sha_id] = data
+        self.write(self.path(sha) if self.folder is not None else None, data)
+        return PUT_COMPLETE
+
+    def write(self, path, data):
+        if path is None:
+            return
+        try:
+            with open(path + ".new", "wb") as file:
+                file.write(data)
+            os.replace(path + ".new", path)
+        except OSError as error:
+            log.warning("release: only kept until the server stops: %s", error)
+            self.folder = None
+
+    def take(self):
+        """The offered release is complete: the games are given this one from now on. The files of the one before stay, for downloads that are running."""
+        before, self.current, self.offered, self.uploads = self.current, self.offered, None, {}
+        log.info("release: the files of beta %d are here: %d, %d KB", self.current.number, len(self.current.wanted) - 1, sum(self.current.wanted.values()) >> 10)
+        if self.folder is not None:
+            self.write(os.path.join(self.folder, "release.bin"), self.current.blob)
+        kept = set(self.current.wanted) | (set(before.wanted) if before is not None else set())
+        self.files = {sha[:ID_SIZE]: self.files[sha[:ID_SIZE]] for sha in kept if sha[:ID_SIZE] in self.files}
+        if self.folder is None:
+            return
+        try:
+            names = {sha.hex() for sha in kept}
+            for name in os.listdir(os.path.join(self.folder, "files")):
+                if name not in names:
+                    os.remove(os.path.join(self.folder, "files", name))
+        except OSError as error:
+            log.warning("release: old files can't be deleted: %s", error)
+
+
 class Room:
     __slots__ = ("addr", "public", "room_key", "pid", "token", "proven", "last_seen")
 
@@ -363,16 +579,18 @@ class RateLimiter:
 
 
 class RoomServer(asyncio.DatagramProtocol):
-    def __init__(self, ttl, max_rooms, limiter, news=None):
+    def __init__(self, ttl, max_rooms, limiter, news=None, releases=None):
         self.ttl = ttl
         self.max_rooms = max_rooms
         self.limiter = limiter
         self.news = news if news is not None else News(None)
         self.publish_limiter = RateLimiter(2.0, 10.0)  # for all addresses together: checking a signature takes time
+        self.releases = releases if releases is not None else Releases(None)
+        self.get_limiter = RateLimiter(2000.0, 500.0)  # a download's parts: about 2 MB a second for one address
         self.rooms = {}  # room code -> Room
         self.transport = None
         self.counts = {"registers": 0, "lookups": 0, "found": 0, "ignored": 0, "worldwide": 0, "introduced": 0,
-                       "refused": 0, "news": 0}
+                       "refused": 0, "news": 0, "parts": 0}
         self.owners = {}  # room code -> when the address it stands for last registered it
         self.max_owners = 200000
         self.seekers = {}  # (room key, pool, pid, the address it sends from) -> Seeker
@@ -390,6 +608,12 @@ class RoomServer(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         now = time.monotonic()
+        if len(data) == GET_SIZE:
+            self.on_get(addr, data, now)
+            return
+        if len(data) == PUT_SIZE:
+            self.on_put(addr, data)
+            return
         if len(data) not in (PACKET.size, WW_PACKET.size, NEWS_QUESTION) or not self.limiter.allow(addr[0], now):
             self.counts["ignored"] += 1
             return
@@ -618,8 +842,59 @@ class RoomServer(asyncio.DatagramProtocol):
                 self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]))
             else:
                 self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if self.news.path is not None else 0]))
+        elif ptype == ROOT:
+            release = self.releases.current
+            game_pass = self.releases.game_pass(addr[0], int(now // 3600))
+            self.news_send(addr, ROOTIS, nonce, game_pass + (release.blob if release is not None else b""))
+        elif ptype == OFFER and self.publish_limiter.allow("offer", now):
+            self.on_offer(addr, data[NEWS_HEADER.size:NEWS_HEADER.size + length], nonce)
         else:
             self.counts["ignored"] += 1
+
+    # --- releases ---
+
+    def on_offer(self, addr, blob, nonce):
+        why, missing = self.releases.offer(blob)
+        if why == NEWS_NOT_NEWER:
+            self.news_send(addr, NEWS_REFUSED, nonce, struct.pack(">BI", why, self.releases.current.serial))
+        elif why:
+            self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]))
+        elif missing:
+            ids = b"".join(sha[:ID_SIZE] for sha in missing[:(NEWS_QUESTION - NEWS_HEADER.size - PASS_SIZE) // ID_SIZE])
+            self.news_send(addr, WANTED, nonce, self.releases.upload_pass + ids)
+        else:
+            self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if self.releases.folder is not None else 0]))
+
+    def on_get(self, addr, data, now):
+        magic, version, ptype, _length, nonce, _zero = NEWS_HEADER.unpack_from(data)
+        if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != GET or not self.get_limiter.allow(addr[0], now):
+            self.counts["ignored"] += 1
+            return
+        at = NEWS_HEADER.size
+        game_pass, sha_id = data[at:at + PASS_SIZE], data[at + PASS_SIZE:at + PASS_SIZE + ID_SIZE]
+        index = int.from_bytes(data[at + PASS_SIZE + ID_SIZE:at + PASS_SIZE + ID_SIZE + 4], "big")
+        if not self.releases.is_game_pass(addr[0], game_pass):
+            self.news_send(addr, GONE, nonce, bytes([GONE_PASS]))
+            return
+        file = self.releases.files.get(sha_id)
+        if file is None or index * PART_SIZE >= len(file):
+            self.news_send(addr, GONE, nonce, bytes([GONE_FILE]))
+            return
+        self.counts["parts"] += 1
+        self.news_send(addr, PART, nonce, struct.pack(">I", index) + file[index * PART_SIZE:(index + 1) * PART_SIZE])
+
+    def on_put(self, addr, data):
+        magic, version, ptype, _length, nonce, _zero = NEWS_HEADER.unpack_from(data)
+        at = NEWS_HEADER.size
+        upload_pass, sha_id = data[at:at + PASS_SIZE], data[at + PASS_SIZE:at + PASS_SIZE + ID_SIZE]
+        if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != PUT or self.releases.upload_pass is None \
+                or not hmac.compare_digest(upload_pass, self.releases.upload_pass):
+            self.counts["ignored"] += 1
+            return
+        index = int.from_bytes(data[at + PASS_SIZE + ID_SIZE:at + PASS_SIZE + ID_SIZE + 4], "big")
+        state = self.releases.put(sha_id, index, data[PUT_SIZE - PART_SIZE:])
+        if state is not None:
+            self.news_send(addr, HAVE, nonce, sha_id[:8] + struct.pack(">IB", index, state))
 
     def sweep(self, now):
         for code in [code for code, room in self.rooms.items() if now - room.last_seen > self.ttl]:
@@ -629,16 +904,20 @@ class RoomServer(asyncio.DatagramProtocol):
         for code in [code for code, since in self.owners.items() if now - since >= OWNER_MEMORY]:
             del self.owners[code]
         self.limiter.forget_idle(now, 120.0)
+        self.get_limiter.forget_idle(now, 120.0)
 
 
 async def serve(args):
     loop = asyncio.get_running_loop()
-    server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst), News(args.news or None))
+    server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst), News(args.news or None), Releases(args.releases or None))
     transport, _ = await loop.create_datagram_endpoint(lambda: server, local_addr=(args.host, args.port))
     log.info("Direct Join room server listening on UDP %s:%d", args.host, args.port)
     current = server.news.current
     log.info("news: %s%s", "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
              "" if server.news.path is not None else " (no --news file: an announcement is only kept until the server stops)")
+    release = server.releases.current
+    log.info("release: %s%s", "the files of beta %d are here" % release.number if release is not None else "no files to download",
+             "" if server.releases.folder is not None else " (no --releases folder: files are only kept until the server stops)")
     last_report = time.monotonic()
     try:
         while True:
@@ -649,9 +928,9 @@ async def serve(args):
                 c = server.counts
                 hosting = sum(1 for s in server.seekers.values() if s.players >= 2)
                 log.info("rooms open %d, worldwide rooms %d, looking %d | last %d min: registers %d, lookups %d"
-                         " (found %d), worldwide messages %d (introductions %d), news asked %d, refused %d, ignored %d",
+                         " (found %d), worldwide messages %d (introductions %d), news asked %d, file parts sent %d, refused %d, ignored %d",
                          len(server.rooms), hosting, len(server.seekers) - hosting, round((now - last_report) / 60),
-                         c["registers"], c["lookups"], c["found"], c["worldwide"], c["introduced"], c["news"],
+                         c["registers"], c["lookups"], c["found"], c["worldwide"], c["introduced"], c["news"], c["parts"],
                          c["refused"], c["ignored"])
                 for key in c:
                     c[key] = 0
@@ -672,6 +951,7 @@ def main():
     state = os.environ.get("STATE_DIRECTORY", "").split(":")[0]  # systemd's, from djserver.service
     parser.add_argument("--news", default=os.path.join(state, "news.bin") if state else "",
                         help="file that keeps the announced beta (default: news.bin in systemd's state directory; else none)")
+    parser.add_argument("--releases", default=state, help="folder that keeps the newest beta's files (default: systemd's state directory; else none)")
     parser.add_argument("--verbose", action="store_true", help="log every room opened and closed")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,

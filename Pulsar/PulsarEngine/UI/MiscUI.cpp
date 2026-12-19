@@ -17,7 +17,7 @@
 #include <UI/OnlineModePopup.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <Network/OnlineMode.hpp>
-#include <Network/UpdateCheck.hpp>
+#include <Update/UpdatePage.hpp>
 
 u16 pulTextBoxBytes = (Pulsar::UI::TextBoxChars::usual + 1) * 2; //0x128, see the BMG size patch below
 
@@ -88,25 +88,8 @@ static void MainMenuOnResume(Pages::MainMenu* page) {
 }
 kmWritePointer(0x808da0f4, MainMenuOnResume); //Pages::MainMenu's vtable, OnResume
 
-//Every frame of the main menu. Once per start of the game it asks which beta is the newest, in the background, and tells the player when that
-//is a newer one than theirs (Network/UpdateCheck): in the game's large window, which A closes. Not while a button's click or another page is
-//already taking the menu away: then it comes when the main menu is back
-static void MainMenuAfterControlUpdate(Pages::MainMenu* page) { //the game's own does nothing
-    typedef Network::UpdateCheck UpdateCheck;
-    UpdateCheck::Update();
-    if(!UpdateCheck::HasNews() || page->currentState != STATE_ACTIVE || page->updateState || page->curStateDuration < 30 || !ExpSection::IsTopLayer(*page)) return;
-    Pages::MessageBoxTransparent* window = SectionMgr::sInstance->curSection->Get<Pages::MessageBoxTransparent>();
-    if(window == nullptr) return;
-    wchar_t name[UpdateCheck::nameMax + 1], ownName[UpdateCheck::nameMax + 1], text[UpdateCheck::textMax + 1];
-    UpdateCheck::TakeNews(name, ownName, text);
-    Text::Info info;
-    info.strings[0] = name;
-    info.strings[1] = ownName;
-    info.strings[2] = text;
-    window->Reset();
-    window->SetMessageWindowText(BMG_NEW_BETA, &info);
-    page->AddPageLayer(PAGE_MESSAGE_BOX_TRANSPARENT, 0);
-}
+//Every frame of the main menu: once per start of the game it asks whether a newer beta is out, and a window tells the player (Update/UpdatePage)
+static void MainMenuAfterControlUpdate(Pages::MainMenu* page) { Update::UpdatePage::OnMainMenuUpdate(*page); } //the game's own does nothing
 kmWritePointer(0x808da0ec, MainMenuAfterControlUpdate); //Pages::MainMenu's vtable, AfterControlUpdate
 
 //Top left message when a race is about to start in a froom
