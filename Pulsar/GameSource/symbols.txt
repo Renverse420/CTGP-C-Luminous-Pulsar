@@ -3059,3 +3059,4 @@ WPADProbe = 0x801c0990
 btm_remove_acl = 0x801396c4
 #My Stuff (IO/MyStuff.cpp)
 DVDConvertPathToEntryNum2nd = 0x8015df50
+DVDFastOpen2nd = 0x8015e258

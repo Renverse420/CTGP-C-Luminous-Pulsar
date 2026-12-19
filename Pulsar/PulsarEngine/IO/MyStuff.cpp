@@ -80,6 +80,8 @@ static s32 ConvertPathToEntryNum(const char* path) {
         if(own >= 0) OS::Report("Pulsar: My Stuff's sound archive: no BRSAR patch\n");
     }
     if(own >= 0) return own;
+    s32 updated;
+    if(Update::Storage::FindPath(path, updated)) return updated; //a file the update in use has new, or has taken away (Update/UpdateStorage.cpp)
     return Lookup(path);
 }
 kmBranch(0x8015df4c, ConvertPathToEntryNum);
