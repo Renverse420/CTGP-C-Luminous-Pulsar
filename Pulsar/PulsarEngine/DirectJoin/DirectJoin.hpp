@@ -144,10 +144,11 @@ static const u16 CONTROL_FLAG_CANT_TAKE = 1;  // HELLO_ACK: the sender can't tak
 static const u16 CONTROL_FLAG_WORLDWIDE = 2;  // HELLO, HELLO_ACK: about a worldwide room; a friend room's host doesn't answer such a HELLO
 // ControlPacket::flags, a friend room's late join (LateJoin.hpp). The version stays 2: a build without late join sets none of these and
 // looks at none, so it can still be in a room with one that has it, and join one in its lobby
-static const u16 CONTROL_FLAG_LATEJOIN = 4;  // HELLO: the sender knows late join. A racing room's host answers anybody else as before its room was open
+static const u16 CONTROL_FLAG_LATEJOIN = 64;  // HELLO: the sender knows late join. A racing room's host answers anybody else as before its room was open
+                                              // (4 was Beta 109's, whose room state had another layout: it and this one wait for each other's lobby)
 static const u16 CONTROL_FLAG_IN_GP = 8;  // HELLO_ACK: the room's races have started
 static const u16 CONTROL_FLAG_JOINABLE = 16;  // HELLO_ACK, with IN_GP: a race is under way, and a newcomer gets in now, to watch it. The group id comes with this alone
-static const u16 CONTROL_FLAG_NO_LATE_JOIN = 32;  // HELLO_ACK, with IN_GP: these races can't be joined halfway (teams, battles, KO, Online TT)
+static const u16 CONTROL_FLAG_NO_LATE_JOIN = 32;  // HELLO_ACK, with IN_GP: these races can't be joined halfway (a worldwide start's; Beta 109: teams, battles, KO, Online TT)
 static const u16 CONTROL_FLAGS_ROOM_PHASE = CONTROL_FLAG_IN_GP | CONTROL_FLAG_JOINABLE | CONTROL_FLAG_NO_LATE_JOIN;
 
 // DirectTransport.cpp: true for one that came from a connected player, which is none of the game's packets (Network/PacketExpansion.cpp)

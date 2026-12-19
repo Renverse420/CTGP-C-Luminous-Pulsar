@@ -245,6 +245,9 @@ void ExtendedTeamManager::VotePageSync() {
                 newPlayers[i].aid = aid;
                 newPlayers[i].playerIdOnConsole = localPlayerId;
                 newPlayers[i].team = this->GetPlayerTeamByAID(aid, localPlayerId);
+                //a player whose team never reached this console (one who came into the room's last race at its very end, the late
+                //join): one of the old six until the host's next race headers say which (DirectJoin/LateJoin.cpp)
+                if (newPlayers[i].team >= TEAM_COUNT) newPlayers[i].team = static_cast<ExtendedTeamID>((aid * 2 + localPlayerId) % USUAL_TEAM_COUNT);
                 break;
             }
         }

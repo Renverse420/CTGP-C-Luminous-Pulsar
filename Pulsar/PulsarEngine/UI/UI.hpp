@@ -288,6 +288,7 @@ enum BMG {
     BMG_DJ_ROOM_RACING = 0x2a10, //the code's search: the room's races have started, waiting for a race to get into
     BMG_DJ_ROOM_BUSY = 0x2a11, //same, with races that can't be joined halfway: waiting for the room to be back in its lobby
     BMG_DJ_JOINING_RACE = 0x2a12, //the room's waiting page, while the race's settings come in
+    BMG_DJ_WATCHING_KO = 0x2a13, //the live view of a console that came into a knockout: it plays the next one, not the next race
 
     BMG_ONLINE_MODE_QUESTION = 0x2b20, //the main menu's question (OnlineModePopup)
     BMG_ONLINE_MODE_RWFC = 0x2b21,

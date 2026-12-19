@@ -35,6 +35,7 @@ kmCall(0x8085c878, UpdatePoints);
 static void UpdateTeamPoints(RacedataScenario& scenario) {
     scenario.UpdatePoints();
     UI::EventTablePage::RecordRace(scenario);
+    DirectJoin::LateJoin::RecordRaceEnd(scenario);
 }
 kmCall(0x8085cf64, UpdateTeamPoints);
 }//namespace Race
