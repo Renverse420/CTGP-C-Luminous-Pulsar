@@ -408,6 +408,37 @@ static void TintRuleRowLine(const MainLayout& layout) {
     }
 }
 
+//The main menu's buttons (Single Player, the Multiplayer ones, the WFC ones): their border is fuchi_pattern, as every menu button's, which
+//PushButton::Update gives the HUD colors every frame. The pack's own copies of these three layouts tint it nearly black (15 to 19%), so a
+//HUD color barely showed there, while the other menu buttons' borders are white. White vertex colors let it show the HUD colors as they
+//are; no animation sets them (theirs set the material and scroll the pattern). Like the menu bands, with HUD Colors off or both White the
+//buttons keep the pack's dark borders, and so does a Title of the player's own (My Stuff) its own
+static const char* const mainMenuButtonLayouts[] = {
+    "common_w072_title_large_1parts", "common_w071_title_large_2parts", "common_w067_title_large_3parts"
+};
+static SavedColors savedButtonBorders[sizeof(mainMenuButtonLayouts) / sizeof(mainMenuButtonLayouts[0])];
+
+static void TintMainMenuButtonBorder(const MainLayout& layout) {
+    for (u32 i = 0; i < sizeof(mainMenuButtonLayouts) / sizeof(mainMenuButtonLayouts[0]); ++i) {
+        if (strcmp(layout.lytName, mainMenuButtonLayouts[i]) != 0) continue;
+        nw4r::lyt::Picture* border = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName("fuchi_pattern"));
+        if (border == nullptr) return;
+        if (!IsHUDTinted() || IsCustomSectionArchive()) {
+            RestoreColors(savedButtonBorders[i], border, false, RESTORE_PANE);
+            return;
+        }
+        SaveColors(savedButtonBorders[i], border, false);
+        border->flag |= PANEFLAG_HUD_TINTED;
+        for (u32 vtx = 0; vtx < 4; ++vtx) { //the alphas stay
+            nw4r::ut::Color& color = border->vertexColours[vtx];
+            color.r = 255;
+            color.g = 255;
+            color.b = 255;
+        }
+        return;
+    }
+}
+
 //Selection glows and confirm flashes: a row, option button, value, arrow or button (of the settings, of their number pad, of the game's
 //VS and battle rules, which use the same layouts, and the game's page arrows) flashes a copy of its text or arrow, white while it is
 //selected and green when it is confirmed. They take the HUD colors, HUD Color (Top) at their top fading to (Bottom) at their bottom
@@ -590,12 +621,13 @@ static void TintHUDArrows(const MainLayout& layout) {
     }
 }
 
-//the layouts outside races that take the HUD colors: the menu bands, the line under the settings rows, the flashes and the arrows (the
-//selected settings' bases are colored after the animations, see AnimateAndApplyHUDColors)
+//the layouts outside races that take the HUD colors: the menu bands, the line under the settings rows, the main menu buttons' borders, the
+//flashes and the arrows (the selected settings' bases are colored after the animations, see AnimateAndApplyHUDColors)
 static void ApplyHUDColors(const MainLayout& layout) {
     if (IsMenuBandLayout(layout.lytName)) TintMenuBand(layout);
     else {
         if (IsRuleRowLayout(layout.lytName)) TintRuleRowLine(layout);
+        TintMainMenuButtonBorder(layout);
         TintHUDFlashes(layout);
         TintHUDArrows(layout);
     }
