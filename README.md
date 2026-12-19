@@ -14,6 +14,7 @@ CTGP Revolution Classic and Luminous Redux
 - Discord bot: shows Direct Connection worldwides, with each player's name, friend code and VR. (AI)
 - Protection on Direct Connection: checks against harmful data from other players (Ported from WiiLink's wfc-patcher-wii), and nobody can take over your room. (AI)
 - Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts. (AI)
+- Less lag in online races: the other players are shown close to where they really are, and items appear sooner, with high pings too. Works on Retro WFC and Direct Connection, and together with players on older betas. (AI)
 - Extended VR: VR goes up to 1,000,000. (Ported from Retro Rewind)
 - All online races are 150cc. (AI)
 - No disconnects for being idle. (Code by Bully, turned on with AI)
@@ -51,7 +52,7 @@ CTGP Revolution Classic and Luminous Redux
 
 - Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values. Can be turned off. (AI)
-- HUD Colors also color the minimap, the menu borders and buttons, and the cursor, and change right away. (AI)
+- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
 
 ### Menus and settings
 
@@ -77,6 +78,10 @@ CTGP Revolution Classic and Luminous Redux
 - Crash in the worldwide battle vote.
 - The voting screen showing only one player in Extended Teams battles.
 - Direct Connection rooms of 3 or more dropping players.
+- The whole room breaking up when one player's Dolphin closes.
+- Worldwide rooms getting stuck after a race.
+- Korean discs: crash after every worldwide race, and network errors not showing.
 - Speedometer Decimals going back to 0.
+- The battle score overlapping with the MKW-SP speedometer.
 - New cups showing gold trophies on older saves.
 - The game uses less memory while starting.
