@@ -59,12 +59,13 @@ private:
     //right speedometer
     void SetupRightSpeedo();
     void PlaceRightSpeedo(const u32* chars, u32 count, const u32* refChars, u32 refCount);
-    //mkw-sp's place and label; the lap counter moves down a line for it, as in mkw-sp
+    //mkw-sp's place and label; the lap counter moves down a line for it, as in mkw-sp, and in battles the red and blue teams' score
     void SetupSPSpeedo();
     void PlaceSPSpeedo(const u32* chars, u32 count, u32 decimals);
-    void MoveLapCounterForSP();
-    bool hasLapBaseY; //lapBaseY read: the race HUD runs Init twice, and by the second run the lap counter has moved
-    float lapBaseY; //the first player's lap counter's y as its brctr places it
+    void MoveHudForSP();
+    enum SPMoved { SP_MOVED_LAP, SP_MOVED_SCORE, SP_MOVED_COUNT };
+    bool hasSPBaseY[SP_MOVED_COUNT]; //spBaseY read: the race HUD runs Init twice, and by the second run they have moved
+    float spBaseY[SP_MOVED_COUNT]; //the first player's lap counter's and the teams' score's y as their brctr places them
 
     u8 somLayout;
     bool centerOnInputDisplay; //centered under the input display (left) or its mirrored spot (right), against the edge of the screen when there is none

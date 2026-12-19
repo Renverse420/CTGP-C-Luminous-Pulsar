@@ -56,7 +56,7 @@ static CustomCtrlBuilder SOM(CtrlRaceSpeedo::Count, CtrlRaceSpeedo::Create);
 void CtrlRaceSpeedo::Load(const char* variant, u8 id) {
     this->hudSlotId = id;
     this->somLayout = SOM_LAYOUT_SLOTS;
-    this->hasLapBaseY = false;
+    for(int i = 0; i < SP_MOVED_COUNT; ++i) this->hasSPBaseY[i] = false;
     ControlLoader loader(this);
     const char* anims[] ={
         "Hundreds", "Hundreds", nullptr,
@@ -380,7 +380,7 @@ void CtrlRaceSpeedo::SetupSPSpeedo() {
         return;
     }
     this->edgeX = this->ScreenToDigitX(SystemManager::sInstance->isWideScreen == 1 ? SP_READOUT_RIGHT_169 : SP_READOUT_RIGHT_43);
-    this->MoveLapCounterForSP();
+    this->MoveHudForSP();
 }
 
 //"SPEED 123.45": the number's last glyph ends on edgeX; the label (kmhPane) ends SP_LABEL_GAP before the widest number's first glyph
@@ -402,25 +402,40 @@ void CtrlRaceSpeedo::PlaceSPSpeedo(const u32* chars, u32 count, u32 decimals) {
 //That line is the lap counter's ("LAP 1/3" under the timer), and mkw-sp moves the lap counter down for its speedometer: its own
 //game_image_lap.brlyt has a "position" pane over race_null, which CtrlRaceLap moves with game_image_lap_position.brlan (one player: 43.75
 //down in 16:9, 76.667 in 4:3, in the lap counter's units, so 35 and 46 at its 0.8 and 0.6). The same here: the first player's lap counter
-//(the game's CtrlRaceLap, in the speedometer's group as the race position is) goes that much lower than its brctr places it. None in battles
+//(the game's CtrlRaceLap, in the speedometer's group as the race position is) goes that much lower than its brctr places it
 static const float SP_LAP_DROP_169 = 43.75f;
 static const float SP_LAP_DROP_43 = 76.667f;
-void CtrlRaceSpeedo::MoveLapCounterForSP() {
+//A battle has no lap counter: there that line is the red and blue teams' score ("0 - 0", the game's CtrlRaceBattleTotalPoint, total_point_1
+//at y 130, full size in 4:3 and 16:9). It goes down close under SPEED, whose glyphs end 125 (16:9) and 127.5 (4:3) above the middle of the
+//screen. The score is 50 high with its shadow, from 25 above its y to 25 below, and in 16:9 the map of a big arena comes up to 74: a gap of
+//2.5 there, 5.5 in 4:3, where the map is much lower
+static const float SP_SCORE_DROP_169 = 32.5f;
+static const float SP_SCORE_DROP_43 = 34.0f;
+void CtrlRaceSpeedo::MoveHudForSP() {
     const ControlGroup* group = this->parentGroup;
     if(group == nullptr || group->controlArray == nullptr) return;
+    const bool isWide = SystemManager::sInstance->isWideScreen == 1;
     for(u32 i = 0; i < group->controlCount; ++i) {
         UIControl* control = group->controlArray[i];
-        if(control == nullptr || strcmp(control->GetClassName(), "CtrlRaceLap") != 0) continue;
-        if(static_cast<CtrlRaceBase*>(control)->hudSlotId != 0) continue;
+        if(control == nullptr) continue;
+        const char* className = control->GetClassName();
+        SPMoved moved;
+        float drop;
+        if(strcmp(className, "CtrlRaceLap") == 0) {
+            if(static_cast<CtrlRaceBase*>(control)->hudSlotId != 0) continue;
+            moved = SP_MOVED_LAP;
+            drop = isWide ? SP_LAP_DROP_169 : SP_LAP_DROP_43;
+        } else if(strcmp(className, "CtrlRaceBattleTotalPoint") == 0) {
+            moved = SP_MOVED_SCORE;
+            drop = isWide ? SP_SCORE_DROP_169 : SP_SCORE_DROP_43;
+        } else continue;
         PositionAndScale& placement = control->positionAndscale[0];
-        if(!this->hasLapBaseY) {
-            this->lapBaseY = placement.position.y;
-            this->hasLapBaseY = true;
+        if(!this->hasSPBaseY[moved]) {
+            this->spBaseY[moved] = placement.position.y;
+            this->hasSPBaseY[moved] = true;
         }
-        const float drop = SystemManager::sInstance->isWideScreen == 1 ? SP_LAP_DROP_169 : SP_LAP_DROP_43;
-        placement.position.y = this->lapBaseY - drop * placement.scale.x;
+        placement.position.y = this->spBaseY[moved] - drop * placement.scale.x;
         control->CalcPositions();
-        return;
     }
 }
 
