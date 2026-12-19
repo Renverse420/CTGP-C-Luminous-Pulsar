@@ -12,7 +12,7 @@ picks one:
 A folder the player doesn't have is simply not there. Every path the game or the pack looks up on the disc goes through DVD::ConvertPathToEntryNum,
 so that is where a file of the player's takes the place of the one asked for. The pack's own files (/Binaries) and the game's code (/rel) never do.
 A change in the settings counts from the next file the game loads: the next menu, race or song. What the game loads only once, at its start
-(the sound bank, the fonts, the boot screen), changes at the next start.
+(the sound bank, the fonts, the boot screen), changes at the next start. The BRSAR patch leaves a sound bank of the player's own alone.
 The settings are only read after the boot screen: for it, ReadEarly takes the choice from the settings file itself.
 */
 namespace Pulsar {
@@ -21,6 +21,7 @@ namespace MyStuff {
 u32 GetMode(); //the setting (MenuSetting2MyStuff)
 s32 GetEntryNumWithout(const char* path); //the disc's own lookup, without the player's files: for what has to be the pack's
 void ReadEarly(); //before the settings are read: the boot screen
+bool IsOwnSoundArchive(); //the sound bank the game opened at its start (revo_kart.brsar) is the player's
 
 }//namespace MyStuff
 }//namespace Pulsar

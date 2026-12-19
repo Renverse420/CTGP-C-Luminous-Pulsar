@@ -59,13 +59,27 @@ static s32 FindOwn(const char* path, u32 mode) {
     return Lookup(own);
 }
 
+//The game opens its sound bank once, at its start, after the settings are read: whose it is stays so for the whole game
+static volatile bool isSoundArchiveNoted = false;
+static volatile bool isOwnSoundArchive = false;
+bool IsOwnSoundArchive() { return isOwnSoundArchive; }
+
+static bool IsSoundArchive(const char* path) {
+    while(*path == '/') ++path;
+    return StartsWith(path, "sound/revo_kart.brsar") && path[sizeof("sound/revo_kart.brsar") - 1] == '\0';
+}
+
 //DVD::ConvertPathToEntryNum: every file the game opens by its path comes here first (DVD::Open, EGG's DvdFile and DvdRipper, the sound archive)
 static s32 ConvertPathToEntryNum(const char* path) {
     const u32 mode = GetMode();
-    if(mode != MENUSETTING2_MYSTUFF_DISABLED && path != nullptr) {
-        const s32 own = FindOwn(path, mode);
-        if(own >= 0) return own;
+    s32 own = -1;
+    if(mode != MENUSETTING2_MYSTUFF_DISABLED && path != nullptr) own = FindOwn(path, mode);
+    if(!isSoundArchiveNoted && path != nullptr && IsSoundArchive(path)) {
+        isSoundArchiveNoted = true;
+        isOwnSoundArchive = own >= 0;
+        if(own >= 0) OS::Report("Pulsar: My Stuff's sound archive: no BRSAR patch\n");
     }
+    if(own >= 0) return own;
     return Lookup(path);
 }
 kmBranch(0x8015df4c, ConvertPathToEntryNum);
