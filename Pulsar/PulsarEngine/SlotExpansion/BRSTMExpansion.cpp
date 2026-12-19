@@ -86,12 +86,11 @@ kmCall(0x800a8090, ArenaMusicVolumeHook);
 nw4r::ut::FileStream* MusicSlotsExpand(nw4r::snd::DVDSoundArchive* archive, void* buffer, int size,
     const char* extFilePath, u32 r7, u32 length) {
 
-    u8 isBRSTMOn = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_BRSTM);
     const char firstChar = extFilePath[0xC];
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
     const PulsarId track = cupsConfig->GetWinning();
     const BattleArenas::Arena* arena = BattleArenas::GetCurrent(); //a battle on a custom arena: its music, not the winning course's
-    if((firstChar == 'n' || firstChar == 'S' || firstChar == 'r') && (arena != nullptr || !CupsConfig::IsReg(track)) && isBRSTMOn == RACESETTING_BRSTM_ENABLED) {
+    if((firstChar == 'n' || firstChar == 'S' || firstChar == 'r') && (arena != nullptr || !CupsConfig::IsReg(track))) { //the pack's music: always since Beta 99 (Pack Music was a setting)
         bool isFinalLap = false;
         register u32 strLength;
         asm(mr strLength, r28;);

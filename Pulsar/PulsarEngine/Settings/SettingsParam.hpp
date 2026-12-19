@@ -55,8 +55,8 @@ public:
     static u8 GetValidScrollerValue(u32 page, u32 scroller, u8 value) { return value < optionsPerPagePerScroller[page][scroller] ? value : 0; }
 
     //a radio row the panel doesn't show: the menu page's (its settings moved; the CT order is changed by the cup select's popup, CTOrderPopup),
-    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Speedometer, a scroller now, and menu 2's BRSAR
-    //Patching, automatic since Beta 98. It keeps its place in the file, and the panel leaves its value as it is
+    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Speedometer, a scroller now, and Pack Music, always
+    //on since Beta 99, and menu 2's BRSAR Patching, automatic since Beta 98. It keeps its place in the file, and the panel leaves its value as it is
     static bool IsRadioHidden(u32 page, u32 row);
 
     //Pages whose rows show in another order than the usual one (radios from the top by index, scrollers from the bottom, scroller 0
@@ -138,7 +138,7 @@ enum SettingsMove {
 
 //The same once-per-file changes in a second byte (SettingsMove's bits are all used): Mgr::MoveSettings
 enum SettingsMove2 {
-    SETTINGSMOVE2_PACKMUSIC = 1 << 0 //Pack Music (SETTINGRACE_RADIO_BRSTM) turned on once, as it is on by default since Beta 98 (the user's request); players can turn it off again
+    SETTINGSMOVE2_PACKMUSIC = 1 << 0 //Pack Music (SETTINGRACE_RADIO_OLDBRSTM) turned on once in Beta 98, when it became on by default; no setting since Beta 99
 };
 
 enum ExtendedTeams {
@@ -243,7 +243,9 @@ enum HUDColorPreset {
 enum RaceSettings {
     SETTINGRACE_RADIO_MII = 0,
     SETTINGRACE_RADIO_SPEEDUP = 1,
-    SETTINGRACE_RADIO_BRSTM = 2,
+    //Pack Music (RaceSettingBRSTM): no setting since Beta 99, at the user's request: the pack's music always plays (SlotExpansion/BRSTMExpansion.cpp).
+    //Its byte is still turned on once (SETTINGSMOVE2_PACKMUSIC, Beta 98), for an older build
+    SETTINGRACE_RADIO_OLDBRSTM = 2,
     //Battle Glitch (RaceSettingBATTLE): names visible from very far (MiscRace.cpp). Hidden from 2026-12-10 to Beta 97, when the Misc page's
     //settings came here; back at the user's request, with the value players had picked before
     SETTINGRACE_RADIO_BATTLE = 3,
@@ -452,7 +454,7 @@ enum RaceSettingSPEEDUP {
     RACESETTING_SPEEDUP_ENABLED = 0x1
 };
 
-//Pack Music (SETTINGRACE_RADIO_BRSTM): on by default since Beta 98 (SETTINGSMOVE2_PACKMUSIC)
+//Pack Music (SETTINGRACE_RADIO_OLDBRSTM): on by default in Beta 98 (SETTINGSMOVE2_PACKMUSIC), always since Beta 99
 enum RaceSettingBRSTM {
     RACESETTING_BRSTM_DISABLED = 0x0,
     RACESETTING_BRSTM_ENABLED = 0x1

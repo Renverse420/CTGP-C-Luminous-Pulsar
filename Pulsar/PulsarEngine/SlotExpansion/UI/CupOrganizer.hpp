@@ -22,7 +22,8 @@ namespace UI {
     Held directions repeat faster and faster. With the pointer everything can be clicked, the arrows too; a clicked place is the one the next
     track goes to.
 
-    It is made of the course select's buttons and the cup select's arrows and hint text, which every menu with a cup select has
+    It is made of the course select's buttons (the list's arrows too, with a triangle: the user's request for Beta 99) and the cup select's arrows (the
+    cup's) and hint text, which every menu with a cup select has
 */
 class CupOrganizer : public Pages::MenuInteractable {
 public:

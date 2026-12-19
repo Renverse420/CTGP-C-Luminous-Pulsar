@@ -320,6 +320,8 @@ enum BMG {
     //then START (a GameCube controller) or + (the others) on the cup, L and R or + (a Wii Remote) in the list
     BMG_ORGANIZER_HELP_CUP = 0x2d10,
     BMG_ORGANIZER_HELP_LIST = 0x2d18,
+    BMG_ORGANIZER_UP = 0x2d1e, //the list's arrows, on buttons like its tracks': a triangle up and down
+    BMG_ORGANIZER_DOWN = 0x2d1f,
 
     //the window about a newer beta, over the main menu or the license page (Update/UpdatePage). Its texts get the newer beta's name, this one's, what changed and the
     //download's size

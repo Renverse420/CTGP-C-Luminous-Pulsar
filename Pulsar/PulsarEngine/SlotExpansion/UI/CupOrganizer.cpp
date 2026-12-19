@@ -39,7 +39,6 @@ static const float rowSpacing = 28.5f;
 static const float rowScale = 0.72f;
 static const float arrowScale = 0.42f;
 static const float cupArrowDistance = 78.0f;
-static const float listArrowDistance = 29.0f;
 static const float helpTopY = -93.0f;
 static const float helpSpacing = 18.0f;
 static const float helpScale = 0.44f;
@@ -47,6 +46,7 @@ static const float helpScale = 0.44f;
 static const GX::ColorS10 noFill ={ 0, 0, 0, 0 };
 static const GX::ColorS10 usedFill ={ 26, 36, 140, 255 }; //a track that is in a cup
 static const GX::ColorS10 targetFill ={ 190, 88, 0, 255 }; //the place the list's track goes to
+static const GX::ColorS10 arrowFill ={ 150, 24, 28, 255 }; //the list's arrows, always: red as a track in a cup is blue (the user's request for Beta 99)
 
 bool CupOrganizer::IsSection(SectionId id) {
     return (id >= SECTION_SINGLE_P_FROM_MENU && id <= SECTION_SINGLE_P_CHAN_RACE_GHOST) || id == SECTION_LOCAL_MULTIPLAYER;
@@ -147,25 +147,21 @@ UIControl* CupOrganizer::CreateControl(u32 id) {
     if(id < arrowCount) {
         PushButton& arrow = this->arrows[id];
         const bool isNext = (id & 1) != 0;
-        const char* ctrName = isNext ? "CupsArrowR" : "CupsArrowL";
         this->AddControl(this->controlCount++, arrow, 0);
-        arrow.Load(UI::buttonFolder, ctrName, ctrName, this->activePlayerBitfield, 0, false);
+        if(id < 2) { //the cup's: the cup select's arrows
+            const char* ctrName = isNext ? "CupsArrowR" : "CupsArrowL";
+            arrow.Load(UI::buttonFolder, ctrName, ctrName, this->activePlayerBitfield, 0, false);
+            Place(arrow, cupX + (isNext ? cupArrowDistance : -cupArrowDistance), iconY, arrowScale);
+        }
+        else { //the list's, at the user's request: a button like the tracks' above and under them, a row apart, with a triangle, red inside
+            arrow.Load(UI::buttonFolder, "CourseSelectCourse", "Button0", this->activePlayerBitfield, 0, false);
+            const float listEndY = rowTopY - rowSpacing * static_cast<float>(rowCount - 1);
+            Place(arrow, listX, isNext ? listEndY - rowSpacing : rowTopY + rowSpacing, rowScale);
+            SetFill(arrow, arrowFill);
+            arrow.SetMessage(isNext ? BMG_ORGANIZER_DOWN : BMG_ORGANIZER_UP);
+        }
         arrow.buttonId = BUTTON_CUP_PREVIOUS + id;
         this->SetButtonHandlers(arrow);
-        if(id < 2) Place(arrow, cupX + (isNext ? cupArrowDistance : -cupArrowDistance), iconY, arrowScale);
-        else {
-            const float listEndY = rowTopY - rowSpacing * static_cast<float>(rowCount - 1);
-            Place(arrow, listX, isNext ? listEndY - listArrowDistance : rowTopY + listArrowDistance, arrowScale);
-            //turned to point up and down: the pane under pause_w_fade_n, which 16:9 narrows so that the control keeps its shape
-            nw4r::lyt::Pane* turned = arrow.layout.GetPaneByName("pause_w_null");
-            if(turned != nullptr) turned->rotate.z = -90.0f;
-            nw4r::lyt::Pane* touch = arrow.layout.GetPaneByName("touch");
-            if(touch != nullptr) {
-                const float height = touch->size.z;
-                touch->size.z = touch->size.x;
-                touch->size.x = height;
-            }
-        }
         return &arrow;
     }
     id -= arrowCount;
