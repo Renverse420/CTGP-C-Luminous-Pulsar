@@ -42,8 +42,8 @@ struct SOHost {
 };
 struct SOPollEntry {
     s32 socket;
-    u32 wanted;
-    u32 got;
+    u32 wanted; //1: something to read, 8: can be written to (a connection that has come about)
+    u32 got; //and 0x20: an error, 0x40: the other end hung up
 };
 s32 SOInit(const SOConfig* config); //801ebec0
 s32 SOFinish(); //801ec088
@@ -52,8 +52,12 @@ s32 SOCleanup(); //801ec5b8
 SOWork* SOiGetSysWork(); //801ec768
 s32 SOSocket(s32 family, s32 type, s32 protocol); //801ecff4
 s32 SOClose(s32 socket); //801ed0e4
+s32 SOConnect(s32 socket, const SOAddress* to); //801ed270
 s32 SORecvFrom(s32 socket, void* buffer, s32 size, s32 flags, SOAddress* from); //801ed454
+s32 SORecv(s32 socket, void* buffer, s32 size, s32 flags); //801ed47c
 s32 SOSendTo(s32 socket, const void* data, s32 size, s32 flags, const SOAddress* to); //801ed4a0
+s32 SOSend(s32 socket, const void* data, s32 size, s32 flags); //801ed4c8
+s32 SOFcntl(s32 socket, s32 command, ...); //801ed4ec
 s32 SOPoll(SOPollEntry* entries, u32 count, s64 ticks); //801ed6d0
 const SOHost* SOGetHostByName(const char* name); //801edf00
 s32 NCDGetLinkStatus(); //801d0c6c
@@ -72,6 +76,16 @@ void OSSleepTicks(s64 ticks); //801aaca8
 
 namespace Pulsar {
 namespace Update {
+
+//The library's numbers, as IOS has them (and Dolphin, Core/IOS/Network)
+enum {
+    SO_EAGAIN = -6, //nothing there yet (a socket that doesn't wait)
+    SO_EALREADY = -7,
+    SO_EINPROGRESS = -26,
+    SO_EISCONN = -30, //the connection is there
+    SO_F_SETFL = 4,
+    SO_O_NONBLOCK = 4
+};
 
 //---------------- the messages, as djserver.py's notes have them. Big-endian, as the console ----------------
 
@@ -95,18 +109,19 @@ struct Header {
     u32 zero;
 };
 size_assert(Header, 0x10);
+static const u32 formatWanted = 2; //after ASK, and after PAST's number: the newest announcements this understands (format 2: djserver.py's notes)
 
 struct Announcement {
     u32 magic; //'LUPD'
-    u16 format; //1
+    u16 format; //1, or 2: then u16 linkLength and u16 zero follow textLength
     u16 zero;
     u32 number;
     u32 serial;
     u16 nameLength;
     u16 textLength;
-    char said[1]; //the name, the text, then the signature of everything before it
 };
 static const u32 announcementHeaderSize = 0x14;
+static const u32 announcement2HeaderSize = 0x18;
 
 struct Root { //of a release; its signature follows
     u32 magic; //'LUPR'
@@ -125,7 +140,7 @@ size_assert(Root, 0x60);
 struct ListFile {
     char region; //0: for all
     u8 kind; //1: the code, 2: a file on the disc
-    u16 zero;
+    u16 since; //a file: the pack of this beta or a newer one has it on its disc (announce.ps1's Get-Packing); 0: every pack needs it. Zero before Beta 112
     u32 size;
     u8 sha256[SHA256_DIGEST_SIZE];
     u8 sha1[20]; //the code's
@@ -158,22 +173,51 @@ struct PartAnswer {
 };
 static const u32 partHeaderSize = 0x14;
 
+//Over TCP (since Beta 112): a question for a file from a byte on; its answer, then the bytes
+struct TcpQuestion {
+    u32 magic; //'PULT'
+    u8 version; //1
+    u8 type; //1: a file
+    u16 zero;
+    u32 pack; //as Header.zero
+    u32 zero2;
+    u8 file[16];
+    u32 start;
+    u32 length; //0: up to the end
+    u32 zero3[6];
+};
+size_assert(TcpQuestion, 0x40);
+struct TcpAnswer {
+    u32 magic;
+    u8 version;
+    u8 status; //0: the bytes follow, 2: no such file, 3: busy
+    u16 zero;
+    u32 length; //what follows
+    u32 size; //the whole file's
+};
+size_assert(TcpAnswer, 0x10);
+
 static const u32 messageSize = 1024; //an ASK's or a ROOT's: always this long, so that no answer is longer than its question
 static const u32 partSize = 1024;
 static const u32 answerSizeMax = 1088; //a part with its header, up to the next 0x20
 static const u32 ringParts = 64; //parts that can be on their way or wait for the ones before them
 static const u32 writeParts = 32; //written to the storage at once
+static const u32 tcpChunk = 32 * 1024; //read, hashed and written at once over TCP: writeParts parts, so that the UDP parts can go on from where it ended
+static const u32 tcpWaitMs = 15000; //without a byte: the connection is given up
 
 //Everything a thread needs, from the network heap. What goes to IOS comes first: 0x20-aligned
 struct Work {
     u8 question[messageSize];
     u8 answer[answerSizeMax];
     u8 get[0x40];
+    u8 tcpQuestion[0x40];
+    u8 tcpAnswer[0x20];
     u8 stack[0x4000];
     u32 signature[RSANUMWORDS];
     OS::Thread thread;
 
     s32 socket;
+    s32 tcp; //the TCP connection, -1: none
     SOAddress server;
     u8 pass[8];
     Root root;
@@ -181,8 +225,8 @@ struct Work {
 struct DownloadWork : Work {
     struct Asked {
         u32 time; //0: not yet
-        bool isTwice; //then its answer says nothing about how long answers take
         bool isHere;
+        bool isTwice; //then its answer says nothing about how long answers take
     };
     Asked asked[ringParts];
 };
@@ -207,6 +251,7 @@ static volatile bool hasAnswer = false; //to the check: any, also that nothing i
 static volatile bool hasNews = false;
 static bool isByHand = false; //the check is the license page's: without an answer, the main menu's comes when it would have come
 static CheckState stateBefore = CHECK_WAITING;
+static volatile bool isTcpRefused = false; //no connection came about: the UDP parts until the next check by hand
 
 static u32 ownNumber = 0;
 static u32 newNumber = 0;
@@ -215,13 +260,39 @@ static Client::News news;
 static Client::Note older[Client::maxOlder]; //the betas between this one and the newest, newest first
 static u32 olderCount = 0;
 static u32 askedNumber = 0; //the beta PAST asks about
+static char packName[Client::nameMax + 1]; //the pack's own beta, "" until GetPackName has read it
 
 static volatile Client::DownloadState downloadState = Client::DOWNLOAD_NONE;
 static volatile u32 downloadDone = 0;
 static volatile u32 downloadTotal = 0;
+static volatile u32 downloadMoved = 0; //what really came over the network, for its speed
+static volatile u32 downloadStart = 0; //ms
+static u32 movedTcp = 0, movedUdp = 0; //for Speed.pul
 
 static void SleepMs(u32 ms) { OSSleepTicks(static_cast<s64>(OS::GetTimerClock() / 1000) * ms); }
 static u32 GetMs() { return static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime())); }
+static s64 MsTicks(u32 ms) { return static_cast<s64>(OS::GetTimerClock() / 1000) * ms; }
+static u32 Min(u32 a, u32 b) { return a < b ? a : b; }
+
+//Binaries/Version.txt on the disc: the pack's number, then its name. On the main thread
+static bool ReadDiscVersion(u32& number, char* name) {
+    const s32 entry = DVD::ConvertPathToEntryNum("/Binaries/Version.txt");
+    DVD::FileInfo info;
+    if(entry < 0 || !DVD::FastOpen(entry, &info)) return false;
+    alignas(0x20) u8 file[0x40];
+    const u32 size = info.length < sizeof(file) ? info.length : sizeof(file);
+    const s32 read = size == 0 ? -1 : DVD::ReadPrio(&info, file, (size + 31) & ~31, 0, 2);
+    DVD::Close(&info);
+    if(read < 0) return false;
+
+    u32 at = 0, length = 0;
+    number = 0;
+    for(; at < size && file[at] >= '0' && file[at] <= '9' && number < 100000; ++at) number = number * 10 + file[at] - '0';
+    while(at < size && (file[at] == '\r' || file[at] == '\n')) ++at;
+    for(; at < size && file[at] >= ' ' && file[at] < 0x7F && length < Client::nameMax; ++at) name[length++] = file[at];
+    name[length] = '\0';
+    return length != 0 && number != 0;
+}
 
 //This beta's number and name: what the code says itself, else the update in use, else the pack. On the main thread, before the first check; only a build that never went into a
 //beta's zip reads the disc for it
@@ -238,23 +309,10 @@ static bool ReadOwnVersion() {
         ownNumber = active->number;
         return true;
     }
-    const s32 entry = DVD::ConvertPathToEntryNum("/Binaries/Version.txt");
-    DVD::FileInfo info;
-    if(entry < 0 || !DVD::FastOpen(entry, &info)) return false;
-    alignas(0x20) u8 file[0x40];
-    const u32 size = info.length < sizeof(file) ? info.length : sizeof(file);
-    const s32 read = size == 0 ? -1 : DVD::ReadPrio(&info, file, (size + 31) & ~31, 0, 2);
-    DVD::Close(&info);
-    if(read < 0) return false;
-
-    u32 at = 0, number = 0, length = 0;
-    for(; at < size && file[at] >= '0' && file[at] <= '9' && number < 100000; ++at) number = number * 10 + file[at] - '0';
-    while(at < size && (file[at] == '\r' || file[at] == '\n')) ++at;
-    for(; at < size && file[at] >= ' ' && file[at] < 0x7F && length < Client::nameMax; ++at) news.ownName[length++] = file[at];
-    news.ownName[length] = '\0';
-    if(length == 0) return false;
+    u32 number;
+    if(!ReadDiscVersion(number, news.ownName)) return false;
     ownNumber = number;
-    return number != 0;
+    return true;
 }
 
 static bool IsSigned(Work& work, const u8* data, u32 size) { //the signature follows the data
@@ -273,7 +331,7 @@ static bool IsSigned(Work& work, const u8* data, u32 size) { //the signature fol
 //The next message from the server within this time, in work.answer: its length, or 0
 static u32 Receive(Work& work, u32 ms) {
     SOPollEntry entry = { work.socket, 1, 0 }; //1: something to read
-    const s32 ready = SOPoll(&entry, 1, static_cast<s64>(OS::GetTimerClock() / 1000) * ms);
+    const s32 ready = SOPoll(&entry, 1, MsTicks(ms));
     SOAddress from = { sizeof(SOAddress), 2, 0, 0 };
     const s32 size = ready > 0 ? SORecvFrom(work.socket, work.answer, answerSizeMax, 0, &from) : ready;
     if(size < 0) SleepMs(ms < 100 ? ms : 100); //an error comes back at once
@@ -283,18 +341,18 @@ static u32 Receive(Work& work, u32 ms) {
     return size;
 }
 
-//Asks again every 1.5 seconds, for waitMs, until it gets an answer that this understands. A value goes after the header (PAST's beta number)
-static bool Ask(Work& work, MessageType type, bool (*understand)(Work& work, const Header& answer), u32 waitMs = 6000, u32 value = 0) {
+//Asks again every 1.5 seconds, for waitMs, until it gets an answer that this understands. Up to two values go after the header (ASK's format, PAST's beta number and format)
+static bool Ask(Work& work, MessageType type, bool (*understand)(Work& work, const Header& answer), u32 waitMs = 6000, u32 valueCount = 0, u32 value = 0, u32 value2 = 0) {
     memset(work.question, 0, messageSize);
     Header& question = *reinterpret_cast<Header*>(work.question);
     question.magic = 'PULU';
     question.version = 1;
     question.type = type;
     question.nonce = OS::GetTick();
-    if(value != 0) {
-        *reinterpret_cast<u32*>(work.question + sizeof(Header)) = value;
-        question.length = sizeof(u32);
-    }
+    u32* values = reinterpret_cast<u32*>(work.question + sizeof(Header));
+    values[0] = value;
+    values[1] = value2;
+    question.length = valueCount * sizeof(u32);
     const u32 start = GetMs();
     for(u32 waited = 0, next = 0; waited < waitMs && !isStopAsked; waited = GetMs() - start) {
         if(waited >= next) {
@@ -307,26 +365,45 @@ static bool Ask(Work& work, MessageType type, bool (*understand)(Work& work, con
     return false;
 }
 
+//An announcement (NEWS) of format 1 or 2, signed: its number, and its name, text and link into these places (nameMax, longTextMax and linkMax characters and a 0)
+static bool ReadAnnouncement(Work& work, const Header& answer, u32& number, char* name, char* text, char* link) {
+    const u8* data = work.answer + sizeof(Header);
+    const Announcement& said = *reinterpret_cast<const Announcement*>(data);
+    if(answer.length < announcementHeaderSize + RSANUMBYTES || said.magic != 'LUPD' || said.zero != 0 || (said.format != 1 && said.format != 2)) return false;
+    const bool isLong = said.format == 2;
+    const u32 start = isLong ? announcement2HeaderSize : announcementHeaderSize;
+    const u32 linkLength = isLong ? *reinterpret_cast<const u16*>(data + announcementHeaderSize) : 0;
+    if(isLong && *reinterpret_cast<const u16*>(data + announcementHeaderSize + 2) != 0) return false;
+    if(said.nameLength == 0 || said.nameLength > Client::nameMax || said.textLength > (isLong ? Client::longTextMax : Client::textMax) || linkLength > Client::linkMax) return false;
+    const u32 signedSize = start + said.nameLength + said.textLength + linkLength;
+    if(answer.length != signedSize + RSANUMBYTES || !IsSigned(work, data, signedSize)) return false;
+    number = said.number;
+    const char* from = reinterpret_cast<const char*>(data + start);
+    memcpy(name, from, said.nameLength);
+    name[said.nameLength] = '\0';
+    memcpy(text, from + said.nameLength, said.textLength);
+    text[said.textLength] = '\0';
+    memcpy(link, from + said.nameLength + said.textLength, linkLength);
+    link[linkLength] = '\0';
+    return true;
+}
+
 static bool ReadNews(Work& work, const Header& answer) {
     if(answer.type == MESSAGE_NONE) {
         OS::Report("Pulsar: update: nothing is announced\n");
         return true;
     }
     if(answer.type != MESSAGE_NEWS) return false;
-    const u8* data = work.answer + sizeof(Header);
-    const Announcement& said = *reinterpret_cast<const Announcement*>(data);
-    if(answer.length < announcementHeaderSize + RSANUMBYTES || said.magic != 'LUPD' || said.format != 1 || said.zero != 0
-        || said.nameLength == 0 || said.nameLength > Client::nameMax || said.textLength > Client::textMax) return false;
-    const u32 signedSize = announcementHeaderSize + said.nameLength + said.textLength;
-    if(answer.length != signedSize + RSANUMBYTES || !IsSigned(work, data, signedSize)) return false;
-    if(said.number > ownNumber) {
-        memcpy(news.name, said.said, said.nameLength);
-        news.name[said.nameLength] = '\0';
-        memcpy(news.text, said.said + said.nameLength, said.textLength);
-        news.text[said.textLength] = '\0';
-        newNumber = said.number;
+    u32 number;
+    char name[Client::nameMax + 1], text[Client::longTextMax + 1], link[Client::linkMax + 1];
+    if(!ReadAnnouncement(work, answer, number, name, text, link)) return false;
+    if(number > ownNumber) {
+        strcpy(news.name, name);
+        strcpy(news.text, text);
+        strcpy(news.link, link);
+        newNumber = number;
     }
-    OS::Report("Pulsar: update: the newest is %d, this is %d\n", said.number, ownNumber);
+    OS::Report("Pulsar: update: the newest is %d, this is %d\n", number, ownNumber);
     return true;
 }
 
@@ -334,24 +411,21 @@ static bool ReadNews(Work& work, const Header& answer) {
 static bool ReadPast(Work& work, const Header& answer) {
     if(answer.type == MESSAGE_NONE) return true;
     if(answer.type != MESSAGE_NEWS) return false;
-    const u8* data = work.answer + sizeof(Header);
-    const Announcement& said = *reinterpret_cast<const Announcement*>(data);
-    if(answer.length < announcementHeaderSize + RSANUMBYTES || said.magic != 'LUPD' || said.format != 1 || said.zero != 0 || said.number != askedNumber
-        || said.nameLength == 0 || said.nameLength > Client::nameMax || said.textLength > Client::textMax) return false;
-    const u32 signedSize = announcementHeaderSize + said.nameLength + said.textLength;
-    if(answer.length != signedSize + RSANUMBYTES || !IsSigned(work, data, signedSize)) return false;
+    u32 number;
+    char name[Client::nameMax + 1], text[Client::longTextMax + 1], link[Client::linkMax + 1];
+    if(!ReadAnnouncement(work, answer, number, name, text, link) || number != askedNumber) return false;
     if(olderCount < Client::maxOlder) {
         Client::Note& note = older[olderCount++];
-        memcpy(note.name, said.said, said.nameLength);
-        note.name[said.nameLength] = '\0';
-        memcpy(note.text, said.said + said.nameLength, said.textLength);
-        note.text[said.textLength] = '\0';
+        strcpy(note.name, name);
+        strcpy(note.text, text);
     }
     return true;
 }
 
+static char GetRegion() { return *reinterpret_cast<const char*>(0x80000003); }
+
 static u32 GetRegionIndex() {
-    switch(*reinterpret_cast<const char*>(0x80000003)) {
+    switch(GetRegion()) {
         case 'E': return 1;
         case 'J': return 2;
         case 'K': return 3;
@@ -379,35 +453,100 @@ static bool IsRightRelease(const Root& root) {
         && root.bytes[GetRegionIndex()] != 0 && root.listSize > listHeaderSize && root.listSize <= listSizeMax;
 }
 
-static void Check(Work& work) {
-    olderCount = 0;
-    if(!Ask(work, MESSAGE_ASK, &ReadNews)) return;
-    hasAnswer = true;
-    if(newNumber == 0) return;
-    news.downloadSize = 0;
-    if(Storage::IsPossible() && Ask(work, MESSAGE_ROOT, &ReadRoot) && IsRightRelease(work.root)) news.downloadSize = work.root.bytes[GetRegionIndex()];
-    //what changed in the betas in between, newest first, 20 questions at most (not every beta is announced). A server from before PAST doesn't answer
-    //the first one: then a second (one question, no second try: a lost answer is a page less), and no more. In Dolphin that second is several
-    //(its network waits in real time), a reason to have the server answer PAST
-    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && olderCount < Client::maxOlder && asked < 20 && !isStopAsked; --number, ++asked) {
-        askedNumber = number;
-        if(!Ask(work, MESSAGE_PAST, &ReadPast, 1000, number)) break;
+static bool IsList(const List& list, u32 size, u32 number) {
+    return list.magic == 'LUPL' && list.format == 1 && list.number == number && size == listHeaderSize + list.count * sizeof(ListFile);
+}
+
+//Whether this pack takes a file of the list: one for its disc, and not one its pack has already
+static bool IsTaken(const ListFile& file) {
+    if(file.region != 0 && file.region != GetRegion()) return false;
+    return file.kind != 2 || file.since == 0 || file.since > Storage::GetPackVersion();
+}
+
+static void GetStoredName(char* name, const u8* sha256) { snprintf(name, 16, "%02x%02x%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3], sha256[4], sha256[5]); }
+
+//How much of a file the storage has: all of it (perhaps damaged: the download checks), or the start that a download goes on from (whole chunks)
+static u32 GetStoredLength(s32 fd, u32 size) {
+    const s32 length = IOS::Seek(fd, 0, IOS::SEEK_END);
+    if(length <= 0) return 0;
+    return static_cast<u32>(length) >= size ? size : static_cast<u32>(length) & ~(tcpChunk - 1);
+}
+
+static u32 GetStoredLength(const char* name, u32 size) {
+    const s32 fd = Storage::Open(name, false);
+    if(fd < 0) return 0;
+    const u32 length = GetStoredLength(fd, size);
+    IOS::Close(fd);
+    return length;
+}
+
+//The bytes this pack takes of the release; withoutStored: less what the storage has of them
+static u32 GetNeeded(const List& list, bool withoutStored) {
+    u32 needed = 0;
+    for(u32 i = 0; i < list.count; ++i) {
+        const ListFile& file = list.files[i];
+        if(!IsTaken(file)) continue;
+        needed += file.size;
+        if(!withoutStored) continue;
+        char name[16];
+        GetStoredName(name, file.sha256);
+        needed -= GetStoredLength(name, file.size);
     }
-    if(olderCount != 0) OS::Report("Pulsar: update: what changed in %d betas before it\n", olderCount);
-    if(!isStopAsked) hasNews = true;
-    else hasAnswer = false; //again when the player is back
+    return needed;
+}
+
+//---------------- how fast it goes ----------------
+
+//The last download's speed each way, bytes a second: Speed.pul in the update's folder
+struct Speed {
+    static const u32 goodMagic = 0x4C555056; //'LUPV'
+    u32 magic;
+    u32 tcp;
+    u32 udp;
+    u32 zero[5];
+}; //0x20
+static const char speedFile[] = "Speed.pul";
+static const u32 guessTcp = 1536 * 1024; //before the first download: what a console's storage takes, about
+static const u32 guessUdp = 300 * 1024; //1 KB parts, measured in Dolphin (2026-12-18)
+
+static u32 GuessSeconds(u32 bytes, bool isTcp) {
+    alignas(0x20) Speed speed;
+    if(!Storage::ReadWhole(speedFile, &speed, sizeof(Speed)) || speed.magic != Speed::goodMagic) memset(&speed, 0, sizeof(Speed));
+    u32 rate = isTcp ? speed.tcp : speed.udp;
+    if(rate < 16 * 1024) rate = isTcp ? guessTcp : guessUdp;
+    return 1 + bytes / rate;
+}
+
+//After a download that moved enough to say: its speed, if it all went one way. Over all its time, with the stored files' checks: what the next estimate is about
+static void NoteSpeed() {
+    const u32 moved = movedTcp + movedUdp;
+    const u32 movingMs = GetMs() - downloadStart;
+    if(moved < 512 * 1024 || movingMs < 1000 || (movedTcp != 0 && movedUdp != 0)) return;
+    alignas(0x20) Speed speed;
+    if(!Storage::ReadWhole(speedFile, &speed, sizeof(Speed)) || speed.magic != Speed::goodMagic) {
+        memset(&speed, 0, sizeof(Speed));
+        speed.magic = Speed::goodMagic;
+    }
+    const u32 rate = moved / movingMs * 1000;
+    if(movedTcp != 0) speed.tcp = rate;
+    else speed.udp = rate;
+    Storage::WriteWhole(speedFile, &speed, sizeof(Speed));
+    OS::Report("Pulsar: update: %d KB/s over %s\n", rate / 1024, movedTcp != 0 ? "TCP" : "UDP");
 }
 
 //---------------- the download ----------------
 
 static u8* ring = nullptr; //ringParts parts, 0x20-aligned
 
-static u32 Min(u32 a, u32 b) { return a < b ? a : b; }
+//How far a file is: its first done bytes are written (or in the buffer), and hashed
+struct Transfer {
+    SHA256Context sha;
+    u32 done;
+};
 
-//A file of the release, its parts in any order: into the buffer, or through the ring to fd. Its SHA-256 is right at the end, or it failed
-static Client::DownloadState DownloadFile(DownloadWork& work, const u8* sha256, u32 size, u8* buffer, s32 fd) {
+//The rest of a file over UDP, its parts in any order: into the buffer, or through the ring to fd. transfer.done is a multiple of writeParts parts
+static Client::DownloadState DownloadUdp(DownloadWork& work, const u8* sha256, u32 size, u8* buffer, s32 fd, Transfer& transfer) {
     const u32 count = (size + partSize - 1) / partSize;
-    const u32 doneBefore = downloadDone;
     GetQuestion& question = *reinterpret_cast<GetQuestion*>(work.get);
     memset(&question, 0, sizeof(GetQuestion));
     question.header.magic = 'PULU';
@@ -417,9 +556,7 @@ static Client::DownloadState DownloadFile(DownloadWork& work, const u8* sha256, 
     memcpy(question.file, sha256, sizeof(question.file));
     memset(work.asked, 0, sizeof(work.asked));
 
-    SHA256Context sha;
-    SHA256Init(&sha);
-    u32 first = 0; //the first part that isn't written yet, always a multiple of writeParts
+    u32 first = transfer.done / partSize; //the first part that isn't written yet, always a multiple of writeParts
     u32 window = 8 << 8; //how many parts may be on their way, in 1/256: more and more as they come, a quarter less when some get lost
     u32 answerTime = 300; //how long answers take, in ms
     u32 lastPart = GetMs(), lastLoss = 0, lastPass = 0, passes = 0;
@@ -480,6 +617,8 @@ static Client::DownloadState DownloadFile(DownloadWork& work, const u8* sha256, 
                     window += lastLoss == 0 ? 1 << 8 : (1 << 16) / window; //faster until the first time something gets lost
                     if(window > 48 << 8) window = 48 << 8;
                     downloadDone += length;
+                    downloadMoved += length;
+                    movedUdp += length;
                 }
             }
             if(more == 32) break; //back to the questions
@@ -494,36 +633,146 @@ static Client::DownloadState DownloadFile(DownloadWork& work, const u8* sha256, 
             if(here < parts) break;
             const u32 length = Min(parts * partSize, size - first * partSize);
             const u8* from = buffer != nullptr ? buffer + first * partSize : ring + (first % ringParts) * partSize;
-            SHA256Update(&sha, from, length);
+            SHA256Update(&transfer.sha, from, length);
             if(buffer == nullptr && IOS::Write(fd, from, length) != static_cast<s32>(length)) return Client::DOWNLOAD_NOSPACE;
             memset(&work.asked[first % ringParts], 0, parts * sizeof(DownloadWork::Asked));
             first += parts;
+            transfer.done += length;
         }
     }
-    if(memcmp(SHA256Final(&sha), sha256, SHA256_DIGEST_SIZE) == 0) return Client::DOWNLOAD_DONE;
+    return Client::DOWNLOAD_DONE;
+}
+
+//---------------- over TCP ----------------
+
+static void CloseTcp(Work& work) {
+    if(work.tcp < 0) return;
+    SOClose(work.tcp);
+    work.tcp = -1;
+}
+
+//A connection to the server's TCP port (the number of its UDP one), within 2.5 seconds. The socket doesn't wait (the player's Cancel would have to wait for it): SOPoll does,
+//100 ms at a time. False: none came about, and the UDP parts do it until the next check by hand
+static bool ConnectTcp(Work& work) {
+    if(work.tcp >= 0) return true;
+    if(isTcpRefused) return false;
+    const s32 socket = SOSocket(2, 1, 0); //internet, TCP
+    if(socket < 0) return false;
+    SOFcntl(socket, SO_F_SETFL, SO_O_NONBLOCK);
+    s32 ret = SOConnect(socket, &work.server);
+    for(const u32 start = GetMs(); (ret == SO_EINPROGRESS || ret == SO_EAGAIN || ret == SO_EALREADY) && !isStopAsked && GetMs() - start < 2500;) {
+        SOPollEntry entry = { socket, 8, 0 };
+        const s32 ready = SOPoll(&entry, 1, MsTicks(100));
+        if(ready > 0 && (entry.got & 8) != 0) ret = SOConnect(socket, &work.server); //SO_EISCONN: it is there
+        else if(ready > 0 && (entry.got & 0x60) != 0) break;
+    }
+    if(ret != 0 && ret != SO_EISCONN) {
+        SOClose(socket);
+        if(!isStopAsked) {
+            isTcpRefused = true;
+            OS::Report("Pulsar: update: no TCP connection (%d): the files come in UDP parts\n", ret);
+        }
+        return false;
+    }
+    work.tcp = socket;
+    return true;
+}
+
+static bool SendTcp(Work& work, const void* data, u32 size) {
+    for(u32 sent = 0, start = GetMs(); sent < size;) {
+        if(isStopAsked || GetMs() - start > tcpWaitMs) return false;
+        const s32 ret = SOSend(work.tcp, static_cast<const u8*>(data) + sent, size - sent, 0);
+        if(ret > 0) sent += ret;
+        else if(ret != SO_EAGAIN) return false;
+        else {
+            SOPollEntry entry = { work.tcp, 8, 0 };
+            SOPoll(&entry, 1, MsTicks(100));
+        }
+    }
+    return true;
+}
+
+//Exactly size bytes, as they come. False: the connection ended, an error, tcpWaitMs without a byte, or the player's Cancel
+static bool ReceiveTcp(Work& work, void* buffer, u32 size) {
+    for(u32 got = 0, last = GetMs(); got < size;) {
+        if(isStopAsked || GetMs() - last > tcpWaitMs) return false;
+        SOPollEntry entry = { work.tcp, 1, 0 };
+        const s32 ready = SOPoll(&entry, 1, MsTicks(100));
+        if(ready < 0) return false;
+        if(ready == 0) continue;
+        const s32 read = SORecv(work.tcp, static_cast<u8*>(buffer) + got, size - got, 0);
+        if(read == SO_EAGAIN) continue;
+        if(read <= 0) return false; //0: the server ended it
+        got += read;
+        last = GetMs();
+    }
+    return true;
+}
+
+//The rest of a file over TCP, tcpChunk at a time: into the buffer, or through the ring to fd. NOANSWER: the connection didn't do; transfer.done says how far it got
+static Client::DownloadState DownloadTcp(DownloadWork& work, const u8* sha256, u32 size, u8* buffer, s32 fd, Transfer& transfer) {
+    if(!ConnectTcp(work)) return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
+    TcpQuestion& question = *reinterpret_cast<TcpQuestion*>(work.tcpQuestion);
+    memset(&question, 0, sizeof(TcpQuestion));
+    question.magic = 'PULT';
+    question.version = 1;
+    question.type = 1;
+    memcpy(question.file, sha256, sizeof(question.file));
+    question.start = transfer.done;
+    const TcpAnswer& answer = *reinterpret_cast<const TcpAnswer*>(work.tcpAnswer);
+    if(!SendTcp(work, &question, sizeof(TcpQuestion)) || !ReceiveTcp(work, work.tcpAnswer, sizeof(TcpAnswer)) || answer.magic != 'PULT' || answer.version != 1
+        || answer.status != 0 || answer.length != size - transfer.done) {
+        if(!isStopAsked) OS::Report("Pulsar: update: TCP: no file (%d)\n", answer.magic == 'PULT' ? answer.status : -1);
+        if(answer.magic == 'PULT' && answer.status == 3) isTcpRefused = true; //busy: the UDP parts
+        CloseTcp(work);
+        return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
+    }
+    while(transfer.done < size) {
+        const u32 length = Min(tcpChunk, size - transfer.done);
+        u8* to = buffer != nullptr ? buffer + transfer.done : ring;
+        if(!ReceiveTcp(work, to, length)) {
+            CloseTcp(work); //what came of this chunk is lost: the next try asks from transfer.done
+            return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
+        }
+        SHA256Update(&transfer.sha, to, length);
+        if(buffer == nullptr && IOS::Write(fd, to, length) != static_cast<s32>(length)) return Client::DOWNLOAD_NOSPACE;
+        transfer.done += length;
+        downloadDone += length;
+        downloadMoved += length;
+        movedTcp += length;
+    }
+    return Client::DOWNLOAD_DONE;
+}
+
+//A file of the release from transfer.done on: over TCP while that works (a broken connection once more), the rest in UDP parts. Its SHA-256 is right at the end, or it failed
+static Client::DownloadState GetFile(DownloadWork& work, const u8* sha256, u32 size, u8* buffer, s32 fd, Transfer& transfer) {
+    const u32 doneBefore = downloadDone; //a damaged file's progress goes back
+    Client::DownloadState ret = Client::DOWNLOAD_NOANSWER;
+    for(u32 tries = 0; transfer.done < size && ret == Client::DOWNLOAD_NOANSWER && tries < 2 && !isTcpRefused && !isStopAsked; ++tries) {
+        ret = DownloadTcp(work, sha256, size, buffer, fd, transfer);
+    }
+    if(transfer.done < size && ret == Client::DOWNLOAD_NOANSWER && !isStopAsked) ret = DownloadUdp(work, sha256, size, buffer, fd, transfer);
+    if(isStopAsked) return Client::DOWNLOAD_STOPPED;
+    if(ret == Client::DOWNLOAD_NOSPACE) return ret;
+    if(transfer.done < size) return Client::DOWNLOAD_NOANSWER;
+    if(memcmp(SHA256Final(&transfer.sha), sha256, SHA256_DIGEST_SIZE) == 0) return Client::DOWNLOAD_DONE;
     downloadDone = doneBefore;
     OS::Report("Pulsar: update: a file came damaged\n");
     return Client::DOWNLOAD_NOANSWER;
 }
 
-//Whether the storage already has this file, whole: from a download that was stopped, or because the update in use has the same
-static bool IsStored(const char* name, const u8* sha256, u32 size) {
-    const s32 fd = Storage::Open(name, false);
-    if(fd < 0) return false;
-    SHA256Context sha;
-    SHA256Init(&sha);
-    u32 left = size;
-    while(left != 0 && !isStopAsked) {
-        const u32 length = Min(left, writeParts * partSize);
-        if(IOS::Read(fd, ring, length) != static_cast<s32>(length)) break;
-        SHA256Update(&sha, ring, length);
-        left -= length;
+//Hashes what the storage has of a file, from its start: length bytes, false if it can't read them
+static bool HashStored(s32 fd, u32 length, SHA256Context& sha) {
+    if(IOS::Seek(fd, 0, IOS::SEEK_START) < 0) return false;
+    for(u32 left = length; left != 0;) {
+        if(isStopAsked) return false;
+        const u32 chunk = Min(left, tcpChunk);
+        if(IOS::Read(fd, ring, chunk) != static_cast<s32>(chunk)) return false;
+        SHA256Update(&sha, ring, chunk);
+        left -= chunk;
     }
-    IOS::Close(fd);
-    return left == 0 && memcmp(SHA256Final(&sha), sha256, SHA256_DIGEST_SIZE) == 0;
+    return true;
 }
-
-static void GetStoredName(char* name, const u8* sha256) { snprintf(name, 16, "%02x%02x%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3], sha256[4], sha256[5]); }
 
 static Client::DownloadState StoreFile(DownloadWork& work, const ListFile& file, StoredFile& stored) {
     GetStoredName(stored.stored, file.sha256);
@@ -533,17 +782,51 @@ static Client::DownloadState StoreFile(DownloadWork& work, const ListFile& file,
         memcpy(stored.path, file.path, sizeof(file.path));
         stored.path[sizeof(file.path) - 1] = '\0';
     }
-    if(IsStored(stored.stored, file.sha256, file.size)) {
-        downloadDone += file.size;
-        return Client::DOWNLOAD_DONE;
-    }
     if(isStopAsked) return Client::DOWNLOAD_STOPPED;
-    Storage::Note(stored.stored);
-    const s32 fd = Storage::Create(stored.stored);
-    if(fd < 0) return Client::DOWNLOAD_NOSPACE;
-    Client::DownloadState ret = DownloadFile(work, file.sha256, file.size, nullptr, fd);
+    //what the storage has: whole (from a download that was stopped, or the update in use has the same), or its start, from which it goes on (since Beta 112)
+    Transfer transfer;
+    SHA256Init(&transfer.sha);
+    transfer.done = 0;
+    s32 fd = Storage::Open(stored.stored, true);
+    if(fd >= 0) {
+        const u32 kept = GetStoredLength(fd, file.size);
+        if(kept != 0 && HashStored(fd, kept, transfer.sha)) transfer.done = kept;
+        if(transfer.done == file.size) {
+            if(memcmp(SHA256Final(&transfer.sha), file.sha256, SHA256_DIGEST_SIZE) == 0) {
+                IOS::Close(fd);
+                return Client::DOWNLOAD_DONE;
+            }
+            transfer.done = 0; //damaged: from its start
+        }
+        if(transfer.done == 0) SHA256Init(&transfer.sha);
+        else OS::Report("Pulsar: update: %s goes on from %d KB\n", stored.stored, transfer.done / 1024);
+    }
+    else {
+        fd = Storage::Create(stored.stored); //noted already (StoreFiles)
+        if(fd < 0) return Client::DOWNLOAD_NOSPACE;
+    }
+    if(isStopAsked) {
+        IOS::Close(fd);
+        return Client::DOWNLOAD_STOPPED;
+    }
+    const u32 resumed = transfer.done;
+    Client::DownloadState ret = IOS::Seek(fd, transfer.done, IOS::SEEK_START) < 0 ? Client::DOWNLOAD_NOSPACE : GetFile(work, file.sha256, file.size, nullptr, fd, transfer);
+    if(ret == Client::DOWNLOAD_NOANSWER && resumed != 0 && transfer.done == file.size && !isStopAsked) { //all there, but wrong: the start that was stored was. Once more, from the beginning
+        SHA256Init(&transfer.sha);
+        transfer.done = 0;
+        ret = IOS::Seek(fd, 0, IOS::SEEK_START) < 0 ? Client::DOWNLOAD_NOSPACE : GetFile(work, file.sha256, file.size, nullptr, fd, transfer);
+    }
     if(IOS::Close(fd) < 0 && ret == Client::DOWNLOAD_DONE) ret = Client::DOWNLOAD_NOSPACE;
-    if(ret == Client::DOWNLOAD_DONE && !IsStored(stored.stored, file.sha256, file.size)) ret = isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOSPACE; //what is there now is what counts
+    //What is there now is what counts: read once more on a console, whose SD card can lose what it was given. Not in Dolphin, whose NAND is a folder on the PC: a
+    //quarter of the time, and the file was hashed as it was written
+    if(ret == Client::DOWNLOAD_DONE && Storage::GetHandoff()->device == DEVICE_RIIVOLUTION) {
+        Transfer check;
+        SHA256Init(&check.sha);
+        fd = Storage::Open(stored.stored, false);
+        const bool isRight = fd >= 0 && HashStored(fd, file.size, check.sha) && memcmp(SHA256Final(&check.sha), file.sha256, SHA256_DIGEST_SIZE) == 0;
+        if(fd >= 0) IOS::Close(fd);
+        if(!isRight) ret = isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOSPACE;
+    }
     return ret;
 }
 
@@ -554,10 +837,22 @@ static Client::DownloadState StoreFiles(DownloadWork& work, const List& list, St
     state.number = work.root.number;
     state.base = Storage::GetPackVersion();
     memcpy(state.name, work.root.name, sizeof(state.name));
-    state.region = *reinterpret_cast<const char*>(0x80000003);
+    state.region = GetRegion();
+    { //the names of all files this pack takes, noted before any is made (Storage::Note), in one write
+        char names[State::maxFiles + 1][16];
+        const char* noted[State::maxFiles + 1];
+        u32 count = 0;
+        for(u32 i = 0; i < list.count && count <= State::maxFiles; ++i) {
+            if(!IsTaken(list.files[i])) continue;
+            GetStoredName(names[count], list.files[i].sha256);
+            noted[count] = names[count];
+            ++count;
+        }
+        Storage::Note(noted, count);
+    }
     for(u32 i = 0; i < list.count; ++i) {
         const ListFile& file = list.files[i];
-        if(file.region != 0 && file.region != state.region) continue;
+        if(!IsTaken(file)) continue; //another disc's, or the pack has it
         StoredFile* stored;
         if(file.kind == 1) stored = &state.code;
         else if(file.kind == 2 && state.fileCount < State::maxFiles) stored = &state.files[state.fileCount++];
@@ -581,7 +876,6 @@ static Client::DownloadState StoreFiles(DownloadWork& work, const List& list, St
 
 static Client::DownloadState Download(DownloadWork& work) {
     if(!Ask(work, MESSAGE_ROOT, &ReadRoot) || !IsRightRelease(work.root)) return Client::DOWNLOAD_NOANSWER;
-    downloadTotal = work.root.bytes[GetRegionIndex()];
     if(!Storage::MakeFolder()) return Client::DOWNLOAD_NOSPACE;
     const u32 listSize = work.root.listSize;
     const u32 bufferSize = ringParts * partSize + nw4r::ut::RoundUp(listSize, 0x20) + sizeof(State);
@@ -589,15 +883,64 @@ static Client::DownloadState Download(DownloadWork& work) {
     if(ring == nullptr) return Client::DOWNLOAD_NOSPACE;
     List* list = reinterpret_cast<List*>(ring + ringParts * partSize);
     State* state = reinterpret_cast<State*>(ring + bufferSize - sizeof(State));
-    Client::DownloadState ret = DownloadFile(work, work.root.listHash, listSize, reinterpret_cast<u8*>(list), -1);
-    downloadDone = 0; //the list doesn't count
+    Transfer transfer;
+    SHA256Init(&transfer.sha);
+    transfer.done = 0;
+    Client::DownloadState ret = GetFile(work, work.root.listHash, listSize, reinterpret_cast<u8*>(list), -1, transfer);
+    downloadDone = downloadMoved = movedTcp = movedUdp = 0; //the list doesn't count
+    downloadStart = GetMs();
     if(ret == Client::DOWNLOAD_DONE) {
-        if(list->magic != 'LUPL' || list->format != 1 || list->number != work.root.number || listSize != listHeaderSize + list->count * sizeof(ListFile)) ret = Client::DOWNLOAD_NOANSWER;
-        else ret = StoreFiles(work, *list, *state);
+        if(!IsList(*list, listSize, work.root.number)) ret = Client::DOWNLOAD_NOANSWER;
+        else {
+            downloadTotal = GetNeeded(*list, true); //what comes over the network: as the window said before (Measure)
+            ret = StoreFiles(work, *list, *state);
+        }
     }
+    if(ret == Client::DOWNLOAD_DONE) NoteSpeed();
+    CloseTcp(work);
     RKNetSOFree(0, ring, bufferSize);
     ring = nullptr;
     return ret;
+}
+
+//What this pack still needs of the release and about how long that takes, from its list (TCP if it can, which says which way the download goes)
+static void Measure(DownloadWork& work) {
+    const u32 listSize = work.root.listSize;
+    const u32 bufferSize = nw4r::ut::RoundUp(listSize, 0x20);
+    List* list = static_cast<List*>(RKNetSOAlloc(0, bufferSize));
+    if(list == nullptr) return;
+    Transfer transfer;
+    SHA256Init(&transfer.sha);
+    transfer.done = 0;
+    if(GetFile(work, work.root.listHash, listSize, reinterpret_cast<u8*>(list), -1, transfer) == Client::DOWNLOAD_DONE && IsList(*list, listSize, work.root.number)) {
+        news.neededSize = GetNeeded(*list, true);
+        news.seconds = GuessSeconds(news.neededSize, work.tcp >= 0);
+        OS::Report("Pulsar: update: %d of %d KB to download, about %d s\n", news.neededSize / 1024, news.downloadSize / 1024, news.seconds);
+    }
+    CloseTcp(work);
+    RKNetSOFree(0, list, bufferSize);
+}
+
+static void Check(DownloadWork& work) {
+    olderCount = 0;
+    if(!Ask(work, MESSAGE_ASK, &ReadNews, 6000, 1, formatWanted)) return;
+    hasAnswer = true;
+    if(newNumber == 0) return;
+    news.downloadSize = news.neededSize = news.seconds = 0;
+    if(Storage::IsPossible() && Ask(work, MESSAGE_ROOT, &ReadRoot) && IsRightRelease(work.root)) {
+        news.downloadSize = news.neededSize = work.root.bytes[GetRegionIndex()];
+        Measure(work);
+    }
+    //what changed in the betas in between, newest first, 20 questions at most (not every beta is announced). A server from before PAST doesn't answer
+    //the first one: then a second (one question, no second try: a lost answer is a page less), and no more. In Dolphin that second is several
+    //(its network waits in real time), a reason to have the server answer PAST
+    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && olderCount < Client::maxOlder && asked < 20 && !isStopAsked; --number, ++asked) {
+        askedNumber = number;
+        if(!Ask(work, MESSAGE_PAST, &ReadPast, 1000, 2, number, formatWanted)) break;
+    }
+    if(olderCount != 0) OS::Report("Pulsar: update: what changed in %d betas before it\n", olderCount);
+    if(!isStopAsked) hasNews = true;
+    else hasAnswer = false; //again when the player is back
 }
 
 //---------------- the thread ----------------
@@ -637,13 +980,15 @@ static void Talk(Work& work, const char* host, u16 port) {
     work.server.ip = *found->addresses[0];
     work.socket = SOSocket(2, 2, 0);
     if(work.socket < 0) return;
-    if(job == JOB_CHECK) Check(work);
+    if(job == JOB_CHECK) Check(static_cast<DownloadWork&>(work));
     else downloadState = Download(static_cast<DownloadWork&>(work));
+    CloseTcp(work);
     SOClose(work.socket);
 }
 
 static void* Run(void* arg) {
     Work& work = *static_cast<Work*>(arg);
+    work.tcp = -1;
     if(job == JOB_CHECK) Storage::LogStart(ownNumber);
     const char* host;
     u16 port;
@@ -663,7 +1008,8 @@ static void* Run(void* arg) {
     if(job == JOB_DOWNLOAD) {
         if(downloadState == Client::DOWNLOAD_RUNNING) downloadState = Client::DOWNLOAD_NOANSWER;
         if(isStopAsked && downloadState != Client::DOWNLOAD_DONE) downloadState = Client::DOWNLOAD_STOPPED;
-        OS::Report("Pulsar: update: the download ended with %d, %d of %d bytes\n", downloadState, downloadDone, downloadTotal);
+        OS::Report("Pulsar: update: the download ended with %d, %d of %d bytes (%d KB over TCP, %d KB over UDP, %d ms)\n", downloadState, downloadDone, downloadTotal,
+            movedTcp / 1024, movedUdp / 1024, GetMs() - downloadStart);
     }
     isFinished = true;
     return nullptr;
@@ -708,6 +1054,13 @@ bool Client::GetOwnName(wchar_t* name) {
 
 u32 Client::GetOwnNumber() { return ReadOwnVersion() ? ownNumber : 0; }
 
+bool Client::GetPackName(wchar_t* name) {
+    u32 number;
+    if(packName[0] == '\0' && !ReadDiscVersion(number, packName)) packName[0] = '\0';
+    for(u32 i = 0; i <= nameMax; ++i) name[i] = static_cast<u8>(packName[i]);
+    return packName[0] != '\0';
+}
+
 void Client::Update() {
     if(job != JOB_NONE && isFinished) Collect();
 }
@@ -718,7 +1071,7 @@ void Client::CheckOnce() {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     if(controller == nullptr || controller->taskThread->isTaskExist()) return;
     isByHand = false;
-    checkState = StartThread(JOB_CHECK, sizeof(Work)) ? CHECK_RUNNING : CHECK_OVER;
+    checkState = StartThread(JOB_CHECK, sizeof(DownloadWork)) ? CHECK_RUNNING : CHECK_OVER;
 }
 
 bool Client::StartCheck() {
@@ -727,7 +1080,8 @@ bool Client::StartCheck() {
     hasAnswer = false;
     hasNews = false;
     newNumber = 0;
-    if(!StartThread(JOB_CHECK, sizeof(Work))) return false;
+    isTcpRefused = false; //perhaps the server has the port by now
+    if(!StartThread(JOB_CHECK, sizeof(DownloadWork))) return false;
     stateBefore = checkState;
     isByHand = true;
     checkState = CHECK_RUNNING;
@@ -763,8 +1117,9 @@ u32 Client::GetOlderCount() { return olderCount; }
 const Client::Note& Client::GetOlder(u32 index) { return older[index < Client::maxOlder ? index : 0]; }
 
 bool Client::StartDownload() {
-    downloadDone = 0;
-    downloadTotal = news.downloadSize;
+    downloadDone = downloadMoved = 0;
+    downloadTotal = news.neededSize != 0 ? news.neededSize : news.downloadSize;
+    downloadStart = GetMs();
     downloadState = DOWNLOAD_RUNNING;
     if(StartThread(JOB_DOWNLOAD, sizeof(DownloadWork))) return true;
     downloadState = DOWNLOAD_NOANSWER;
@@ -777,6 +1132,16 @@ Client::DownloadState Client::GetDownload(u32& done, u32& total) {
     done = downloadDone;
     total = downloadTotal;
     return downloadState;
+}
+
+u32 Client::GetSecondsLeft() {
+    const u32 moved = downloadMoved;
+    const u32 ms = GetMs() - downloadStart;
+    if(downloadState != DOWNLOAD_RUNNING || moved < 256 * 1024 || ms < 1500) return 0;
+    const u32 rate = moved / ms; //bytes a ms
+    const u32 done = downloadDone, total = downloadTotal;
+    if(rate == 0 || total <= done) return 0;
+    return 1 + (total - done) / rate / 1000;
 }
 
 bool Client::IsBusy() { return job != JOB_NONE; }

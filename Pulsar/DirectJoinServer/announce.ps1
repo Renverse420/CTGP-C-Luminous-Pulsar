@@ -7,10 +7,15 @@
 #   announce.ps1 -Number 93 -Text 'New cups\nFixed the item wheel'   without those questions; -Yes: without the last one too
 #   announce.ps1 -Withdraw           no message any more (until the next announcement)
 #   -NoFiles                         only the message: nobody can download the beta in the game
+# What changed: up to 20 lines of 32 characters (since Beta 112: the games show 5 at a time, \p or a line --- begins the next 5); games from before Beta 112 (CTGP Classic: v5 Beta 14) get the first 5.
+#   -Link https://...                where the beta's zip is: for a beta that can't be downloaded in the game, the games from Beta 112 on show its QR code. Kept for the next
+#                                    announcements (link.txt next to the key); asked for when there is none and the beta can't be downloaded; -Link none: without
 # The files: what is different in the beta's zip (make-beta-zip.ps1's, in -BetaFolder) from the older betas' zips next to it. A game can take the code, the archives, the
 # texts, the tracks, the expert ghosts and the music; from Beta 102 on also new ones of those and the taking away of one that the beta no longer has (its code serves them:
-# PulsarEngine/Update/UpdateStorage.cpp). The small files (ghosts) go in one bundle, so that a batch of them doesn't use up a release's 30 files. A beta with another
-# Loader.pul or another XML can't be downloaded by packs from before it; they get the message alone, and the script says so
+# PulsarEngine/Update/UpdateStorage.cpp). The small files (ghosts) go in one bundle, so that a batch of them doesn't use up a release's 30 files. From Beta 112 on (FirstWithPacks)
+# a release can have 1 GB: the big files go by themselves while there is room, all others in bundles of the files each beta brought (Get-Packing), and each file says from which
+# beta on it is as it is now, so that a game whose pack is that beta or newer skips it. A beta with another Loader.pul or another XML can't be downloaded by packs from before
+# it; they get the message alone, and the script says so
 #   announce.ps1 -Status             only says what the games are told now
 # The key:
 #   announce.ps1 -NewKey             makes it, once. Never replaces one: the games out there only believe the key they know
@@ -19,7 +24,7 @@
 # -Server, -Port, -KeyFolder, -BetaFolder are for tests
 param([int]$Number = -1, [string]$Name = '', [string]$Text = '', [switch]$Withdraw, [switch]$Status, [switch]$Yes, [switch]$NoFiles, [switch]$NewKey, [switch]$ShowKey, [string]$As = '',
     [string]$BackupKey = '', [string]$RestoreKey = '', [string]$Password = '', [string]$Server = 'server.renverse.xyz', [int]$Port = 47800, [string]$KeyFolder = '',
-    [string]$BetaFolder = '', [string]$Pack = '')
+    [string]$BetaFolder = '', [string]$Pack = '', [string]$Link = '')
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "$($_.Exception.Message)" -ForegroundColor Red; exit 1 } # only what went wrong, without PowerShell's own details
 
@@ -29,10 +34,12 @@ $packs = @{
         Zip = '^Luminous Redux v2 Beta (\d+)\.*\.zip$'; BetaName = 'Beta {0}'; KeyFolder = 'Luminous Update Key'
         FirstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
         FirstWithNewFiles = 102 # the first beta whose code serves new files and the bundle: only a release of it or a later one may have them
+        FirstWithPacks = 112 # the first whose code serves any /~update/ bundle, and whose games skip what their pack has (Get-Packing)
         Skip = $null }
     Classic = @{ Title = 'CTGP Classic'; Id = 0x29C; Folder = 'ctgpclassicB'; Betas = (Join-Path $env:USERPROFILE 'Desktop\CLASSIC\User\Load\Riivolution')
         Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
         FirstWithDownload = 1; FirstWithNewFiles = 1 # every v5 beta has the loader and the code for both
+        FirstWithPacks = 14 # v5 Beta 14 has Luminous Beta 112's UpdateStorage.cpp (any /~update/ bundle) and UpdateClient.cpp (Since); Betas 1-13 only knew the one bundle
         Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$' } # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8
 }
 if (-not $Pack) {
@@ -49,10 +56,14 @@ if (-not $KeyFolder) { $KeyFolder = Join-Path ([Environment]::GetFolderPath('MyD
 $keyFile = Join-Path $KeyFolder 'update-key.dat'
 $firstWithDownload = $p.FirstWithDownload
 $firstWithNewFiles = $p.FirstWithNewFiles
+$firstWithPacks = $p.FirstWithPacks
 function Get-BetaName([int]$number) { return $p.BetaName -f $number }
+$newOn = Get-BetaName $firstWithPacks # the first beta with Beta 112's updater (long notes, QR code, Since): Beta 112, CTGP Classic v5 Beta 14
 $bundlePath = '/~update/bundle.pul'; $bundleMax = 64KB # the files up to this size go in the bundle (UpdateStorage.cpp's bundlePath)
+$storedMax = 30; $placeMax = 64MB; $servedMax = 500; $releaseMax = 1000MB # stored files (UpdateState.hpp), a stored file's place and the files the game serves (UpdateStorage.cpp), djserver.py's 1 GB
 # what the game's window has room for (PulsarEngine/Update/UpdateClient.hpp, djserver.py)
 $lineMax = 32; $linesMax = 5; $nameMax = 20; $textMax = 180
+$longLinesMax = 20; $longTextMax = 600; $linkMax = 100 # format 2's (Beta 112)
 $questionSize = 1024
 Add-Type -AssemblyName System.Security, System.Numerics
 
@@ -180,15 +191,17 @@ function Send-Question([int]$type, [byte[]]$content = @()) { # the answer's type
         }
     } finally { $udp.Close() }
 }
-function Read-Announcement([byte[]]$b) { # what it says, if it is signed with this key
-    $end = 20 + (Get-BigEndian $b 16 2) + (Get-BigEndian $b 18 2)
+function Read-Announcement([byte[]]$b) { # what it says, if it is signed with this key; format 1 or 2 (Link)
+    $form = Get-BigEndian $b 4 2; $start = $(if ($form -eq 2) { 24 } else { 20 }); $linkLength = $(if ($form -eq 2) { [int](Get-BigEndian $b 20 2) } else { 0 })
+    $nameLength = [int](Get-BigEndian $b 16 2); $textLength = [int](Get-BigEndian $b 18 2); $end = $start + $nameLength + $textLength + $linkLength
     if ((Get-BigEndian $b 0 4) -ne 0x4C555044 -or $b.Length -ne $end + 256) { throw "The server's answer isn't an announcement." }
     $ok = (Get-Key).VerifyData([byte[]]$b[0..($end - 1)], [byte[]]$b[$end..($b.Length - 1)], [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-    $said = [Text.Encoding]::ASCII.GetString($b, 20, $end - 20); $nameLength = [int](Get-BigEndian $b 16 2)
-    return [pscustomobject]@{ Number = Get-BigEndian $b 8 4; Serial = Get-BigEndian $b 12 4; Name = $said.Substring(0, $nameLength); Text = $said.Substring($nameLength); Signed = $ok }
+    $said = [Text.Encoding]::ASCII.GetString($b, $start, $end - $start)
+    return [pscustomobject]@{ Number = Get-BigEndian $b 8 4; Serial = Get-BigEndian $b 12 4; Name = $said.Substring(0, $nameLength); Text = $said.Substring($nameLength, $textLength)
+        Link = $said.Substring($nameLength + $textLength); Format = $form; Signed = $ok }
 }
-function Get-Current { # what the games are told now: an announcement, or nothing. Throws if the server doesn't say
-    $a = Send-Question $types.Ask
+function Get-Current([int]$format = 1) { # what the games are told now: an announcement, or nothing. Throws if the server doesn't say. -format 2: what the games from Beta 112 on are told
+    $a = Send-Question $types.Ask $(if ($format -ge 2) { [byte[]](0, 0, 0, [byte]$format) } else { [byte[]]@() })
     if ($null -eq $a) { throw "$Server doesn't answer questions about $packTitle's new betas: it is down, or its djserver.py is an older one$(if ($packId -ne 0) { ' (from before the second pack)' })." }
     if ($a.Type -eq $types.None) { return $null }
     $now = Read-Announcement $a.Content
@@ -273,18 +286,29 @@ function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $B
 function Test-Skipped([string]$name) { return $p.Skip -and $name -match $p.Skip } # in the zips, but no game reads it: neither downloaded nor in the way
 
 # What packs can become this beta, from which files: @{ Oldest; Files = disc path -> name in the zip (a file of the release each); Bundled = the same for the small
-# files (in the bundle); Gone = the disc paths of the files it no longer has (in the bundle); Why = what keeps the next older beta out }
+# files (in the bundle); Gone = the disc paths of the files it no longer has (in the bundle); Why = what keeps the next older beta out }. From FirstWithPacks on
+# Files and Bundles come from Get-Packing instead (Packed = $true)
 function Get-Release([int]$number) {
     $betas = Get-Betas; $code = "$packFolder/Binaries/CodeR.pul"; $left = "$packFolder/Binaries/Version.txt"; $canNew = $number -ge $firstWithNewFiles
     if (-not $betas.ContainsKey($number)) { return @{ Oldest = 0; Why = "there is no zip of $(Get-BetaName $number) in $BetaFolder" } }
     $new = [BetaFiles]::Contents($betas[$number]); $files = [ordered]@{}; $bundled = [ordered]@{}; $gone = [ordered]@{}; $oldest = 0; $why = ''
     if (-not $new.ContainsKey($code)) { return @{ Oldest = 0; Why = "$(Get-BetaName $number)'s zip has no CodeR.pul" } }
+    $packed = $number -ge $firstWithPacks; $contents = @{}; $plan = $null
     for ($m = $number - 1; $m -ge $firstWithDownload; $m--) {
         if (-not $betas.ContainsKey($m)) { $why = "there is no zip of $(Get-BetaName $m) to compare with"; break }
-        $old = [BetaFiles]::Contents($betas[$m]); $changed = @($new.Keys | Where-Object { $_ -ne $left -and -not (Test-Skipped $_) -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
+        $old = [BetaFiles]::Contents($betas[$m]); $contents[$m] = $old
+        $changed = @($new.Keys | Where-Object { $_ -ne $left -and -not (Test-Skipped $_) -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
         $removed = @(if ($canNew) { $old.Keys | Where-Object { -not $new.ContainsKey($_) -and (Get-DiscPath $_) -ne '' } | Sort-Object })
         $cant = @($changed | Where-Object { $_ -ne $code -and ((Get-DiscPath $_) -eq '' -or (-not $canNew -and -not $old.ContainsKey($_))) })
         if ($cant.Count -gt 0) { $why = "since $(Get-BetaName $m), $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $((($cant | Select-Object -First 3) -replace ('^' + [regex]::Escape($packFolder) + '/'), '') -join ', ')$(if ($cant.Count -gt 3) { " and $($cant.Count - 3) more" })"; break }
+        if ($packed) {
+            $try = Get-Packing @($changed | Where-Object { $_ -ne $code }) $removed $number $m $contents $new
+            if ($try.Why) { $why = "since $(Get-BetaName $m), $($try.Why)"; break }
+            $bytes = [long]($new[$code] -split '/')[0] + $try.Bytes
+            if ($bytes -gt $releaseMax) { $why = "too much changed since $(Get-BetaName $m) ({0:n0} MB)" -f ($bytes / 1MB); break } # djserver.py's RELEASE_BYTES_MAX is a little more
+            $plan = $try; $oldest = $m
+            continue
+        }
         $f2 = [ordered]@{}; foreach ($k in $files.Keys) { $f2[$k] = $files[$k] }
         $b2 = [ordered]@{}; foreach ($k in $bundled.Keys) { $b2[$k] = $bundled[$k] }
         $g2 = [ordered]@{}; foreach ($k in $gone.Keys) { $g2[$k] = $true }
@@ -300,48 +324,121 @@ function Get-Release([int]$number) {
         $files = $f2; $bundled = $b2; $gone = $g2; $oldest = $m
     }
     if ($oldest -eq 0 -and -not $why) { $why = $(if ($number -le $firstWithDownload) { "$(Get-BetaName $number) is the first that can download one" } else { "the first beta that can download another one is $(Get-BetaName $firstWithDownload)" }) }
+    if ($packed) { return @{ Oldest = $oldest; Packed = $true; Alone = $(if ($plan) { $plan.Alone } else { @() }); Bundles = $(if ($plan) { $plan.Bundles } else { @() }); Why = $why; Zip = $betas[$number]; Code = $code } }
     return @{ Oldest = $oldest; Files = $files; Bundled = $bundled; Gone = @($gone.Keys); Why = $why; Zip = $betas[$number]; Code = $code }
+}
+
+# From FirstWithPacks on: the release's files for packs from beta m on, in at most 30 stored files. Each file a game takes has its Since: the first beta after m from which
+# on it is as in the new one (or gone): a pack of that beta or newer has it already, and its game skips it (UpdateClient.cpp). The big files go by themselves, the largest
+# first, while there is room; all others in bundles, one for each Since (the files that beta brought), so that the bundle of a beta is the same bytes in every release
+# after it, and a player who has the update before has it already. A bundle has 64 MB at most (the place the game gives a stored file); without room, the bundles of the
+# oldest betas go together. @{ Alone = list of @{ Disc; Name; Size; Since }; Bundles = list of @{ Path; Since; Files = list as Alone; Gone = disc paths }; Bytes; Why }
+function Get-Since([string]$name, [int]$number, [int]$m, $contents, $new) {
+    $since = $number
+    for ($k = $number - 1; $k -gt $m; $k--) {
+        $c = $contents[$k]
+        $same = $(if ($new.ContainsKey($name)) { $c.ContainsKey($name) -and $c[$name] -eq $new[$name] } else { -not $c.ContainsKey($name) })
+        if (-not $same) { break }
+        $since = $k
+    }
+    return $since
+}
+function Get-BundleSize($files, [int]$gone) { $size = [long](0x20 + 0x60 * ($files.Count + $gone)); foreach ($f in $files) { $size += ($f.Size + 31) -band -32 }; return $size }
+function Split-Group($group) { # into bundles of 64 MB at most, the paths in order: a list of @{ Files; Gone }
+    $parts = New-Object Collections.ArrayList; $files = New-Object Collections.ArrayList; $gone = @($group.Gone | Sort-Object)
+    foreach ($f in @($group.Files | Sort-Object Disc)) {
+        $files.Add($f) | Out-Null
+        if ((Get-BundleSize $files $(if ($parts.Count -eq 0) { $gone.Count } else { 0 })) -gt $placeMax -and $files.Count -gt 1) {
+            $files.RemoveAt($files.Count - 1); $parts.Add(@{ Files = @($files); Gone = $(if ($parts.Count -eq 0) { $gone } else { @() }) }) | Out-Null
+            $files = New-Object Collections.ArrayList; $files.Add($f) | Out-Null
+        }
+    }
+    if ($files.Count -gt 0 -or $parts.Count -eq 0) { $parts.Add(@{ Files = @($files); Gone = $(if ($parts.Count -eq 0) { $gone } else { @() }) }) | Out-Null }
+    return , $parts
+}
+function Get-Packing($changed, $removed, [int]$number, [int]$m, $contents, $new) {
+    $groups = @{}; $alone = New-Object Collections.ArrayList
+    $group = { param([int]$since) if (-not $groups.ContainsKey($since)) { $groups[$since] = @{ Low = $since; Since = $since; Files = New-Object Collections.ArrayList; Gone = New-Object Collections.ArrayList } }; return $groups[$since] }
+    foreach ($c in $changed) {
+        $size = [long]($new[$c] -split '/')[0]
+        if ($size -gt $placeMax - 64KB) { return @{ Why = "$($c -replace ('^' + [regex]::Escape($packFolder) + '/'), '') is larger than 64 MB" } } # (with room for a bundle's header)
+        $f = [pscustomobject]@{ Disc = (Get-DiscPath $c); Name = $c; Size = $size; Since = (Get-Since $c $number $m $contents $new) }
+        if ($size -gt $bundleMax) { $alone.Add($f) | Out-Null } else { (& $group $f.Since).Files.Add($f) | Out-Null }
+    }
+    foreach ($r in $removed) { (& $group (Get-Since $r $number $m $contents $new)).Gone.Add((Get-DiscPath $r)) | Out-Null }
+    $alone = New-Object Collections.ArrayList (, @($alone | Sort-Object Size -Descending))
+    $count = { $n = $alone.Count; foreach ($g in $groups.Values) { $n += (Split-Group $g).Count }; return $n }
+    while ((& $count) -gt $storedMax -and $alone.Count -gt 0) { # the smallest big file into the bundle of its beta
+        $f = $alone[$alone.Count - 1]; $alone.RemoveAt($alone.Count - 1); (& $group $f.Since).Files.Add($f) | Out-Null
+    }
+    while ((& $count) -gt $storedMax -and $groups.Count -gt 1) { # the two oldest betas' bundles together
+        $keys = @($groups.Keys | Sort-Object); $a = $groups[$keys[0]]; $b = $groups[$keys[1]]
+        $b.Low = $a.Low; $b.Files.AddRange($a.Files); $b.Gone.AddRange($a.Gone); $groups.Remove($keys[0])
+    }
+    if ((& $count) -gt $storedMax) { return @{ Why = "more than $storedMax files that are over 64 MB together" } }
+    $bundles = New-Object Collections.ArrayList; $bytes = [long]0; $served = $alone.Count
+    foreach ($g in @($groups.Values | Sort-Object Since)) {
+        $parts = Split-Group $g
+        for ($i = 0; $i -lt $parts.Count; $i++) {
+            $path = '/~update/b{0}{1}{2}.pul' -f $g.Low, $(if ($g.Low -ne $g.Since) { "to$($g.Since)" } else { '' }), $(if ($i -gt 0) { "-$($i + 1)" } else { '' })
+            $bundles.Add(@{ Path = $path; Since = $g.Since; Files = $parts[$i].Files; Gone = $parts[$i].Gone }) | Out-Null
+            $bytes += Get-BundleSize $parts[$i].Files $parts[$i].Gone.Count; $served += $parts[$i].Files.Count + $parts[$i].Gone.Count
+        }
+    }
+    foreach ($f in $alone) { $bytes += $f.Size }
+    if ($served -gt $servedMax) { return @{ Why = "more than $servedMax files" } }
+    return @{ Alone = @($alone); Bundles = @($bundles); Bytes = $bytes; Why = '' }
 }
 # The bundle (PulsarEngine/Update/UpdateStorage.cpp reads it): a header (magic LUPB, version 1, count), an entry each (path 0x50, offset, size, flags: 1 = gone, 0),
 # then the files, 0x20-aligned with zeros between them. Big-endian
-function Get-Bundle($release) {
-    $count = $release.Bundled.Count + $release.Gone.Count; $start = 0x20 + 0x60 * $count
+function Get-Bundle([string]$zip, $files, $gone) { # $files: their Disc paths and Names in the zip
+    $files = @($files | Where-Object { $null -ne $_ }); $gone = @($gone | Where-Object { $_ }) # (an empty list can come as $null, and @($null) has one)
+    $count = $files.Count + $gone.Count; $start = 0x20 + 0x60 * $count
     $head = New-Object 'Collections.Generic.List[byte]'; $body = New-Object 'Collections.Generic.List[byte]'
     Add-BigEndian $head 0x4C555042 4; Add-BigEndian $head 1 4; Add-BigEndian $head $count 4; $head.AddRange((New-Object byte[] 20))
     $entry = { param([string]$path, [uint32]$offset, [uint32]$size, [uint32]$flags)
         $p = [Text.Encoding]::ASCII.GetBytes($path); if ($p.Length -gt 0x4F) { throw "a path is too long for the bundle: $path" }
         $head.AddRange($p); $head.AddRange((New-Object byte[] (0x50 - $p.Length))); Add-BigEndian $head $offset 4; Add-BigEndian $head $size 4; Add-BigEndian $head $flags 4; Add-BigEndian $head 0 4 }
-    foreach ($path in $release.Bundled.Keys) {
-        $data = [BetaFiles]::Read($release.Zip, $release.Bundled[$path])
-        & $entry $path ([uint32]($start + $body.Count)) ([uint32]$data.Length) 0
+    foreach ($f in $files) {
+        $data = [BetaFiles]::Read($zip, $f.Name)
+        & $entry $f.Disc ([uint32]($start + $body.Count)) ([uint32]$data.Length) 0
         $body.AddRange([byte[]]$data); $body.AddRange((New-Object byte[] ((0x20 - $data.Length % 0x20) % 0x20)))
     }
-    foreach ($path in $release.Gone) { & $entry $path 0 0 1 }
+    foreach ($path in $gone) { & $entry $path 0 0 1 }
     $head.AddRange($body)
     return , $head.ToArray()
 }
 # its list and root, and everything the server needs: SHA-256 (hex) -> bytes
 function Get-Upload([int]$number, [string]$name, [uint32]$serial, $release) {
-    $blobs = @{}; $bytes = [uint32[]](0, 0, 0, 0); $entries = New-Object 'Collections.Generic.List[byte]'; $count = 0
-    $add = { param([int]$region, [int]$kind, [byte[]]$data, [string]$path)
-        $sha = Get-Hash $data 'SHA256'; $blobs[[BitConverter]::ToString($sha)] = $data; $entries.Add([byte]$region); $entries.Add([byte]$kind); $entries.Add(0); $entries.Add(0)
+    $blobs = @{}; $bytes = [uint32[]](0, 0, 0, 0); $codeBytes = [uint32[]](0, 0, 0, 0); $entries = New-Object 'Collections.Generic.List[byte]'; $count = 0; $sinces = New-Object Collections.ArrayList
+    $add = { param([int]$region, [int]$kind, [byte[]]$data, [string]$path, [int]$since = 0) # since: Get-Packing's, in the list's u16 that was zero before Beta 112 (0: every game takes it)
+        $sha = Get-Hash $data 'SHA256'; $blobs[[BitConverter]::ToString($sha)] = $data; $entries.Add([byte]$region); $entries.Add([byte]$kind); Add-BigEndian $entries ([uint32]$since) 2
         Add-BigEndian $entries $data.Length 4; $entries.AddRange([byte[]]$sha); $entries.AddRange([byte[]]$(if ($kind -eq 1) { Get-Hash $data 'SHA1' } else { New-Object byte[] 20 }))
         $p = [Text.Encoding]::ASCII.GetBytes($path); if ($p.Length -gt 35) { throw "a path is too long: $path" }; $entries.AddRange($p); $entries.AddRange((New-Object byte[] (36 - $p.Length))) }
     $pul = [BetaFiles]::Read($release.Zip, $release.Code); $at = 16
     for ($r = 0; $r -lt 4; $r++) { # CodeR.pul has the code for the discs of all regions, one after the other
         $size = [int](Get-BigEndian $pul (4 * $r) 4); $part = New-Object byte[] $size; [Array]::Copy($pul, $at, $part, 0, $size); $at += $size
         if ([Text.Encoding]::ASCII.GetString($part, 0, 5) -ne 'Kamek') { throw "that zip's CodeR.pul isn't as expected" }
-        & $add ([int][char]('PEJK'[$r])) 1 $part ''; $count++; $bytes[$r] += $size
+        & $add ([int][char]('PEJK'[$r])) 1 $part ''; $count++; $bytes[$r] += $size; $codeBytes[$r] = $size
     }
-    foreach ($path in $release.Files.Keys) { $data = [BetaFiles]::Read($release.Zip, $release.Files[$path]); & $add 0 2 $data $path; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length } }
-    if ($release.Bundled.Count + $release.Gone.Count -gt 0) { $data = Get-Bundle $release; & $add 0 2 $data $bundlePath; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length } }
+    if ($release.Packed) {
+        foreach ($f in $release.Alone) { $data = [BetaFiles]::Read($release.Zip, $f.Name); & $add 0 2 $data $f.Disc $f.Since; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }; [void]$sinces.Add([pscustomobject]@{ Since = $f.Since; Size = $data.Length }) }
+        foreach ($b in $release.Bundles) { $data = Get-Bundle $release.Zip $b.Files $b.Gone; & $add 0 2 $data $b.Path $b.Since; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }; [void]$sinces.Add([pscustomobject]@{ Since = $b.Since; Size = $data.Length }) }
+    }
+    else {
+        foreach ($path in $release.Files.Keys) { $data = [BetaFiles]::Read($release.Zip, $release.Files[$path]); & $add 0 2 $data $path; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length } }
+        if ($release.Bundled.Count + $release.Gone.Count -gt 0) {
+            $data = Get-Bundle $release.Zip @($release.Bundled.Keys | ForEach-Object { [pscustomobject]@{ Disc = $_; Name = $release.Bundled[$_] } }) $release.Gone
+            & $add 0 2 $data $bundlePath; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }
+        }
+    }
     $list = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $list 0x4C55504C 4; Add-BigEndian $list 1 2; Add-BigEndian $list $count 2; Add-BigEndian $list ([uint32]$number) 4; Add-BigEndian $list 0 4; $list.AddRange($entries)
     $listHash = Get-Hash $list.ToArray() 'SHA256'; $blobs[[BitConverter]::ToString($listHash)] = $list.ToArray()
     $root = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $root 0x4C555052 4; Add-BigEndian $root 1 2; Add-BigEndian $root 0 2; Add-BigEndian $root ([uint32]$number) 4; Add-BigEndian $root $serial 4
     Add-BigEndian $root ([uint32]$release.Oldest) 4; Add-BigEndian $root $list.Count 4; $root.AddRange([byte[]]$listHash); foreach ($b in $bytes) { Add-BigEndian $root $b 4 }
     $n = [Text.Encoding]::ASCII.GetBytes($name); $root.AddRange($n); $root.AddRange((New-Object byte[] (24 - $n.Length)))
     $root.AddRange((Get-Key).SignData($root.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1))
-    return @{ Root = $root.ToArray(); Blobs = $blobs; Bytes = $bytes }
+    return @{ Root = $root.ToArray(); Blobs = $blobs; Bytes = $bytes; Code = $codeBytes; Since = @($sinces) }
 }
 function Send-Release([int]$number, [string]$name, $release) { # $true: the games get these files from now on
     $serial = [uint32][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $up = Get-Upload $number $name $serial $release; $sent = 0; $damaged = 0
@@ -376,30 +473,55 @@ function Get-Clean([string]$said) { # what the game can show: plain letters, dig
     if ($bad.Count -gt 0) { throw "The game can't show: $($bad -join ' ')" }
     return $said
 }
-function Get-Lines([string]$said) { # long lines go on in the next one
-    $lines = @()
+function Get-Lines([string]$said) { # long lines go on in the next one; a line --- begins the next page (of 5 lines: the window's)
+    $lines = New-Object Collections.ArrayList
     foreach ($line in $said.Replace("`r", '').Trim("`n", ' ').Split("`n")) {
         $line = $line.Trim()
-        while ($line.Length -gt $lineMax) { $cut = $line.LastIndexOf(' ', $lineMax); if ($cut -le 0) { $cut = $lineMax }; $lines += $line.Substring(0, $cut).Trim(); $line = $line.Substring($cut).Trim() }
-        $lines += $line
+        if ($line -eq '---') { while ($lines.Count % $linesMax -ne 0) { [void]$lines.Add('') }; continue }
+        while ($line.Length -gt $lineMax) { $cut = $line.LastIndexOf(' ', $lineMax); if ($cut -le 0) { $cut = $lineMax }; [void]$lines.Add($line.Substring(0, $cut).Trim()); $line = $line.Substring($cut).Trim() }
+        [void]$lines.Add($line)
     }
-    return , $lines
+    while ($lines.Count -gt 1 -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+    return , [string[]]@($lines)
 }
-function Show-Message([string]$name, [string[]]$lines) {
-    $all = @("$name is available!", 'You have (their beta).', '') + $lines; $width = $lineMax + 4
-    '  +' + ('-' * $width) + '+'
-    foreach ($line in $all) { $left = [int][math]::Floor(($width - $line.Length) / 2); '  |' + (' ' * $left) + $line + (' ' * ($width - $left - $line.Length)) + '|' }
-    '  +' + ('-' * $width) + '+'
+function Get-FirstPage([string[]]$lines) { # what the games from before Beta 112 show: the first 5 lines
+    $first = @($lines | Select-Object -First $linesMax); while ($first.Count -gt 1 -and $first[-1] -eq '') { $first = @($first[0..($first.Count - 2)]) }
+    return , [string[]]$first
+}
+function Show-Message([string]$name, [string[]]$lines, [string]$link = '') {
+    $width = $lineMax + 4; $pages = [math]::Max(1, [math]::Ceiling($lines.Count / $linesMax))
+    for ($page = 0; $page -lt $pages; $page++) {
+        $all = @("$name is available!", 'You have (their beta).') + $(if ($pages -gt 1) { @("$name ($($page + 1) of $pages):") } else { @('') }) + @($lines | Select-Object -Skip ($page * $linesMax) -First $linesMax)
+        '  +' + ('-' * $width) + '+'
+        foreach ($line in $all) { $left = [int][math]::Floor(($width - $line.Length) / 2); '  |' + (' ' * $left) + $line + (' ' * ($width - $left - $line.Length)) + '|' }
+        '  +' + ('-' * $width) + '+'
+    }
+    if ($link) { "  The link (a QR code where the beta can't be downloaded in the game): $link" }
+}
+function Show-Current([string]$what) { # shows what the games are told now, the old ones and those from $newOn on; the announcement in $script:current
+    $now = Get-Current; $long = $null; $script:current = $now
+    if ($null -ne $now) { try { $long = Get-Current 2 } catch { $long = $null } }
+    if ($null -eq $now) { "$packTitle's games show no message about a new beta $what."; return }
+    "$packTitle's games $what say (if theirs is older than $($now.Number)):"; Show-Message $now.Name (Get-Lines $now.Text)
+    if ($null -ne $long -and $long.Format -eq 2 -and $long.Serial -eq $now.Serial) { "From $newOn on they show all of it:"; Show-Message $long.Name (Get-Lines $long.Text) $long.Link }
 }
 
-$now = Get-Current
-if ($null -eq $now) { "$packTitle's games show no message about a new beta now." } else { "$packTitle's games now say (if theirs is older than $($now.Number)):"; Show-Message $now.Name (Get-Lines $now.Text); if ($Status) { Get-WhoCanDownload $now.Number } }
+Show-Current 'now'; $now = $script:current # (its lines went into $now before, so -Status showed no message)
+if ($Status -and $null -ne $now) { Get-WhoCanDownload $now.Number }
 if ($Status) { return }
 ''
+$linkFile = Join-Path $KeyFolder 'link.txt'
+if ($Link -eq 'none') { $Link = '' }
+elseif ($Link) { $Link = $Link.Trim() }
+elseif (Test-Path -LiteralPath $linkFile) { $Link = ([IO.File]::ReadAllText($linkFile)).Trim() }
+function Test-Link([string]$link) {
+    if ($link.Length -gt $linkMax) { throw "The link is too long: at most $linkMax characters." }
+    if (@($link.ToCharArray() | Where-Object { [int]$_ -le 32 -or [int]$_ -gt 126 }).Count -gt 0) { throw 'The link has a space or a letter the game can''t show.' }
+}
 if ($Withdraw) {
     if ($null -eq $now) { return }
     if (-not $Yes -and (Read-Host 'Take this message away? (Y/N)') -notmatch '^\s*y') { 'Nothing changed.'; return }
-    $Number = 0; $name = ''; $lines = @('')
+    $Number = 0; $name = ''; $lines = @(''); $Link = ''
 }
 else {
     if ($Number -lt 0) {
@@ -412,50 +534,89 @@ else {
     if ($Number -lt 1) { throw 'The number must be 1 or more.' }
     $name = Get-Clean $(if ($Name) { $Name.Trim() } else { Get-BetaName $Number })
     if ($name.Length -gt $nameMax) { throw "The name is too long: at most $nameMax characters." }
-    if ($Text) { $lines = Get-Lines (Get-Clean $Text.Replace('\n', "`n")) }
+    $fits = { param($l) $l.Count -le $longLinesMax -and ($l -join "`n").Length -le $longTextMax }
+    if ($Text) { $lines = Get-Lines (Get-Clean $Text.Replace('\n', "`n").Replace('\p', "`n---`n")) }
     else {
         for (;;) {
-            "What changed? At most $linesMax lines of $lineMax characters (a longer one goes on in the next line). An empty line ends it:"
+            "What changed? At most $longLinesMax lines of $lineMax characters (a longer one goes on in the next line). The game shows $linesMax at a time, a line --- begins the next $linesMax;"
+            "betas from before $newOn show the first $linesMax. An empty line ends it:"
             $typed = @(); while ($true) { $line = Read-Host '  '; if (-not $line.Trim()) { break }; $typed += $line }
             try { $lines = Get-Lines (Get-Clean ($typed -join "`n")) } catch { "$($_.Exception.Message)"; continue }
-            if ($lines.Count -le $linesMax) { break }
-            "That makes $($lines.Count) lines, and the window has room for $linesMax. Once more, shorter:"
+            if (& $fits $lines) { break }
+            "That makes $($lines.Count) lines ($(($lines -join "`n").Length) characters), and the window has room for $longLinesMax ($longTextMax characters). Once more, shorter:"
         }
     }
-    if ($lines.Count -gt $linesMax -or ($lines -join "`n").Length -gt $textMax) { throw "Too long: $($lines.Count) lines, and the window has room for $linesMax of $lineMax characters." }
+    if (-not (& $fits $lines)) { throw "Too long: $($lines.Count) lines ($(($lines -join "`n").Length) characters), and the window has room for $longLinesMax of $lineMax characters ($longTextMax in all)." }
     $release = if ($NoFiles) { @{ Oldest = 0; Why = '-NoFiles' } } else { Get-Release $Number }
-    'The players will see:'; Show-Message $name $lines
+    if ($release.Oldest -eq 0 -and -not $Link -and -not $Yes) {
+        $Link = (Read-Host "Where can the players get it? A web address for the QR code that the games from $newOn on show (Enter: none)").Trim()
+        if ($Link) { Test-Link $Link; [IO.File]::WriteAllText($linkFile, $Link) }
+    }
+    if ($Link) { Test-Link $Link; if ($PSBoundParameters.ContainsKey('Link') -and $Link -ne 'none') { [IO.File]::WriteAllText($linkFile, $Link) } }
+    'The players will see:'; Show-Message $name $lines $Link
+    if ($lines.Count -gt $linesMax) { "Betas from before $newOn show the first $linesMax lines." }
     if ($release.Oldest -gt 0) {
-        $size = (Get-Upload $Number $name 1 $release).Bytes[2]
-        $what = @('the code') + @($release.Files.Keys | ForEach-Object { ($_ -split '/')[-1] })
-        if ($release.Bundled.Count) { $what += "$($release.Bundled.Count) small file$(if ($release.Bundled.Count -ne 1) { 's' }) ($((@($release.Bundled.Keys | ForEach-Object { ($_ -split '/')[1] }) | Sort-Object -Unique) -join ', '))" }
-        if ($release.Gone.Count) { $what += "$($release.Gone.Count) taken away" }
-        "Packs from $(Get-BetaName $release.Oldest) on can download it in the game ($('{0:n1}' -f ($size / 1MB)) MB): $($what -join ', ')."
+        $up = Get-Upload $Number $name 1 $release; $size = $up.Bytes[2]
+        if ($release.Packed) {
+            $files = @($release.Alone) + @($release.Bundles | ForEach-Object { $_.Files }); $gone = @($release.Bundles | ForEach-Object { $_.Gone }).Count
+            $what = @('the code') + @($release.Alone | ForEach-Object { ($_.Disc -split '/')[-1] })
+            $inBundles = @($release.Bundles | ForEach-Object { $_.Files } | ForEach-Object { $_.Disc })
+            if ($inBundles.Count) { $what += "$($inBundles.Count) more file$(if ($inBundles.Count -ne 1) { 's' }) in $(@($release.Bundles).Count) bundle$(if (@($release.Bundles).Count -ne 1) { 's' }) ($((@($inBundles | ForEach-Object { ($_ -split '/')[1] }) | Sort-Object -Unique) -join ', '))" }
+            if ($gone) { $what += "$gone taken away" }
+            "Packs from $(Get-BetaName $release.Oldest) on can download it in the game ($('{0:n1}' -f ($size / 1MB)) MB): $($what -join ', ')."
+            $mine = $up.Code[2]; foreach ($e in $up.Since) { if ($e.Since -eq 0 -or $e.Since -gt $Number - 1) { $mine += $e.Size } }
+            if ($release.Oldest -lt $Number - 1) { "A pack of $(Get-BetaName ($Number - 1)) takes $('{0:n1}' -f ($mine / 1MB)) MB of it, as the games from $newOn on skip what their pack has (older ones take all)." }
+        }
+        else {
+            $what = @('the code') + @($release.Files.Keys | ForEach-Object { ($_ -split '/')[-1] })
+            if ($release.Bundled.Count) { $what += "$($release.Bundled.Count) small file$(if ($release.Bundled.Count -ne 1) { 's' }) ($((@($release.Bundled.Keys | ForEach-Object { ($_ -split '/')[1] }) | Sort-Object -Unique) -join ', '))" }
+            if ($release.Gone.Count) { $what += "$($release.Gone.Count) taken away" }
+            "Packs from $(Get-BetaName $release.Oldest) on can download it in the game ($('{0:n1}' -f ($size / 1MB)) MB): $($what -join ', ')."
+        }
         if ($release.Why) { "Older ones only see the message ($($release.Why))." }
     }
-    else { "Nobody can download it in the game: $($release.Why). Everybody sees the message." }
+    else { "Nobody can download it in the game: $($release.Why). Everybody sees the message$(if ($Link) { ", the games from $newOn on with the QR code of the link" })." }
     if (-not $Yes -and (Read-Host "Send it to all $packTitle players? (Y/N)") -notmatch '^\s*y') { 'Nothing was sent.'; return }
 }
 
-function Get-Announcement([uint32]$serial) { # signed
-    $nameBytes = [Text.Encoding]::ASCII.GetBytes($name); $textBytes = [Text.Encoding]::ASCII.GetBytes($lines -join "`n")
+function Get-Announcement([uint32]$serial, [int]$format = 1) { # signed. Format 1: the first page, for the games from before Beta 112; 2: all of it and the link
+    $text = $(if ($format -eq 2) { $lines -join "`n" } else { (Get-FirstPage $lines) -join "`n" })
+    $nameBytes = [Text.Encoding]::ASCII.GetBytes($name); $textBytes = [Text.Encoding]::ASCII.GetBytes($text); $linkBytes = [Text.Encoding]::ASCII.GetBytes($(if ($format -eq 2) { $Link } else { '' }))
     $b = New-Object 'Collections.Generic.List[byte]'
-    Add-BigEndian $b 0x4C555044 4; Add-BigEndian $b 1 2; Add-BigEndian $b 0 2; Add-BigEndian $b ([uint32]$Number) 4; Add-BigEndian $b $serial 4
+    Add-BigEndian $b 0x4C555044 4; Add-BigEndian $b $format 2; Add-BigEndian $b 0 2; Add-BigEndian $b ([uint32]$Number) 4; Add-BigEndian $b $serial 4
     Add-BigEndian $b $nameBytes.Length 2; Add-BigEndian $b $textBytes.Length 2
-    if ($nameBytes.Length -gt 0) { $b.AddRange($nameBytes) }; if ($textBytes.Length -gt 0) { $b.AddRange($textBytes) }
+    if ($format -eq 2) { Add-BigEndian $b $linkBytes.Length 2; Add-BigEndian $b 0 2 }
+    if ($nameBytes.Length -gt 0) { $b.AddRange($nameBytes) }; if ($textBytes.Length -gt 0) { $b.AddRange($textBytes) }; if ($linkBytes.Length -gt 0) { $b.AddRange($linkBytes) }
     $b.AddRange((Get-Key).SignData($b.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1))
     return , $b.ToArray()
 }
 if (-not $Withdraw -and $release.Oldest -gt 0) { [void](Send-Release $Number $name $release); 'The files are on the server.' }
+# The long one first (the games get it once the short one with its serial is there), then the short one. A refused serial (the last one was signed later than now: in the
+# same second, or with a wrong clock) gives the next try a later one
+$long = -not $Withdraw -and ($lines.Count -gt (Get-FirstPage $lines).Count -or $Link); $longTaken = $false
 $serial = [uint32][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-$a = Send-Question $types.Publish (Get-Announcement $serial)
-if ($null -ne $a -and $a.Type -eq $types.Refused -and $a.Content[0] -eq 2 -and $a.Content.Length -eq 5) { # the last one was signed later than now: in the same second, or with a wrong clock
-    $serial = [uint32]((Get-BigEndian $a.Content 1 4) + 1); $a = Send-Question $types.Publish (Get-Announcement $serial)
+for ($try = 0; ; $try++) {
+    if ($try -ge 4) { throw "The server keeps refusing it as not newer. Ask what it has with: announce.ps1 -Status" }
+    if ($long) {
+        $a = Send-Question $types.Publish (Get-Announcement $serial 2)
+        if ($null -eq $a) { throw "$Server didn't answer. Ask what it has with: announce.ps1 -Status" }
+        if ($a.Type -eq $types.Refused -and $a.Content[0] -eq 2 -and $a.Content.Length -eq 5) { $serial = [uint32]([math]::Max($serial, (Get-BigEndian $a.Content 1 4) + 1)); continue }
+        if ($a.Type -eq $types.Refused) { $long = $false; 'The server is from before Beta 112 (no long notes): only the first page goes out.' }
+        elseif ($a.Type -ne $types.Published) { throw "The server's answer makes no sense." }
+        else { $longTaken = $true }
+    }
+    $a = Send-Question $types.Publish (Get-Announcement $serial 1)
+    if ($null -ne $a -and $a.Type -eq $types.Refused -and $a.Content[0] -eq 2 -and $a.Content.Length -eq 5) { $serial = [uint32]([math]::Max($serial, (Get-BigEndian $a.Content 1 4) + 1)); continue }
+    break
 }
 if ($null -eq $a) { throw "$Server didn't answer. Ask what it has with: announce.ps1 -Status" }
 if ($a.Type -eq $types.Refused) { throw "The server refused it: its djserver.py has another public key than this PC's private one." }
 if ($a.Type -ne $types.Published) { throw "The server's answer makes no sense." }
 $now = Get-Current
 if ($Withdraw) { if ($null -ne $now) { throw 'The server still has a message.' }; "Done: $packTitle's games show no message any more." }
-else { if ($null -eq $now -or $now.Serial -ne $serial) { throw "The server doesn't have the new message." }; "Done: $packTitle's games older than $name show this message from their next start on." }
+else {
+    if ($null -eq $now -or $now.Serial -ne $serial) { throw "The server doesn't have the new message." }
+    if ($longTaken) { $now2 = Get-Current 2; if ($null -eq $now2 -or $now2.Format -ne 2 -or $now2.Serial -ne $serial) { throw "The server doesn't give the games from Beta 112 on the long notes." } }
+    "Done: $packTitle's games older than $name show this message from their next start on."
+}
 if ($a.Content[0] -eq 0) { "But the server only keeps it until it is restarted: its djserver.service has no StateDirectory line (README.md, ""New betas"")." }
