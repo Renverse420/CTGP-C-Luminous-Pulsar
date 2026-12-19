@@ -103,9 +103,15 @@ static bool s_cameLate = false;  // this console came into the room's races half
 static volatile u8 s_votePoll = 0;
 static volatile bool s_hostVoteOpen = false;  // and that one came: the host is back in the room's lobby
 static bool s_winsSynced = false;  // and it has the host's count of the battle series' wins for this battle (SyncWins)
+static volatile bool s_publicRaceOver = false;  // a public room: its race is over for this console, or it only watches it (TrackRace)
 
 static bool IsFriendRoom(const RKNet::Controller* controller) {
     return controller != nullptr && (controller->roomType == RKNet::ROOMTYPE_FROOM_HOST || controller->roomType == RKNet::ROOMTYPE_FROOM_NONHOST);
+}
+
+// A worldwide room, on Direct Connection or on Retro WFC
+static bool IsPublicRoom(const RKNet::Controller* controller) {
+    return controller != nullptr && controller->roomType != RKNet::ROOMTYPE_NONE && !IsFriendRoom(controller);
 }
 
 static bool IsRoomHost() {
@@ -441,6 +447,7 @@ static void TrackRace() {
     const SectionMgr* sectionMgr = SectionMgr::sInstance;
     if (raceinfo == nullptr || racedata == nullptr || sectionMgr == nullptr || sectionMgr->sectionParams == nullptr) {
         s_raceRunning = false;
+        s_publicRaceOver = false;
         return;
     }
     // every console, for its own vote (NetworkTick)
@@ -448,6 +455,8 @@ static void TrackRace() {
     s_joinableKind = isJoinable;
     s_raceRunning = raceinfo->stage == RACESTAGE_RACE;
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    s_publicRaceOver = IsPublicRoom(controller) && (raceinfo->stage >= RACESTAGE_FINISHED ||
+                                                    racedata->racesScenario.settings.gametype == GAMETYPE_ONLINE_SPECTATOR);
     if (s_phase != PHASE_RACE || !isJoinable || !IsFriendRoom(controller)) return;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
     const System* system = System::sInstance;
@@ -525,6 +534,9 @@ u16 GetHelloFlags() {
 // the game's requests: the vote is open while this console's race runs, closed at the vote, the countdown and the race's end (or once the
 // race is over for everyone else: WatchOthersVotes); a watcher's is closed. Only for the rooms that can be joined: a worldwide start's
 // stays as the game has it.
+// A worldwide room opens and closes by the game's own requests, and hung the same way: seen on 2026-12-19 in a room of 12 with random pings
+// of up to 600 ms, lost packets and six players who came in during the race. 11 votes were closed, the 12th console read "closed" and kept
+// asking to open. So there, too, a console whose race is over, or that watches, closes its own vote while the host has it open.
 
 static bool IsOwnVoteClosed(const RKNet::Controller& controller) {
     const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
@@ -536,7 +548,15 @@ static bool IsOwnVoteClosed(const RKNet::Controller& controller) {
 
 void NetworkTick() {
     RKNet::Controller* controller = RKNet::Controller::sInstance;
-    if (!IsFriendRoom(controller)) return;
+    if (!IsFriendRoom(controller)) {
+        if (s_publicRaceOver && IsPublicRoom(controller) && !IsOwnVoteClosed(*controller)) {
+            u32& asked = *reinterpret_cast<u32*>(controller->unknown_0xec);  // as below
+            if (asked == 1) return;
+            if (asked == 3) asked = 0;
+            RequestSuspendMatchWhileBusy(true);
+        }
+        return;
+    }
     bool wantClosed;
     const s8 watcher = s_watcherVote;
     if (watcher >= 0) {
@@ -1346,6 +1366,7 @@ static void TrackSection() {
     const bool wasRaceOpen = s_raceOpen;
     s_raceOpen = false;
     s_raceRunning = false;
+    s_publicRaceOver = false;
     s_step = STEP_IDLE;  // the screens are new ones
     s_afterLiveView = SECTION_NONE;
     s_votePoll = 0;
