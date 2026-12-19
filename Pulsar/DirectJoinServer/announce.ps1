@@ -1,5 +1,8 @@
 # Tells the players' games that a new beta is out: "Beta 93 is available!" in their main menu, with what changed (PulsarEngine/Update), and uploads the beta's files, so
 # that the window can download it. Both are signed with the pack's private key, which only this PC has, and go to the room server (djserver.py), which the games ask.
+# The server serves two packs, each with its own key, betas and files: -Pack says which (asked when it isn't given; Announce Beta.bat asks too)
+#   -Pack Luminous                   Luminous Redux: its betas in Desktop\Dolphin-x64\User\Load\Riivolution, key in Documents\Luminous Update Key
+#   -Pack Classic                    CTGP Classic: its betas in Desktop\CLASSIC\User\Load\Riivolution, key in Documents\CTGP Classic Update Key
 #   announce.ps1                     asks for the beta's number and what changed, shows the message, and sends it after a Yes
 #   announce.ps1 -Number 93 -Text 'New cups\nFixed the item wheel'   without those questions; -Yes: without the last one too
 #   announce.ps1 -Withdraw           no message any more (until the next announcement)
@@ -16,13 +19,37 @@
 # -Server, -Port, -KeyFolder, -BetaFolder are for tests
 param([int]$Number = -1, [string]$Name = '', [string]$Text = '', [switch]$Withdraw, [switch]$Status, [switch]$Yes, [switch]$NoFiles, [switch]$NewKey, [switch]$ShowKey, [string]$As = '',
     [string]$BackupKey = '', [string]$RestoreKey = '', [string]$Password = '', [string]$Server = 'server.renverse.xyz', [int]$Port = 47800, [string]$KeyFolder = '',
-    [string]$BetaFolder = (Join-Path $env:USERPROFILE 'Desktop\Dolphin-x64\User\Load\Riivolution'))
+    [string]$BetaFolder = '', [string]$Pack = '')
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "$($_.Exception.Message)" -ForegroundColor Red; exit 1 } # only what went wrong, without PowerShell's own details
-if (-not $KeyFolder) { $KeyFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Luminous Update Key' }
+
+# ---- the packs: where each one's betas are, how they are named, its key, and its id on the room server (djserver.py's PACKS)
+$packs = @{
+    Luminous = @{ Title = 'Luminous Redux'; Id = 0; Folder = 'LumReduxBETA'; Betas = (Join-Path $env:USERPROFILE 'Desktop\Dolphin-x64\User\Load\Riivolution')
+        Zip = '^Luminous Redux v2 Beta (\d+)\.*\.zip$'; BetaName = 'Beta {0}'; KeyFolder = 'Luminous Update Key'
+        FirstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
+        FirstWithNewFiles = 102 # the first beta whose code serves new files and the bundle: only a release of it or a later one may have them
+        Skip = $null }
+    Classic = @{ Title = 'CTGP Classic'; Id = 0x29C; Folder = 'ctgpclassicB'; Betas = (Join-Path $env:USERPROFILE 'Desktop\CLASSIC\User\Load\Riivolution')
+        Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
+        FirstWithDownload = 1; FirstWithNewFiles = 1 # every v5 beta has the loader and the code for both
+        Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$' } # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8
+}
+if (-not $Pack) {
+    ''; 'Which pack?'; '  1 = Luminous Redux'; '  2 = CTGP Classic'
+    $answer = (Read-Host 'Press 1 or 2, then Enter').Trim()
+    $Pack = @{ '1' = 'Luminous'; '2' = 'Classic' }[$answer]
+    if (-not $Pack) { throw 'That is neither 1 nor 2.' }
+}
+$p = $packs[$Pack]; if (-not $p) { throw "There is no pack called $Pack (Luminous or Classic)." }
+$packTitle = $p.Title; $packId = [uint32]$p.Id; $packFolder = $p.Folder
+"$packTitle"
+if (-not $BetaFolder) { $BetaFolder = $p.Betas }
+if (-not $KeyFolder) { $KeyFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) $p.KeyFolder }
 $keyFile = Join-Path $KeyFolder 'update-key.dat'
-$firstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
-$firstWithNewFiles = 102 # the first beta whose code serves new files and the bundle: only a release of it or a later one may have them
+$firstWithDownload = $p.FirstWithDownload
+$firstWithNewFiles = $p.FirstWithNewFiles
+function Get-BetaName([int]$number) { return $p.BetaName -f $number }
 $bundlePath = '/~update/bundle.pul'; $bundleMax = 64KB # the files up to this size go in the bundle (UpdateStorage.cpp's bundlePath)
 # what the game's window has room for (PulsarEngine/Update/UpdateClient.hpp, djserver.py)
 $lineMax = 32; $linesMax = 5; $nameMax = 20; $textMax = 180
@@ -133,7 +160,7 @@ $types = @{ Ask = 1; News = 2; None = 3; Publish = 4; Published = 5; Refused = 6
 function Send-Question([int]$type, [byte[]]$content = @()) { # the answer's type and content, or nothing if there is none
     $nonce = [uint32](Get-Random -Minimum 1 -Maximum 2147483647)
     $q = New-Object 'Collections.Generic.List[byte]'
-    Add-BigEndian $q 0x50554C55 4; $q.Add(1); $q.Add([byte]$type); Add-BigEndian $q $content.Length 2; Add-BigEndian $q $nonce 4; Add-BigEndian $q 0 4
+    Add-BigEndian $q 0x50554C55 4; $q.Add(1); $q.Add([byte]$type); Add-BigEndian $q $content.Length 2; Add-BigEndian $q $nonce 4; Add-BigEndian $q $packId 4 # the pack, as djserver.py's PACKS
     if ($content.Length -gt 0) { $q.AddRange($content) }
     while ($q.Count -lt $questionSize) { $q.Add(0) }
     $udp = New-Object Net.Sockets.UdpClient ([Net.Sockets.AddressFamily]::InterNetwork)
@@ -145,6 +172,7 @@ function Send-Question([int]$type, [byte[]]$content = @()) { # the answer's type
                 for (;;) {
                     $from = New-Object Net.IPEndPoint ([Net.IPAddress]::Any), 0; $a = $udp.Receive([ref]$from)
                     if ($a.Length -lt 16 -or (Get-BigEndian $a 0 4) -ne 0x50554C55 -or $a[4] -ne 1 -or (Get-BigEndian $a 8 4) -ne $nonce) { continue }
+                    if ((Get-BigEndian $a 12 4) -ne $packId) { continue } # a server from before the packs answers for Luminous Redux whatever is asked
                     $length = Get-BigEndian $a 6 2; if ($a.Length -ne 16 + $length) { continue }
                     return @{ Type = [int]$a[5]; Content = $(if ($length -gt 0) { [byte[]]$a[16..(15 + $length)] } else { [byte[]]@() }) }
                 }
@@ -161,7 +189,7 @@ function Read-Announcement([byte[]]$b) { # what it says, if it is signed with th
 }
 function Get-Current { # what the games are told now: an announcement, or nothing. Throws if the server doesn't say
     $a = Send-Question $types.Ask
-    if ($null -eq $a) { throw "$Server doesn't answer questions about new betas: it is down, or its djserver.py is an older one." }
+    if ($null -eq $a) { throw "$Server doesn't answer questions about $packTitle's new betas: it is down, or its djserver.py is an older one$(if ($packId -ne 0) { ' (from before the second pack)' })." }
     if ($a.Type -eq $types.None) { return $null }
     $now = Read-Announcement $a.Content
     if (-not $now.Signed) { throw "The server has an announcement that isn't signed with this PC's key." }
@@ -171,12 +199,12 @@ function Get-WhoCanDownload([int]$number) { # the beta the games are told about
     $a = Send-Question $types.Root
     if ($null -eq $a -or $a.Type -ne $types.RootIs) { return "The server can't give the games files: its djserver.py is an older one." }
     if ($a.Content.Length -lt 8 + 96 -or (Get-BigEndian $a.Content 16 4) -ne $number) { return 'Nobody can download it in the game.' }
-    return "Packs from Beta $(Get-BigEndian $a.Content 24 4) on can download it in the game ($('{0:n1}' -f ((Get-BigEndian $a.Content 72 4) / 1MB)) MB)."
+    return "Packs from $(Get-BetaName (Get-BigEndian $a.Content 24 4)) on can download it in the game ($('{0:n1}' -f ((Get-BigEndian $a.Content 72 4) / 1MB)) MB)."
 }
 
 # ---- the beta's files
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-if (-not ('BetaFiles' -as [type])) {
+if (-not ('BetaFiles' -as [type]) -or -not ([BetaFiles].GetMethod('Send').GetParameters().Count -eq 6)) {
     Add-Type -ReferencedAssemblies System, System.Core, System.IO.Compression, System.IO.Compression.FileSystem -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.IO.Compression; using System.Net.Sockets; using System.Text;
 public static class BetaFiles {
@@ -204,10 +232,10 @@ public static class BetaFiles {
     static uint B32(byte[] b, int o) { return (uint)(b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]); }
     static void P32(byte[] b, int o, uint v) { b[o] = (byte)(v >> 24); b[o + 1] = (byte)(v >> 16); b[o + 2] = (byte)(v >> 8); b[o + 3] = (byte)v; }
     // all parts of a file to the server, up to 64 at a time, each again until it says that it has it. 1: complete and right, 2: complete but wrong, 0: no answer any more
-    public static int Send(Socket s, byte[] pass, byte[] id, byte[] data, Action<int> progress) {
+    public static int Send(Socket s, byte[] pass, byte[] id, byte[] data, Action<int> progress, uint pack) {
         int count = (data.Length + 1023) / 1024, done = 0, window = 16; var has = new bool[count]; var asked = new long[count]; var clock = Stopwatch.StartNew(); long last = 0;
         uint nonce = (uint)new Random().Next(1, int.MaxValue); var q = new byte[1072]; var a = new byte[2048]; int first = 0; s.ReceiveTimeout = 0; s.Blocking = true;
-        P32(q, 0, 0x50554C55); q[4] = 1; q[5] = 14; P32(q, 8, nonce); Array.Copy(pass, 0, q, 16, 8); Array.Copy(id, 0, q, 24, 16);
+        P32(q, 0, 0x50554C55); q[4] = 1; q[5] = 14; P32(q, 8, nonce); P32(q, 12, pack); Array.Copy(pass, 0, q, 16, 8); Array.Copy(id, 0, q, 24, 16);
         while (true) {
             long now = clock.ElapsedMilliseconds; if (now - last > 10000) return 0; int onTheirWay = 0;
             while (first < count && has[first]) first++;
@@ -233,28 +261,30 @@ public static class BetaFiles {
 }
 function Get-Hash([byte[]]$data, [string]$kind) { $h = [Security.Cryptography.HashAlgorithm]::Create($kind); try { return , $h.ComputeHash($data) } finally { $h.Dispose() } }
 function Get-DiscPath([string]$name) { # where the pack's XML puts a file on the disc; '' = a game can't take another version of it
-    if ($name -match '^LumReduxBETA/Assets/((Common|Race|UI)Assets\.szs)$') { return '/' + $Matches[1] }
-    if ($name -match '^LumReduxBETA/Binaries/([^/]+)$' -and $Matches[1] -notin 'CodeR.pul', 'Loader.pul', 'Version.txt') { return '/Binaries/' + $Matches[1] }
-    if ($name -match '^LumReduxBETA/Tracks/([^/]+\.szs)$') { return '/Race/Course/' + $Matches[1] }
-    if ($name -match '^LumReduxBETA/Ghosts/Experts/([^/]+\.rkg)$') { return '/Experts/' + $Matches[1] }
-    if ($name -match '^LumReduxBETA/CTBRSTM/([^/]+)$') { return '/Sound/strm/' + $Matches[1] }
+    $f = [regex]::Escape($packFolder)
+    if ($name -match "^$f/Assets/((Common|Race|UI)Assets\.szs)$") { return '/' + $Matches[1] }
+    if ($name -match "^$f/Binaries/([^/]+)$" -and $Matches[1] -notin 'CodeR.pul', 'Loader.pul', 'Version.txt') { return '/Binaries/' + $Matches[1] }
+    if ($name -match "^$f/Tracks/([^/]+\.szs)$") { return '/Race/Course/' + $Matches[1] }
+    if ($name -match "^$f/Ghosts/Experts/([^/]+\.rkg)$") { return '/Experts/' + $Matches[1] }
+    if ($name -match "^$f/CTBRSTM/([^/]+)$") { return '/Sound/strm/' + $Matches[1] }
     return ''
 }
-function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) { if ($f.Name -match '^Luminous Redux v2 Beta (\d+)\.*\.zip$') { $list[[int]$Matches[1]] = $f.FullName } }; return $list }
+function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) { if ($f.Name -match $p.Zip) { $list[[int]$Matches[1]] = $f.FullName } }; return $list }
+function Test-Skipped([string]$name) { return $p.Skip -and $name -match $p.Skip } # in the zips, but no game reads it: neither downloaded nor in the way
 
 # What packs can become this beta, from which files: @{ Oldest; Files = disc path -> name in the zip (a file of the release each); Bundled = the same for the small
 # files (in the bundle); Gone = the disc paths of the files it no longer has (in the bundle); Why = what keeps the next older beta out }
 function Get-Release([int]$number) {
-    $betas = Get-Betas; $code = 'LumReduxBETA/Binaries/CodeR.pul'; $left = 'LumReduxBETA/Binaries/Version.txt'; $canNew = $number -ge $firstWithNewFiles
-    if (-not $betas.ContainsKey($number)) { return @{ Oldest = 0; Why = "there is no zip of Beta $number in $BetaFolder" } }
+    $betas = Get-Betas; $code = "$packFolder/Binaries/CodeR.pul"; $left = "$packFolder/Binaries/Version.txt"; $canNew = $number -ge $firstWithNewFiles
+    if (-not $betas.ContainsKey($number)) { return @{ Oldest = 0; Why = "there is no zip of $(Get-BetaName $number) in $BetaFolder" } }
     $new = [BetaFiles]::Contents($betas[$number]); $files = [ordered]@{}; $bundled = [ordered]@{}; $gone = [ordered]@{}; $oldest = 0; $why = ''
-    if (-not $new.ContainsKey($code)) { return @{ Oldest = 0; Why = "Beta $number's zip has no CodeR.pul" } }
+    if (-not $new.ContainsKey($code)) { return @{ Oldest = 0; Why = "$(Get-BetaName $number)'s zip has no CodeR.pul" } }
     for ($m = $number - 1; $m -ge $firstWithDownload; $m--) {
-        if (-not $betas.ContainsKey($m)) { $why = "there is no zip of Beta $m to compare with"; break }
-        $old = [BetaFiles]::Contents($betas[$m]); $changed = @($new.Keys | Where-Object { $_ -ne $left -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
+        if (-not $betas.ContainsKey($m)) { $why = "there is no zip of $(Get-BetaName $m) to compare with"; break }
+        $old = [BetaFiles]::Contents($betas[$m]); $changed = @($new.Keys | Where-Object { $_ -ne $left -and -not (Test-Skipped $_) -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
         $removed = @(if ($canNew) { $old.Keys | Where-Object { -not $new.ContainsKey($_) -and (Get-DiscPath $_) -ne '' } | Sort-Object })
         $cant = @($changed | Where-Object { $_ -ne $code -and ((Get-DiscPath $_) -eq '' -or (-not $canNew -and -not $old.ContainsKey($_))) })
-        if ($cant.Count -gt 0) { $why = "since Beta $m, $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $((($cant | Select-Object -First 3) -replace '^LumReduxBETA/', '') -join ', ')$(if ($cant.Count -gt 3) { " and $($cant.Count - 3) more" })"; break }
+        if ($cant.Count -gt 0) { $why = "since $(Get-BetaName $m), $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $((($cant | Select-Object -First 3) -replace ('^' + [regex]::Escape($packFolder) + '/'), '') -join ', ')$(if ($cant.Count -gt 3) { " and $($cant.Count - 3) more" })"; break }
         $f2 = [ordered]@{}; foreach ($k in $files.Keys) { $f2[$k] = $files[$k] }
         $b2 = [ordered]@{}; foreach ($k in $bundled.Keys) { $b2[$k] = $bundled[$k] }
         $g2 = [ordered]@{}; foreach ($k in $gone.Keys) { $g2[$k] = $true }
@@ -264,12 +294,12 @@ function Get-Release([int]$number) {
             if ($canNew -and [long]($new[$c] -split '/')[0] -le $bundleMax) { $b2[$d] = $c } else { $f2[$d] = $c }
         }
         foreach ($r in $removed) { $g2[(Get-DiscPath $r)] = $true }
-        if ($f2.Count + [int](($b2.Count + $g2.Count) -gt 0) -gt 30) { $why = "more than 30 files changed since Beta $m"; break }
+        if ($f2.Count + [int](($b2.Count + $g2.Count) -gt 0) -gt 30) { $why = "more than 30 files changed since $(Get-BetaName $m)"; break }
         $bytes = (@($code) + @($f2.Values) + @($b2.Values) | ForEach-Object { [long]($new[$_] -split '/')[0] } | Measure-Object -Sum).Sum
-        if ($bytes -gt 60MB) { $why = "too much changed since Beta $m ({0:n0} MB)" -f ($bytes / 1MB); break } # djserver.py's RELEASE_BYTES_MAX is a little more
+        if ($bytes -gt 60MB) { $why = "too much changed since $(Get-BetaName $m) ({0:n0} MB)" -f ($bytes / 1MB); break } # djserver.py's RELEASE_BYTES_MAX is a little more
         $files = $f2; $bundled = $b2; $gone = $g2; $oldest = $m
     }
-    if ($oldest -eq 0 -and -not $why) { $why = "the first beta that can download another one is Beta $firstWithDownload" }
+    if ($oldest -eq 0 -and -not $why) { $why = $(if ($number -le $firstWithDownload) { "$(Get-BetaName $number) is the first that can download one" } else { "the first beta that can download another one is $(Get-BetaName $firstWithDownload)" }) }
     return @{ Oldest = $oldest; Files = $files; Bundled = $bundled; Gone = @($gone.Keys); Why = $why; Zip = $betas[$number]; Code = $code }
 }
 # The bundle (PulsarEngine/Update/UpdateStorage.cpp reads it): a header (magic LUPB, version 1, count), an entry each (path 0x50, offset, size, flags: 1 = gone, 0),
@@ -330,7 +360,7 @@ function Send-Release([int]$number, [string]$name, $release) { # $true: the game
                 $id = [byte[]]$a.Content[$i..($i + 15)]; $start = [BitConverter]::ToString($id); $key = @($up.Blobs.Keys | Where-Object { $_.StartsWith($start) })[0]; if (-not $key) { throw 'The server asks for a file this beta does not have.' }
                 $data = [byte[]]$up.Blobs[$key]; $shown = [Diagnostics.Stopwatch]::StartNew()
                 $show = [Action[int]] { param($n) if ($shown.ElapsedMilliseconds -gt 200) { $shown.Restart(); Write-Progress -Activity 'Uploading' -Status ('{0:n1} of {1:n1} MB' -f (($sent + $n) / 1MB), ($total / 1MB)) -PercentComplete ([math]::Min(100, 100 * ($sent + $n) / $total)) } }
-                $how = [BetaFiles]::Send($udp.Client, $pass, $id, $data, $show)
+                $how = [BetaFiles]::Send($udp.Client, $pass, $id, $data, $show, $packId)
                 if ($how -eq 0) { throw 'The server stopped answering in the middle of the upload. Nothing has changed for the players: try again.' }
                 if ($how -eq 2) { if (++$damaged -gt 3) { throw 'The files keep arriving damaged.' } } else { $sent += $data.Length }
             }
@@ -363,7 +393,7 @@ function Show-Message([string]$name, [string[]]$lines) {
 }
 
 $now = Get-Current
-if ($null -eq $now) { 'The games show no message about a new beta now.' } else { "The games now say (if theirs is older than $($now.Number)):"; Show-Message $now.Name (Get-Lines $now.Text); if ($Status) { Get-WhoCanDownload $now.Number } }
+if ($null -eq $now) { "$packTitle's games show no message about a new beta now." } else { "$packTitle's games now say (if theirs is older than $($now.Number)):"; Show-Message $now.Name (Get-Lines $now.Text); if ($Status) { Get-WhoCanDownload $now.Number } }
 if ($Status) { return }
 ''
 if ($Withdraw) {
@@ -380,7 +410,7 @@ else {
         $Number = [int]$Matches[1]
     }
     if ($Number -lt 1) { throw 'The number must be 1 or more.' }
-    $name = Get-Clean $(if ($Name) { $Name.Trim() } else { "Beta $Number" })
+    $name = Get-Clean $(if ($Name) { $Name.Trim() } else { Get-BetaName $Number })
     if ($name.Length -gt $nameMax) { throw "The name is too long: at most $nameMax characters." }
     if ($Text) { $lines = Get-Lines (Get-Clean $Text.Replace('\n', "`n")) }
     else {
@@ -400,11 +430,11 @@ else {
         $what = @('the code') + @($release.Files.Keys | ForEach-Object { ($_ -split '/')[-1] })
         if ($release.Bundled.Count) { $what += "$($release.Bundled.Count) small file$(if ($release.Bundled.Count -ne 1) { 's' }) ($((@($release.Bundled.Keys | ForEach-Object { ($_ -split '/')[1] }) | Sort-Object -Unique) -join ', '))" }
         if ($release.Gone.Count) { $what += "$($release.Gone.Count) taken away" }
-        "Packs from Beta $($release.Oldest) on can download it in the game ($('{0:n1}' -f ($size / 1MB)) MB): $($what -join ', ')."
+        "Packs from $(Get-BetaName $release.Oldest) on can download it in the game ($('{0:n1}' -f ($size / 1MB)) MB): $($what -join ', ')."
         if ($release.Why) { "Older ones only see the message ($($release.Why))." }
     }
     else { "Nobody can download it in the game: $($release.Why). Everybody sees the message." }
-    if (-not $Yes -and (Read-Host 'Send it to everybody? (Y/N)') -notmatch '^\s*y') { 'Nothing was sent.'; return }
+    if (-not $Yes -and (Read-Host "Send it to all $packTitle players? (Y/N)") -notmatch '^\s*y') { 'Nothing was sent.'; return }
 }
 
 function Get-Announcement([uint32]$serial) { # signed
@@ -426,6 +456,6 @@ if ($null -eq $a) { throw "$Server didn't answer. Ask what it has with: announce
 if ($a.Type -eq $types.Refused) { throw "The server refused it: its djserver.py has another public key than this PC's private one." }
 if ($a.Type -ne $types.Published) { throw "The server's answer makes no sense." }
 $now = Get-Current
-if ($Withdraw) { if ($null -ne $now) { throw 'The server still has a message.' }; 'Done: the games show no message any more.' }
-else { if ($null -eq $now -or $now.Serial -ne $serial) { throw "The server doesn't have the new message." }; "Done: games older than Beta $Number show this message from their next start on." }
+if ($Withdraw) { if ($null -ne $now) { throw 'The server still has a message.' }; "Done: $packTitle's games show no message any more." }
+else { if ($null -eq $now -or $now.Serial -ne $serial) { throw "The server doesn't have the new message." }; "Done: $packTitle's games older than $name show this message from their next start on." }
 if ($a.Content[0] -eq 0) { "But the server only keeps it until it is restarted: its djserver.service has no StateDirectory line (README.md, ""New betas"")." }
