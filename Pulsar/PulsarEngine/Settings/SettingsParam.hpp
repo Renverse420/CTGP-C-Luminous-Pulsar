@@ -320,7 +320,7 @@ enum HostSettingWorldwide {
 //Game Mode (SETTINGHOST_SCROLL_GAMEMODE): what the host's rooms play, one of these (read it with Mgr::GetHostGameMode). A Mogi is a normal
 //GP without Host Always Wins and Mii Heads (Mgr::IsHostAlwaysWins, Mgr::AreHostMiiHeadsAllowed), whose rows the page hides then.
 //When Game Mode was a radio, 3 meant OTT + KO, an option the user removed: the move to the scroller made it Normal, not Mogi.
-//2026-12-14: Battle (Balloon Battle or Coin Runners, Battle Type; no Mii Heads) and Worldwide (the mode list's two
+//2026-12-14: Battle (Balloon Battle or Coin Runners, Battle Type; no Mii Heads, and since 2026-12-18 no Host Always Wins) and Worldwide (the mode list's two
 //worldwide starts, Worldwide Type), which takes the room to a Retro WFC worldwide (only offered there: a Direct Join room has it as
 //Normal) and shows no other setting. Beta 54 had OTT Worldwide as a 7th option: a file with it reads Normal
 enum HostGameMode {

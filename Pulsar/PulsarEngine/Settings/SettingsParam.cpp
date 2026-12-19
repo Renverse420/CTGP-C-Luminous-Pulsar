@@ -125,8 +125,8 @@ static const u8 everyRoomMode = 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT
 static const GroupSwitch groupSwitches[] ={
     { SETTINGSTYPE_HOST, 0, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_OTT },
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_KO },
-    //a Mogi turns Host Always Wins off (Mgr::IsHostAlwaysWins), so its row hides then
-    { SETTINGSTYPE_HOST, 2, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO | 1 << HOSTGAMEMODE_BATTLE },
+    //a Mogi and a battle turn Host Always Wins off (Mgr::IsHostAlwaysWins), so its row hides then (a battle's since 2026-12-18)
+    { SETTINGSTYPE_HOST, 2, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO },
     //a Mogi and a battle turn Mii Heads off (Mgr::AreHostMiiHeadsAllowed)
     { SETTINGSTYPE_HOST, 3, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO },
     { SETTINGSTYPE_HOST, 4, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_BATTLE },

@@ -114,10 +114,12 @@ public:
     u8 GetHostGameMode() const;
     //the same for the friend room's mode bubble (PulROOM::liveGameMode): Worldwide on Online TT is HOSTLIVEMODE_OTTWORLDWIDE
     u8 GetHostLiveMode() const;
-    //Host Always Wins and the host's Mii Heads as the host's rooms play them: a Mogi turns both off, a battle Mii Heads, whatever the page
-    //has saved
+    //Host Always Wins and the host's Mii Heads as the host's rooms play them: a Mogi and a battle turn both off, whatever the page has saved
+    //(a battle's Host Always Wins since 2026-12-18, at the user's request: "make battle have host always on disabled")
     bool IsHostAlwaysWins() const {
-        return this->GetHostGameMode() != HOSTGAMEMODE_MOGI && this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS) != HOSTSETTING_HOSTWINS_DISABLED;
+        const u8 mode = this->GetHostGameMode();
+        return mode != HOSTGAMEMODE_MOGI && mode != HOSTGAMEMODE_BATTLE
+            && this->GetSettingValue(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS) != HOSTSETTING_HOSTWINS_DISABLED;
     }
     bool AreHostMiiHeadsAllowed() const {
         const u8 mode = this->GetHostGameMode();
