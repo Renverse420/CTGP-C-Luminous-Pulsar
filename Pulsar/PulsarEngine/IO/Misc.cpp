@@ -338,6 +338,10 @@ static void* RipFromDiscHook(const char* path, EGG::Heap* heap, bool allocFromHe
 }
 kmBranch(0x8000b5c8, RipFromDiscHook);
 
+//On a 16:9 screen the Korean game draws this picture only in the middle, as wide as on a 4:3 one, with white beside it: its own has no 16:9 version. Full width
+//as on the other discs: StrapScene::draw no longer asks whether the screen is wide. A Korean address, region writes have the disc's own
+kmRegionWrite32(0x80007e28, 0x4800000c, 'K');
+
 /*
 The boot screen ends at the first button press after its first second (StrapScene::calc, which asks StrapScene::CheckInput), or after about
 20 seconds. With the loader used until 2026-12-15 the game saw a press there without any button being pressed, so the screen was gone 1.5
