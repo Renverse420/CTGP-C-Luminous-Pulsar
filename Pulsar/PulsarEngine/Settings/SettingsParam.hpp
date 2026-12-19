@@ -55,8 +55,8 @@ public:
     static u8 GetValidScrollerValue(u32 page, u32 scroller, u8 value) { return value < optionsPerPagePerScroller[page][scroller] ? value : 0; }
 
     //a radio row the panel doesn't show: the menu page's (its settings moved; the CT order is changed by the cup select's popup, CTOrderPopup),
-    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Battle Glitch, which is gone, and its Speedometer,
-    //a scroller now. It keeps its place in the file, and the panel leaves its value as it is
+    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Speedometer, a scroller now, and menu 2's BRSAR
+    //Patching, automatic since Beta 98. It keeps its place in the file, and the panel leaves its value as it is
     static bool IsRadioHidden(u32 page, u32 row);
 
     //Pages whose rows show in another order than the usual one (radios from the top by index, scrollers from the bottom, scroller 0
@@ -136,6 +136,11 @@ enum SettingsMove {
     SETTINGSMOVE_MYSTUFF = 1 << 7
 };
 
+//The same once-per-file changes in a second byte (SettingsMove's bits are all used): Mgr::MoveSettings
+enum SettingsMove2 {
+    SETTINGSMOVE2_PACKMUSIC = 1 << 0 //Pack Music (SETTINGRACE_RADIO_BRSTM) turned on once, as it is on by default since Beta 98 (the user's request); players can turn it off again
+};
+
 enum ExtendedTeams {
     EXTENDEDTEAMS_DISABLED,
     EXTENDEDTEAMS_ENABLED
@@ -165,7 +170,7 @@ enum MenuSettings {
     SETTINGMENU_RADIO_OLDDISABLEMUSIC = 2, //now SETTINGRACE_RADIO_DISABLEMUSIC
     //SETTINGMENU_RADIO_MUSIC = 2,
     SETTINGMENU_RADIO_OLDINPUT = 3, //now SETTINGRACE_RADIO_INPUT
-    SETTINGMENU_RADIO_OLDBRSAR = 4, //now SETTINGMENU2_RADIO_BRSAR
+    SETTINGMENU_RADIO_OLDBRSAR = 4, //then SETTINGMENU2_RADIO_OLDBRSAR
     SETTINGMENU_SCROLL_OLDBOOT = 0 + Settings::Params::maxRadioCount //now SETTINGMENU2_SCROLL_BOOT
 };
 
@@ -176,7 +181,9 @@ enum Menu2Settings {
     SETTINGMENU2_RADIO_FOV = 3,
     //Name Line: ExtendedTeamsLine. A build of 2026-12-10 had Offline Team Size in this byte (Mgr::MoveExtendedTeamsSettings)
     SETTINGMENU2_RADIO_EXTENDEDTEAMSLINE = 4,
-    SETTINGMENU2_RADIO_BRSAR = 5, //BRSAR Patching: MenuSettingBrsar, from the menu page (Mgr::MoveSettings)
+    //BRSAR Patching (MenuSettingBrsar), from the menu page (Mgr::MoveSettings): no setting since Beta 98, at the user's request. The patch is on
+    //unless the sound archive is the player's own from My Stuff (Sound/BRSARPatches.cpp). Nothing reads the byte
+    SETTINGMENU2_RADIO_OLDBRSAR = 5,
     //6: Save States in Beta 77 only (2026-12-15, taken out the same day): a save may still hold its 1 there, nothing reads it
     //7: the time trial pause menu's Item Wheel (Betas 79-82), then its Save States & Wheel switch (Betas 83-84): a save may still hold
     //its 1 there, nothing reads it (the switch is off at each game start since Beta 85, Extensions/SP)
@@ -237,8 +244,9 @@ enum RaceSettings {
     SETTINGRACE_RADIO_MII = 0,
     SETTINGRACE_RADIO_SPEEDUP = 1,
     SETTINGRACE_RADIO_BRSTM = 2,
-    //Battle Glitch, gone at the user's request (Params::IsRadioHidden) and no longer read: names fade at the usual distance (MiscRace.cpp)
-    SETTINGRACE_RADIO_OLDBATTLE = 3,
+    //Battle Glitch (RaceSettingBATTLE): names visible from very far (MiscRace.cpp). Hidden from 2026-12-10 to Beta 97, when the Misc page's
+    //settings came here; back at the user's request, with the value players had picked before
+    SETTINGRACE_RADIO_BATTLE = 3,
     SETTINGRACE_RADIO_OLDSOM = 4, //Speedometer until 2026-12-16, now SETTINGRACE_SCROLL_SPEEDOMETER
     SETTINGRACE_RADIO_INPUT = 5, //Input Display: MenuSettingInput, from the menu page (Mgr::MoveSettings)
     SETTINGRACE_RADIO_FASTMENUS = 6, //MenuSettingFastMenus, from the menu page
@@ -444,12 +452,13 @@ enum RaceSettingSPEEDUP {
     RACESETTING_SPEEDUP_ENABLED = 0x1
 };
 
+//Pack Music (SETTINGRACE_RADIO_BRSTM): on by default since Beta 98 (SETTINGSMOVE2_PACKMUSIC)
 enum RaceSettingBRSTM {
     RACESETTING_BRSTM_DISABLED = 0x0,
     RACESETTING_BRSTM_ENABLED = 0x1
 };
 
-//Battle Glitch's old values (SETTINGRACE_RADIO_OLDBATTLE)
+//Battle Glitch (SETTINGRACE_RADIO_BATTLE)
 enum RaceSettingBATTLE {
     RACESETTING_BATTLE_GLITCH_DISABLED = 0x0,
     RACESETTING_BATTLE_GLITCH_ENABLED = 0x1

@@ -138,7 +138,11 @@ static const u32 extraScrollerCount = Params::maxScrollerCount - Page::scrollerC
 static const u32 extraSettingsPerPage = extraRadioCount + extraScrollerCount;
 //the last extra byte belongs to no page: the settings Mgr::MoveSettings has moved (SettingsMove). No version wrote it before (0 in every file)
 static const u32 movedSettingsIdx = MiscParams::extraSettingsSize - 1;
-static_assert(Params::pageCount * extraSettingsPerPage <= movedSettingsIdx, "MiscParams has no room for every page's extra settings");
+//the second byte of marks (SettingsMove2), and the two bytes before it: its magic. No setting wrote there before Beta 98, but an older loader could
+//leave other bytes in a new file, so the byte only counts with its magic
+static const u32 movedSettings2Idx = MiscParams::extraSettingsSize - 2;
+static const u32 movedSettings2MagicIdx = MiscParams::extraSettingsSize - 4;
+static_assert(Params::pageCount * extraSettingsPerPage <= movedSettings2MagicIdx, "MiscParams has no room for every page's extra settings");
 
 u8& Mgr::GetSettingByte(u32 pageIdx, u32 setting) const {
     Page& page = this->rawBin->GetSection<PagesHolder>().pages[pageIdx];
@@ -250,7 +254,7 @@ void Mgr::MoveSettings() {
     if((moved & SETTINGSMOVE_MISCPAGE) == 0) {
         this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_FASTMENUS) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDFASTMENUS);
         this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_DISABLEMUSIC) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDDISABLEMUSIC);
-        this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_BRSAR) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDBRSAR);
+        this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_OLDBRSAR) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDBRSAR);
         this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_BOOT) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_SCROLL_OLDBOOT);
         moved |= SETTINGSMOVE_MISCPAGE;
     }
@@ -300,6 +304,18 @@ void Mgr::MoveSettings() {
     if((moved & SETTINGSMOVE_MYSTUFF) == 0) {
         this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_MYSTUFF) = MENUSETTING2_MYSTUFF_DISABLED;
         moved |= SETTINGSMOVE_MYSTUFF;
+    }
+    u8* extra = this->rawBin->GetSection<MiscParams>().extraSettings;
+    if(extra[movedSettings2MagicIdx] != 'M' || extra[movedSettings2MagicIdx + 1] != '2') { //a file before Beta 98: nothing done yet
+        extra[movedSettings2MagicIdx] = 'M';
+        extra[movedSettings2MagicIdx + 1] = '2';
+        extra[movedSettings2Idx] = 0;
+    }
+    u8& moved2 = extra[movedSettings2Idx];
+    //Pack Music on by default: on once for everybody, who can turn it off again
+    if((moved2 & SETTINGSMOVE2_PACKMUSIC) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_BRSTM) = RACESETTING_BRSTM_ENABLED;
+        moved2 |= SETTINGSMOVE2_PACKMUSIC;
     }
 }
 

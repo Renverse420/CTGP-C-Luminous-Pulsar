@@ -4,8 +4,7 @@
 #include <core/nw4r/snd/StrmSound.hpp>
 #include <core/nw4r/snd/SoundStartable.hpp>
 #include <core/nw4r/snd/DVDSoundArchive.hpp>
-#include <Settings/Settings.hpp>
-#include <Settings/SettingsParam.hpp>
+#include <IO/MyStuff.hpp>
 
 namespace Pulsar {
 namespace Sound {
@@ -49,10 +48,11 @@ kmCall(0x800a66f4, LoadBRSTMVolumeAndFixTrackCount);
 //kmWrite32(0x800a66f0, 0x389DFF00);
 
 
-//Automatic BRSAR patching from Elias_
+//Automatic BRSAR patching from Elias_: a song may be longer than the sound archive's entry says (the pack's own songs are), so it isn't cut off.
+//Always since Beta 98, at the user's request (there was a setting, off by default, SETTINGMENU2_RADIO_OLDBRSAR), but not for a sound archive of
+//the player's own from My Stuff: that one keeps its entries as they are
 void BRSAREntrySizePatch(snd::DVDSoundArchive::DVDFileStream* stream, s32 offset, u32 origin) {
-    if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_BRSAR) == MENUSETTING_BRSAR_ENABLED)
-    stream->size = 0x7FFFFFFF;
+    if(!MyStuff::IsOwnSoundArchive()) stream->size = 0x7FFFFFFF;
     stream->Seek(offset, origin);
 }
 kmCall(0x80091354, BRSAREntrySizePatch);
