@@ -18,6 +18,9 @@ menu opens it when there is something to say, the license page's button (License
     the progress    Cancel
     how it ended    a countdown to the restart (Restart) with Restart Now, which only skips the wait: no Later (2026-12-17, the user's wish), B does nothing;
                     only OK where the game can't restart itself; Try Again and Close if it didn't work
+Since 2026-12-18 also over the settings of the offline menus: My Stuff was changed so that a file the game loads only at its start (the sound bank, the
+fonts) would be another one (IO/MyStuff's NeedsRestart, SettingsPanel). That window says so in the user's words and has no countdown: Restart Now, or
+Restart Later (also B), after which the settings leave as the player wanted; only OK where the game can't start again by itself. Once a game.
 It also says when an update didn't start, so that the pack itself is running again (Status in UpdateState.hpp).
 */
 class UpdatePage : public Page {
@@ -25,6 +28,9 @@ public:
     static const UI::PulPageId id = UI::PULPAGE_UPDATE;
     static void OnMainMenuUpdate(Page& mainMenu); //every frame; opens this page when there is something to say
     static void OpenCheck(Page& page); //over the license page: which beta this is, and whether there is a newer one
+    static bool CanOpenMyStuffRestart(); //this section has the page, and the game hasn't been told yet
+    static void OpenMyStuffRestart(Page& page); //over the settings: My Stuff needs a new start
+    static bool TakeMyStuffAnswer(); //that window ended without a restart (Restart Later, or OK): once
 
     UpdatePage();
     PageId GetNextPage() const override { return PAGE_NONE; } //a layer that ends without a next page is taken off, and the main menu resumes
@@ -76,9 +82,14 @@ private:
     u32 viewFrames; //since the view came up
     bool isClosing;
     bool isCheck; //the license page opened it
+    bool isMyStuff; //the settings opened it, for My Stuff's restart
     bool isRestartWanted;
+    bool isLeaving; //My Stuff's Restart Later: as soon as the reading is over
     static bool isNoStartTold;
     static bool isCheckWanted; //by the one who opens this page now
+    static bool isMyStuffWanted; //the same, for My Stuff
+    static bool isMyStuffTold;
+    static bool isMyStuffAnswered;
 };
 
 }//namespace Update

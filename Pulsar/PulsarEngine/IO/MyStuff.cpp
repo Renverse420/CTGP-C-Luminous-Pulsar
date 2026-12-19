@@ -62,6 +62,7 @@ static s32 FindOwn(const char* path, u32 mode) {
 //The game opens its sound bank once, at its start, after the settings are read: whose it is stays so for the whole game
 static volatile bool isSoundArchiveNoted = false;
 static volatile bool isOwnSoundArchive = false;
+static volatile u32 startMode = MENUSETTING2_MYSTUFF_DISABLED; //the setting then: the files the game loads only at its start came with it
 bool IsOwnSoundArchive() { return isOwnSoundArchive; }
 
 static bool IsSoundArchive(const char* path) {
@@ -77,6 +78,7 @@ static s32 ConvertPathToEntryNum(const char* path) {
     if(!isSoundArchiveNoted && path != nullptr && IsSoundArchive(path)) {
         isSoundArchiveNoted = true;
         isOwnSoundArchive = own >= 0;
+        startMode = mode;
         if(own >= 0) OS::Report("Pulsar: My Stuff's sound archive: no BRSAR patch\n");
     }
     if(own >= 0) return own;
@@ -85,6 +87,26 @@ static s32 ConvertPathToEntryNum(const char* path) {
     return Lookup(path);
 }
 kmBranch(0x8015df4c, ConvertPathToEntryNum);
+
+//What the game loads only once, right after the sound bank (its lookups, 2026-12-18): the fonts, the HOME menu, the Mii parts. The boot screen is
+//only seen at a start anyway, and menus, tracks, karts, songs and items are looked up again each time
+static const char* const startFiles[] = { "/sound/revo_kart.brsar", "/Scene/UI/Font.szs", "/contents/HomeButton.arc", "/contents/HomeButtonSe.arc",
+    "/hbm/homeBtn.szs", "/hbm/HomeButtonSe.arc", "/hbm/SpeakerSe.arc", "/contents/RFLRes01.arc" };
+
+static s32 FindFor(const char* path, u32 mode) { return mode == MENUSETTING2_MYSTUFF_DISABLED ? -1 : FindOwn(path, mode); }
+
+bool NeedsRestart() {
+    if(!isSoundArchiveNoted) return false;
+    const u32 mode = GetMode();
+    if(mode == startMode) return false;
+    for(u32 i = 0; i < sizeof(startFiles) / sizeof(startFiles[0]); ++i) {
+        if(FindFor(startFiles[i], startMode) != FindFor(startFiles[i], mode)) {
+            OS::Report("Pulsar: My Stuff %d -> %d gives %s another file: a new start\n", startMode, mode, startFiles[i]);
+            return true;
+        }
+    }
+    return false;
+}
 
 //IOS_Open without its first instruction, which is done here: some launchers hook it (as in Update/UpdateStorage.cpp)
 static asm s32 OpenFix(register const char* path, register u32 mode) {
