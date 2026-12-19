@@ -169,8 +169,8 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
 
     if (mode == RKNet::ONLINEMODE_PRIVATE_VS && system->IsContext(PULSAR_MODE_KO)) system->koMgr->PatchAids(sub);
 
-    //Host Always Wins, unless the host's Game Mode is a Mogi (Mgr::IsHostAlwaysWins): the host's track, and since 2026-12-14 (Game Mode's
-    //Battle shows the setting) the host's arena in a friend room battle, a random one (as below) for a random vote
+    //Host Always Wins, unless the host's Game Mode is a Mogi or a Battle (Mgr::IsHostAlwaysWins): the host's track, a random one (as below)
+    //for a random vote. From 2026-12-14 to 2026-12-18 a friend room battle had it too (the host's arena); the user then turned it off there
     const bool isFriendBattle = mode == RKNet::ONLINEMODE_PRIVATE_BATTLE;
     if ((mode == RKNet::ONLINEMODE_PRIVATE_VS || isFriendBattle) && Settings::Mgr::Get().IsHostAlwaysWins() && !system->IsContext(PULSAR_MODE_KO)) {
         self.toSendPacket.winningVoterAid = hostAid;
