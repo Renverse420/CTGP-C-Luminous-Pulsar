@@ -1,0 +1,211 @@
+#include <kamek.hpp>
+#include <MarioKartWii/Kart/KartLink.hpp>
+#include <MarioKartWii/RKNet/RKNetController.hpp>
+#include <Network/RemoteKarts.hpp>
+#include <Network/RaceSendRate.hpp>
+
+/*
+How the other consoles' karts are moved here, since 2026-12-19. Between two packets the game drives such a kart by itself, with the last inputs
+it got. When a packet comes, it works out where the kart should be now (the packet's place, moved on by some frames at the packet's speed)
+and then moves the shown kart there by 10% of what is missing per frame. Two things in that kept it away from its real place:
+-it moved it by 10 units per frame at most, an eighth of a kart's speed. In a turn the shown kart drifts off faster than that, as it turns
+ only when the packets say so: it ended up two karts' lengths beside its real place until long after the turn. Now up to 50 units, the limit
+ the game has for its stronger way of doing this.
+-it moved the packet's place on by the frames since the packet before, whatever the packet's age: with packets every few frames the kart was
+ pushed ahead and back with each of them, with one every 20 frames (the game's sending in a full room) not at all. Now by the packet's age:
+ the frames a packet usually needs from that console to this one, and those this one came later than usual (or fewer, if it came earlier).
+
+A packet's age can't be told from its timer alone, as no two consoles' race timers start at the same moment. But each console can say how far the
+other's timer is behind its own when its packets come in: in the sum of both, what the timers differ by cancels out, and what stays is the way
+there and back. That number goes into the race header's spare bytes (AddPacketAge), which older betas, the game and Retro WFC don't read; from
+a console that doesn't send it, the way counts as unknownAge frames.
+The step the kart is moved by per frame changes by mostChange units from one frame to the next at most: the game's started and turned around at
+full size with a packet, a jump to the eye.
+What is usual follows the timers, as a console that can't keep up 60 frames per second falls behind more and more
+*/
+
+extern "C" void SetRemoteKartTarget(void* remoteKart, s32 frames); //8058b494 where it should be now, "frames" after its last packet
+
+namespace Pulsar {
+namespace Network {
+
+static const s32 unknownAge = 4; //frames: the two consoles' own and some 45 ms of internet between them (the game: 3 at best)
+static const s32 mostAge = 8; //130 ms: a kart is not moved on further than that, it may have turned since
+static const s32 mostFrames = 10; //with what a late packet adds
+static const float memoryFrames = 45.0f; //how long what is usual remembers
+static const float mostChange = 5.0f; //units
+
+//the 3 spare bytes: the mark, the number mixed with ageCheck, the number. DirectJoin/LateJoin.cpp's pages have the marks 0xB0 to 0xBF
+static const u8 ageMark = 0xD5; //+1, +2: from a console that asks for fewer packets (GetLoopSlowness, RaceSendRate.cpp)
+static const u8 ageCheck = 0x5A;
+
+struct Arrival { //of one player's packets: our frame counter minus the packet's timer, when the game takes it
+    s32 usual; //on average, in whole frames: changed only when the average has really moved
+    float beyond; //the average minus that
+    float growth; //of the average, per frame: above 0 for a console slower than ours
+    u8 farOff; //packets in a row that are far from the average
+    u8 told; //the same number for our packets there, as that console said last
+    bool isKnown;
+    bool isTold;
+};
+static Arrival arrivals[12]; //by player id
+struct Step { //what a player's kart was last moved by towards where it should be
+    Vec3 step;
+    u32 frame;
+};
+static Step lastSteps[12];
+static u32 frames = 0;
+static s32 timerOffset = 0; //our frame counter minus our own packets' timer
+static bool hasTimer = false; //this console races (one that watches has no timer)
+
+u32 GetRaceFrames() { return frames; }
+static void CountFrame() { ++frames; }
+static RaceFrameHook countFrame(CountFrame);
+
+static void ForgetArrivals() {
+    memset(arrivals, 0, sizeof(arrivals));
+    memset(lastSteps, 0, sizeof(lastSteps));
+    hasTimer = false;
+}
+static RaceLoadHook forgetArrivals(ForgetArrivals);
+
+void AddPacketAge(PulRH1& packet, u8 destAid) {
+    static u32 pick = 0x1B873593;
+    timerOffset = static_cast<s32>(frames - packet.timer);
+    hasTimer = true;
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    for(u32 playerId = 0; playerId < 12; ++playerId) {
+        if(controller->aidsBelongingToPlayerIds[playerId] != destAid) continue;
+        if(!arrivals[playerId].isKnown) return;
+        //the host of a friend room has a page for a late joiner there (LateJoin.cpp, FillRaceHeader): one in four makes room, at random as
+        //only every few frames' header goes out. Three in four while the host asks for fewer packets: they all have to hear of it
+        pick = pick * 1664525 + 1013904223;
+        const u32 most = GetLoopSlowness() == 0 ? 0 : 2;
+        if(controller->roomType == RKNet::ROOMTYPE_FROOM_HOST && (pick >> 16 & 3) > most) return;
+        const u8 age = static_cast<u8>(arrivals[playerId].usual - timerOffset);
+        packet.unknown_0x25[0] = static_cast<u8>(ageMark + GetLoopSlowness());
+        packet.unknown_0x25[1] = age ^ ageCheck;
+        packet.unknown_0x25[2] = age;
+        return;
+    }
+}
+
+//The age that console last told of our packets, from the header it came with
+static void ReadPacketAge(Arrival& arrival, u8 aid) {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if(aid >= 12) return;
+    const u32 buffer = controller->lastReceivedBufferUsed[aid][RKNet::PACKET_RACEHEADER1];
+    if(buffer >= 2 || controller->splitReceivedRACEPackets[buffer][aid] == nullptr) return;
+    const RKNet::PacketHolder<RKNet::RACEHEADER1Packet>* holder = controller->splitReceivedRACEPackets[buffer][aid]->GetPacketHolder<RKNet::RACEHEADER1Packet>();
+    if(holder == nullptr || holder->packet == nullptr || holder->packetSize < sizeof(RKNet::RACEHEADER1Packet)) return;
+    const u8* spare = holder->packet->unknown_0x25;
+    if(spare[0] < ageMark || spare[0] > ageMark + 2 || (spare[1] ^ ageCheck) != spare[2]) return;
+    SetConsoleSlowness(aid, spare[0] - ageMark);
+    arrival.told = spare[2];
+    arrival.isTold = true;
+}
+
+//How many frames this packet came later than usual; interval: frames between its timer and the one of the packet before
+static s32 GetLateness(Arrival& arrival, s32 arrived, s32 interval) {
+    const float passed = static_cast<float>(interval);
+    const float expected = arrival.beyond + arrival.growth * passed; //as beyond: from usual on
+    const float off = static_cast<float>(arrived - arrival.usual) - expected;
+    const bool isFarOff = off > 6.0f || off < -6.0f;
+    arrival.farOff = isFarOff ? arrival.farOff + 1 : 0;
+    if(!arrival.isKnown || off > 60.0f || off < -60.0f || arrival.farOff >= 3) { //the first one; its console stood still; another way through the internet
+        arrival.isKnown = true;
+        arrival.farOff = 0;
+        arrival.usual = arrived;
+        arrival.beyond = 0.0f;
+    }
+    else {
+        const float keep = memoryFrames / (memoryFrames + passed);
+        arrival.beyond = expected + (1.0f - keep * keep) * off;
+        arrival.growth += (1.0f - keep) * (1.0f - keep) * off / passed;
+        if(arrival.growth > 1.0f) arrival.growth = 1.0f;
+        if(arrival.growth < -1.0f) arrival.growth = -1.0f;
+    }
+    s32 moved = 0;
+    if(arrival.beyond > 0.75f) moved = static_cast<s32>(arrival.beyond + 0.25f);
+    else if(arrival.beyond < -0.75f) moved = -static_cast<s32>(0.25f - arrival.beyond);
+    arrival.usual += moved;
+    arrival.beyond -= static_cast<float>(moved);
+    return arrived - arrival.usual;
+}
+
+//Half the way there and back, in frames
+static s32 GetUsualAge(const Arrival& arrival) {
+    if(!arrival.isTold || !hasTimer) return unknownAge;
+    s32 both = static_cast<u8>(static_cast<u8>(arrival.usual - timerOffset) + arrival.told); //the numbers go around at 256, their sum is small
+    if(both >= 248) both = 0; //just below 0: two consoles next to each other
+    if(both > 120) return unknownAge;
+    const s32 age = (both + 1) / 2;
+    return age < mostAge ? age : mostAge;
+}
+
+static void OnPacketTaken(void* remoteKart, s32 interval) {
+    s32 age = unknownAge;
+    const u8 playerId = reinterpret_cast<const Kart::Link*>(remoteKart)->GetPlayerIdx();
+    if(playerId < 12 && interval > 0) {
+        Arrival& arrival = arrivals[playerId];
+        const u32 timer = *reinterpret_cast<const u32*>(static_cast<const u8*>(remoteKart) + 0x10); //the packet's
+        ReadPacketAge(arrival, RKNet::Controller::sInstance->aidsBelongingToPlayerIds[playerId]);
+        const s32 lateness = GetLateness(arrival, static_cast<s32>(frames - timer), interval);
+        age = GetUsualAge(arrival) + lateness;
+        if(age < 0) age = 0;
+        if(age > mostFrames) age = mostFrames;
+    }
+    SetRemoteKartTarget(remoteKart, age);
+}
+kmCall(0x80589b9c, OnPacketTaken);
+
+//In the game's function that moves a remote kart towards its place, every frame (8058b9f8): step is this frame's, already taken off what is missing
+//(the kart's +0x20). The call this replaces, VEC3_rejUnit, took the part along up out of it: the kart is only moved along the ground
+static void SmoothStep(Vec3* dest, const Vec3* step, const Vec3* up, u8* remoteKart) {
+    Vec3 now = *step;
+    const u8 playerId = reinterpret_cast<const Kart::Link*>(remoteKart)->GetPlayerIdx();
+    if(playerId < 12) {
+        Step& last = lastSteps[playerId];
+        if(frames - last.frame > 1) memset(&last.step, 0, sizeof(Vec3)); //it wasn't moved in the frame before
+        Vec3 change;
+        change.x = now.x - last.step.x;
+        change.y = now.y - last.step.y;
+        change.z = now.z - last.step.z;
+        const float square = change.x * change.x + change.y * change.y + change.z * change.z;
+        if(square > mostChange * mostChange) {
+            float root = static_cast<float>(__frsqrte(square)); //1 / its length, an estimate made exact enough
+            root *= 1.5f - 0.5f * square * root * root;
+            root *= 1.5f - 0.5f * square * root * root;
+            const float left = 1.0f - mostChange * root; //of the change: stays missing
+            change.x *= left;
+            change.y *= left;
+            change.z *= left;
+            now.x -= change.x;
+            now.y -= change.y;
+            now.z -= change.z;
+            Vec3& missing = *reinterpret_cast<Vec3*>(remoteKart + 0x20);
+            missing.x += change.x;
+            missing.y += change.y;
+            missing.z += change.z;
+        }
+        last.step = now;
+        last.frame = frames;
+    }
+    const float along = now.x * up->x + now.y * up->y + now.z * up->z;
+    dest->x = now.x - along * up->x;
+    dest->y = now.y - along * up->y;
+    dest->z = now.z - along * up->z;
+}
+asmFunc SmoothStepCall() { //the kart is in r30 there
+    ASM(
+        nofralloc;
+    mr r6, r30;
+    b SmoothStep;
+        )
+}
+kmCall(0x8058bb9c, SmoothStepCall);
+kmWrite32(0x8058b584, 0x2c180014); //cmpwi r24, 3 -> 20: the frames count fully, the game had them count less from the 4th on
+kmWrite32(0x8058bab8, 0xc3ff006c); //lfs f31, 0x18 (r31) -> 0x6c (r31): 10.0 -> 50.0, the stronger way's limit
+
+}//namespace Network
+}//namespace Pulsar

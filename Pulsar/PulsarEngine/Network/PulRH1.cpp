@@ -7,6 +7,7 @@
 #include <PulsarSystem.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <Network/RemoteKarts.hpp>
 #include <DirectJoin/LateJoin.hpp>
 
 namespace Pulsar {
@@ -29,12 +30,14 @@ void BeforeRH1Send(RKNet::PacketHolder<PulRH1>& packetHolder, PulRH1* packet, u3
 kmCall(0x80655458, BeforeRH1Send);
 
 //A racer's own send (RKNet::PacketMgr::CreateRH1AndExportRH1andUSERandRACEDATA), once per console of the room: r17 is that console's
-//aid in its loop. The late join's state goes into the packet's spare bytes (DirectJoin/LateJoin.hpp)
+//aid in its loop. The late join's state and the age of that console's packets go into the packet's spare bytes (DirectJoin/LateJoin.hpp,
+//Network/RemoteKarts.hpp)
 static void BeforeRH1SendRacer(RKNet::PacketHolder<PulRH1>& packetHolder, PulRH1* packet, u32 len) {
     register u32 aid;
     asm(mr aid, r17;);
     BeforeRH1Send(packetHolder, packet, len);
     DirectJoin::LateJoin::FillRaceHeader(*packetHolder.packet, static_cast<u8>(aid));
+    AddPacketAge(*packetHolder.packet, static_cast<u8>(aid));
 }
 kmCall(0x806550e4, BeforeRH1SendRacer);
 
