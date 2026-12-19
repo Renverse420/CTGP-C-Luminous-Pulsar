@@ -3053,6 +3053,7 @@ SOSocket = 0x801ecff4
 SOClose = 0x801ed0e4
 SOConnect = 0x801ed270
 SORecvFrom = 0x801ed454
+recvfrom = 0x800f1340
 SORecv = 0x801ed47c
 SOSendTo = 0x801ed4a0
 SOSend = 0x801ed4c8
