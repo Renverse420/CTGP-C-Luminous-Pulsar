@@ -58,7 +58,7 @@ static bool ConditionalIgnoreInvisibleWalls(float radius, CourseMgr& mgr, const 
     }
     return mgr.IsCollidingAddEntry(position, prevPosition, acceptedFlags, info, &kclFlags, 0, radius);
 }
-//kmCall(0x805b68dc, ConditionalIgnoreInvisibleWalls);
+//kmCall(0x805b68dc, ConditionalIgnoreInvisibleWalls); //ConditionalObjects.cpp hooks this call now: to turn this on again, do both in one function
 
 u8 ConditionalFastFallingBody(const Kart::Sub& sub) {
     if(System::sInstance->IsContext(PULSAR_FEATHER)) {

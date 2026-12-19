@@ -4,6 +4,7 @@
 #include <MarioKartWii/UI/Page/Menu/CourseSelect.hpp>
 #include <Ghost/UI/ExpGhostSelect.hpp>
 #include <Ghost/GhostManager.hpp>
+#include <Extensions/SP/SaveStateManager.hpp>
 #include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 
@@ -246,6 +247,12 @@ void BeforeEntranceAnimations(Pages::TTSplits* page) {
 
     //Finish Time Leaderboard check and request
     else {
+        //a run in which a state was loaded or the item wheel used: no record, no trophy and no ghost (Extensions/SP)
+        if (SP::IsRunUsed()) {
+            sectionParams->leaderboardPosition = -1;
+            page->savedGhostMessage.SetMessage(UI::BMG_SAVESTATE_NO_GHOST);
+            return;
+        }
         Ghosts::Mgr* manager = Ghosts::Mgr::sInstance;
         bool hasFlap = false;
         manager->entry = entry;
@@ -334,6 +341,15 @@ const Text::Info GetCourseBottomText(PulsarId id, u32* bmgId) {
     if (hasTrophy) passedBmgId = BMG_TROPHY;
     text.bmgToPass[1] = passedBmgId;
     return text;
+}
+
+/*
+    Trophies are tracked per track, not per variant, so the variant only reaches this
+    overload for the callers that have one to pass. It exists so VariantSelect does not
+    have to know that.
+*/
+const Text::Info GetCourseBottomText(PulsarId id, u8 variantIdx, u32* bmgId) {
+    return GetCourseBottomText(id, bmgId);
 }
 
 void SetRankingsBMG() {

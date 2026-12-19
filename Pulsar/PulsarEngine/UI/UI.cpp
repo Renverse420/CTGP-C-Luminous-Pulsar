@@ -6,10 +6,15 @@
 #include <Ghost/UI/ExpGhostSelect.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <Settings/UI/ExpFroomPage.hpp>
+#include <Settings/UI/ExpGlobePage.hpp>
 #include <Settings/UI/ExpOptionsPage.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <UI/RoomKick/RoomKickPage.hpp>
+#include <UI/SelectStage/VariantSelect.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <UI/ExtendedTeamSelect/Result/ExtendedTeamResultTotal.hpp>
+#include <UI/ExtendedTeamSelect/Result/ExtendedTeamResultIrregularTotal.hpp>
 
 //Pulsar Custom Pages:
 #include <UI/TeamSelect/TeamSelect.hpp>
@@ -17,6 +22,16 @@
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KOWinnerPage.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
+#include <Settings/UI/NumberPadPage.hpp>
+#include <SlotExpansion/UI/CTOrderPopup.hpp>
+#include <SlotExpansion/UI/CupOrganizer.hpp>
+#include <SlotExpansion/UI/ExpCourseSelect.hpp>
+#include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
+#include <UI/EventTable/EventTable.hpp>
+#include <UI/EventTable/RoomTable.hpp>
+#include <Update/UpdatePage.hpp>
+#include <Update/LicensePage.hpp>
+
 
 namespace Pulsar {
 namespace UI {
@@ -27,6 +42,12 @@ static ExpSection* CreateSection() {
 }
 kmCall(0x8063504c, CreateSection);
 kmWrite32(0x80635058, 0x60000000);
+
+//The Battle and VS menus' Rules button and the drift select screen's Help button: UIAssets' copies with the settings buttons' look. They need
+//their own names because the menus' own archives, which all have the game's, are searched before UIAssets
+kmWrite24(0x808acdab, 'PUL'); //RuleSetting -> PULeSetting (BattleModeSelect, 8083b24c)
+kmWrite24(0x808ae7da, 'PUL'); //RuleSetting -> PULeSetting (VSModeSelect, 80852298)
+kmWrite24(0x808adecf, 'PUL'); //DriftHelp -> PULftHelp (DriftSelect, 8084dee8)
 
 void ExpSection::CreatePages(ExpSection& self, SectionId id) {
     const System* system = System::sInstance;
@@ -56,9 +77,30 @@ void ExpSection::CreatePulPages() {
                 this->CreateAndInitPage(*this, PAGE_TT_SPLITS);
                 Pages::RaceHUD::sInstance->nextPageId = PAGE_TT_SPLITS;
             }
+            //offline, the context is never on: offline Team VS with Extended Teams (the setting) needs them as much
+            if(system->IsContext(PULSAR_EXTENDEDTEAMS) || ExtendedTeamManager::IsActivated()) {
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL);
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR);
+            }
             break;
-            case SECTION_P1_WIFI_VS_VOTING:   
-            case SECTION_P2_WIFI_VS_VOTING:                   
+        //An offline Extended Teams battle: the game's results after a battle are red's and blue's (BattleLeaderboardUpdate, then
+        //BattleLeaderboardTotal). Instead each player's points (GPVSLeaderboardUpdate, as after a VS race) and the teams' totals, then the
+        //battle's own end menus (ExtendedTeamResultTotal::GetNextPage); the HUD's next page was the battle results (BattleHUD's constructor)
+        case SECTION_P1BATTLE:                    //0x28
+        case SECTION_P2BATTLE:                    //0x29
+        case SECTION_P3BATTLE:                    //0x2a
+        case SECTION_P4BATTLE:                    //0x2b
+            if(ExtendedTeamManager::IsOfflineBattleActivated()) {
+                if(this->pages[PAGE_GPVS_LEADERBOARD_UPDATE] == nullptr) this->CreateAndInitPage(*this, PAGE_GPVS_LEADERBOARD_UPDATE);
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL);
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR);
+                Pages::RaceHUD::sInstance->nextPageId = PAGE_GPVS_LEADERBOARD_UPDATE;
+            }
+            break;
+            case SECTION_P1_WIFI_VS_VOTING:            //0x58
+            case SECTION_P1_WIFI_BATTLE_VOTING:        //0x59
+            case SECTION_P2_WIFI_VS_VOTING:            //0x5e
+            case SECTION_P2_WIFI_BATTLE_VOTING:        //0x5f
             case SECTION_P1_WIFI_FROOM_VS_VOTING:      //0x60
             case SECTION_P1_WIFI_FROOM_TEAMVS_VOTING:  //0x61
             case SECTION_P1_WIFI_FROOM_BALLOON_VOTING: //0x62
@@ -67,7 +109,10 @@ void ExpSection::CreatePulPages() {
             case SECTION_P2_WIFI_FROOM_TEAMVS_VOTING:  //0x65
             case SECTION_P2_WIFI_FROOM_BALLOON_VOTING: //0x66
             case SECTION_P2_WIFI_FROOM_COIN_VOTING:    //0x67
-            this->CreateAndInitPage(*this, SettingsPanel::id);
+            this->CreateAndInitPage(*this, SettingsPanel::id); //the VR page's Settings button (ExpVR)
+            this->CreateAndInitPage(*this, NumberPad::id); //the HUD colors' Red, Green and Blue open it
+            //a friend room's GP points, over the VR page (ExpVR opens it)
+            if(this->sectionId >= SECTION_P1_WIFI_FROOM_VS_VOTING) this->CreateAndInitPage(*this, EventTablePage::id);
             break;
 
         case SECTION_P1_WIFI_VS: //0x68
@@ -88,6 +133,10 @@ void ExpSection::CreatePulPages() {
                 this->CreateAndInitPage(*this, KO::RaceEndPage::id);
                 this->CreateAndInitPage(*this, KO::WinnerPage::id);
             }
+            if(system->IsContext(PULSAR_EXTENDEDTEAMS)) {
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL);
+                this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR);
+            }
             break;
         case SECTION_SINGLE_P_FROM_MENU:         //0x48
         case SECTION_SINGLE_P_TT_CHANGE_CHARA:   //0x49
@@ -104,6 +153,7 @@ void ExpSection::CreatePulPages() {
         case SECTION_P2_WIFI_FROM_FROOM_RACE:    //0x5c
         case SECTION_OPTIONS:                    //0x8c
             this->CreateAndInitPage(*this, SettingsPanel::id);
+            this->CreateAndInitPage(*this, NumberPad::id); //the settings' number rows open it
     }
     if(this->hasAutoVote) {
         this->CreateAndInitPage(*this, PAGE_AUTO_ENDING2);
@@ -113,7 +163,55 @@ void ExpSection::CreatePulPages() {
     if(this->Get<ExpFroom>() != nullptr) {
         this->CreateAndInitPage(*this, PULPAGE_TEAMSELECT);
         this->CreateAndInitPage(*this, RoomKickPage::id);
+        //Not gated on the context: the section's pages are created when the friend room loads, while PULSAR_EXTENDEDTEAMS only comes
+        //later, from the host's ROOM packet; gated, the page would be missing exactly when the race start asks for it
+        this->CreateAndInitPage(*this, PULPAGE_EXTENDEDTEAMSELECT);
+        //the room's table of whole GPs (ExpFroom opens it after each GP): only in the room a GP comes back to (a room entered from the
+        //menus starts a new table), with only the lines its table needs (about 12.5 KB each, the first 35 KB), and only if the section's heap has
+        //the memory: the room after a GP has about 2.3 MB left since the pages ask for shorter texts (UI::TextBoxChars, 2026-12-15; it had 630 KB
+        //before), and no other heap can give it then.
+        //Without the memory for the teams' section, the players only (their rows keep their teams' colors)
+        if((this->sectionId == SECTION_P1_WIFI_FROM_FROOM_RACE || this->sectionId == SECTION_P2_WIFI_FROM_FROOM_RACE) && RoomTable::HasTable()) {
+            EGG::Heap* heap = System::sInstance->heap->BecomeCurrentHeap(); //(gives the current heap: the section's)
+            heap->BecomeCurrentHeap();
+            const s32 left = heap->getAllocatableSize(4);
+            static const u32 margin = 16 * 1024;
+            EventTablePage::isRoomTeamSectionDropped = false;
+            u32 needed = EventTablePage::GetRoomPageSize();
+            if(left < 0 || static_cast<u32>(left) < needed + margin) {
+                EventTablePage::isRoomTeamSectionDropped = true;
+                needed = EventTablePage::GetRoomPageSize();
+            }
+            if(left > 0 && static_cast<u32>(left) >= needed + margin) {
+                EventTablePage::isNextInRoom = true;
+                this->CreateAndInitPage(*this, EventTablePage::id);
+                EventTablePage::isNextInRoom = false;
+                OS::Report("Pulsar: room table page made%s: %d bytes, %d left\n", EventTablePage::isRoomTeamSectionDropped ? " without its teams" : "",
+                    left - heap->getAllocatableSize(4), heap->getAllocatableSize(4));
+            }
+            else OS::Report("Pulsar: no room table page here: %d bytes left, about %d needed\n", left, needed);
+        }
     }
+    //The variant page is a second CourseSelect, so it only exists in sections that already have one: anywhere else nothing reaches it
+    if(this->Get<Pages::CourseSelect>() != nullptr) {
+        this->CreateAndInitPage(*this, PULPAGE_VARIANTSELECT);
+    }
+    //the CT order popup opens over the cup select (ExpCupSelect)
+    if(this->Get<Pages::CupSelect>() != nullptr) {
+        this->CreateAndInitPage(*this, CTOrderPopup::id);
+        //the cup organizer, which the popup opens. Not online: the vote's time is too short for it, and its menu has less memory left
+        if(CupOrganizer::IsSection(this->sectionId)) this->CreateAndInitPage(*this, CupOrganizer::id);
+    }
+    //the game's two-button box over the main menu, for its Retro WFC buttons' question: Retro WFC or Direct Join (OnlineModePopup). The
+    //main menu's sections don't have it; their archive (Title.szs) has its controls
+    if(this->pages[PAGE_MAIN_MENU] != nullptr && this->pages[PAGE_VOTERANDOM_MESSAGE_BOX] == nullptr) {
+        this->CreateAndInitPage(*this, PAGE_VOTERANDOM_MESSAGE_BOX);
+    }
+    //a newer beta is out; or, in the offline menus' settings, My Stuff needs a new start (only there: online a restart would leave the room, and the
+    //online menu hasn't the 3 MB for it)
+    const bool isOfflineSettings = this->GetPulPage<SettingsPanel>() != nullptr
+        && ((this->sectionId >= SECTION_SINGLE_P_FROM_MENU && this->sectionId <= SECTION_SINGLE_P_LIST_RACE_GHOST) || this->sectionId == SECTION_OPTIONS);
+    if(this->pages[PAGE_MAIN_MENU] != nullptr || this->pages[PAGE_LICENSE_SELECT] != nullptr || isOfflineSettings) this->CreateAndInitPage(*this, Update::UpdatePage::id);
 }
 
 void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
@@ -125,11 +223,20 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
         case PAGE_CUP_SELECT:
             page = new ExpCupSelect;
             break;
+        case PAGE_COURSE_SELECT: //its cup strip has the cup select's 10 cups
+            page = new ExpCourseSelect;
+            break;
+        case PAGE_BATTLE_CUP_SELECT: //4 battle cups: it has the 2 cup buttons the game's control doesn't
+            page = new ExpBattleCupSelect;
+            break;
         case PAGE_GHOST_SELECT:
             page = new ExpGhostSelect;
             break;
         case PAGE_FRIEND_ROOM:
             page = new ExpFroom;
+            break;
+        case PAGE_GLOBE: //every one: its OnInit is patched to make room for ExpGlobe's mode bubble
+            page = new ExpGlobe;
             break;
             /* not needed since only static vars
         case PAGE_FRIEND_ROOM_MESSAGES:
@@ -144,6 +251,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             page = new ExpSinglePlayer;
             break;
             */
+        case PAGE_LICENSE_SELECT:
+            page = new Update::ExpLicenseSelect;
+            break;
         case PAGE_WFC_MAIN:
             page = new ExpWFCMain;
             break;
@@ -192,6 +302,33 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
         case SettingsPanel::id:
             page = new SettingsPanel;
             break;
+        case NumberPad::id:
+            page = new NumberPad;
+            break;
+        case PULPAGE_VARIANTSELECT:
+            page = new VariantSelect;
+            break;
+        case CTOrderPopup::id: //made after the game's pages: it shows the menus' top bar again if the section has it
+            page = new CTOrderPopup(self.pages[PAGE_TOP_MENU_OVERLAY] != nullptr);
+            break;
+        case CupOrganizer::id:
+            page = new CupOrganizer;
+            break;
+        case Update::UpdatePage::id:
+            page = new Update::UpdatePage;
+            break;
+        case EventTablePage::id:
+            page = new EventTablePage;
+            break;
+        case ExtendedTeamSelect::id:
+            page = new ExtendedTeamSelect;
+            break;
+        case ExtendedTeamResultTotal::id:
+            page = new ExtendedTeamResultTotal;
+            break;
+        case ExtendedTeamResultIrregularTotal::id:
+            page = new ExtendedTeamResultIrregularTotal;
+            break;
         default:
             page = self.CreatePageById(initId);
 
@@ -232,12 +369,21 @@ Page* ExpSection::AddPageLayerAnimatedReturnTopLayer(ExpSection& self, u32 id, u
     }
     else page = self.pulPages[id - PULPAGE_INITIAL];
 
+    if(page == nullptr) return nullptr;
+
     self.activePages[++self.layerCount] = page;
     if(animDirection != 0xffffffff) page->animationDirection = animDirection; //inlined Page::SetAnimDirection
     page->Activate();
     return page;
 }
 kmBranch(0x80622e00, ExpSection::AddPageLayerAnimatedReturnTopLayer);
+
+//The game keeps its top layer 4 bytes past this header's activePages: Section::GetTopLayerPage reads 0x354 + (layerCount - 1) * 4, which
+//is activePages[layerCount] here (activePages starts at 0x350), where AddPageLayerAnimatedReturnTopLayer stores it too
+bool ExpSection::IsTopLayer(const Page& page) {
+    const Section* section = SectionMgr::sInstance->curSection;
+    return section->layerCount > 0 && section->activePages[section->layerCount] == &page;
+}
 
 
 kmWrite32(0x80623128, 0x48000020); //skip the usual activate
@@ -257,15 +403,12 @@ void ChangeImage(LayoutUIControl& control, const char* paneName, const char* tpl
     if(tplRes != nullptr) control.layout.GetPaneByName(paneName)->GetMaterial()->GetTexMapAry()->ReplaceImage(tplRes);
 };
 
-//Implements the use of Pulsar's BMGHolder when needed
-enum BMGType {
-    BMG_NORMAL,
-    CUSTOM_BMG,
-    //CUP_TEXT
-};
-BMGType isCustom;
+//Implements the use of Pulsar's BMGHolders when needed: an id is looked up in the asset BMG (message/Config.bmg in RaceAssets.szs),
+//then in Config.pul's BMG, then in the holder the game asked
+static const BMGHolder* customSource; //holder the last looked up id was found in, nullptr = the game's
 
 static int GetMsgIdxByBmgId(const BMGHolder& bmg, s32 bmgId) {
+    if(bmg.messageIds == nullptr) return -1; //holder without a file, such as the asset BMG when the assets have none
     const BMGMessageIds& msgIds = *bmg.messageIds;
     int ret = -1;
     for(int i = 0; i < msgIds.msgCount; ++i) {
@@ -280,19 +423,22 @@ static int GetMsgIdxByBmgId(const BMGHolder& bmg, s32 bmgId) {
 }
 
 static int GetMsgIdxById(const BMGHolder& normalHolder, s32 bmgId) {
-
-    int ret = GetMsgIdxByBmgId(System::sInstance->GetBMG(), bmgId);
-    if(ret < 0) {
-        isCustom = BMG_NORMAL;
-        ret = GetMsgIdxByBmgId(normalHolder, bmgId);
+    const System* system = System::sInstance;
+    const BMGHolder* const customHolders[2] ={ &system->GetAssetBMG(), &system->GetBMG() };
+    for(int i = 0; i < 2; ++i) {
+        const int ret = GetMsgIdxByBmgId(*customHolders[i], bmgId);
+        if(ret >= 0) {
+            customSource = customHolders[i];
+            return ret;
+        }
     }
-    else isCustom = CUSTOM_BMG;
-    return ret;
-    //}
+    customSource = nullptr;
+    return GetMsgIdxByBmgId(normalHolder, bmgId);
 }
 kmBranch(0x805f8c88, GetMsgIdxById);
 
 wchar_t* GetMsgByMsgIdx(const BMGHolder& bmg, s32 msgIdx) {
+    if(bmg.info == nullptr) return nullptr;
     const BMGInfo& info = *bmg.info;
     if(msgIdx < 0 || msgIdx >= info.msgCount) return nullptr;
     const u32 offset = info.entries[msgIdx].dat1Offset & 0xFFFFFFFE;
@@ -301,35 +447,15 @@ wchar_t* GetMsgByMsgIdx(const BMGHolder& bmg, s32 msgIdx) {
 }
 
 wchar_t* GetMsg(const BMGHolder& normalHolder, s32 msgIdx) {
-    /*
     wchar_t* ret = nullptr;
-    if(isCustom) ret = GetMsgByMsgIdx(System::sInstance->GetBMG(), msgIdx);
+    if(customSource != nullptr) ret = GetMsgByMsgIdx(*customSource, msgIdx);
     if(ret == nullptr) ret = GetMsgByMsgIdx(normalHolder, msgIdx);
     return ret;
-    */
-
-    /*if(isCustom == CUP_TEXT) {
-        CupsConfig* config = CupsConfig::sInstance;
-        u32 idx = isCustom & 0xFFFF;
-        switch((isCustom & ~0xFFFF) >> 12) {
-            case(1):
-                return config->GetCupName(static_cast<PulsarCupId>(idx));
-            case(2):
-                return config->GetTrackName(static_cast<PulsarId>(idx));
-            case(3):
-                return config->GetTrackAuthor(static_cast<PulsarId>(idx));
-        }
-    }
-    else {*/
-    wchar_t* ret = nullptr;
-    if(isCustom == CUSTOM_BMG) ret = GetMsgByMsgIdx(System::sInstance->GetBMG(), msgIdx);
-    if(ret == nullptr) ret = GetMsgByMsgIdx(normalHolder, msgIdx);
-    return ret;
-    //}
 }
 kmBranch(0x805f8cf0, GetMsg);
 
 const u8* GetFontIndex(const BMGHolder& bmg, s32 msgIdx) {
+    if(bmg.info == nullptr) return nullptr;
     const BMGInfo& info = *bmg.info;
     if(msgIdx < 0 || msgIdx >= info.msgCount) return nullptr;
     return &info.entries[msgIdx].font;
@@ -337,16 +463,17 @@ const u8* GetFontIndex(const BMGHolder& bmg, s32 msgIdx) {
 
 const u8* GetFont(const BMGHolder& normalHolder, s32 msgIdx) {
     const u8* ret = nullptr;
-    //if(isCustom == CUP_TEXT) msgIdx = 0;
-    if(isCustom == CUSTOM_BMG) ret = GetFontIndex(System::sInstance->GetBMG(), msgIdx);
+    if(customSource != nullptr) ret = GetFontIndex(*customSource, msgIdx);
     if(ret == nullptr) ret = GetFontIndex(normalHolder, msgIdx);
     return ret;
 }
 kmBranch(0x805f8d2c, GetFont);
 
+//Text of a Pulsar id (asset BMG, then Config.pul), nullptr if neither has it
 const wchar_t* GetCustomMsg(s32 bmgId) {
     const BMGHolder& bmg = System::sInstance->GetBMG();
-    return GetMsgByMsgIdx(bmg, GetMsgIdxById(bmg, bmgId));
+    const int idx = GetMsgIdxById(bmg, bmgId);
+    return GetMsg(bmg, idx);
 }
 
 const wchar_t* GetCommonMsg(s32 bmgId, const LayoutUIControl* control) {

@@ -7,6 +7,7 @@
 //_sinit_ at 8083a0c0
 namespace Pages {
 class BattleCupSelect : public MenuInteractable { //ID 0x78
+public:
     static const PageId id = PAGE_BATTLE_CUP_SELECT; //ID 0x78
     BattleCupSelect(); //8062949c
     ~BattleCupSelect() override; //80839fc0 vtable 808d8ea8
@@ -26,7 +27,8 @@ class BattleCupSelect : public MenuInteractable { //ID 0x78
     UIControl* CreateControl(u32 controlId) override; //0x88 80838ff0
     void SetButtonHandlers(PushButton& button) override; //0x8C 80839f5c
     void OnTimeout(); //0x92 (course votes) 80839e50 ends page and loads
-    void UpdateText(); //80839550 updates tracklist
+    //80839550: ctrlMenuBattleCupSelectStage.UpdateStageList(cups.curCupID)
+    void UpdateText(CtrlMenuBattleCupSelectCup& cups, PushButton& cupButton, u32 hudSlotId);
     void LoadNextPage(CtrlMenuBattleCupSelectCup& ctrlMenuBattleCupSelectCup, PushButton& cupButton, u32 hudSlotId); //8083955c
     void OnButtonClick(PushButton& button, u32 hudSlotId); //80839694
     void OnButtonDeselect(PushButton& button, u32 hudSlotId); //80839908
@@ -42,10 +44,10 @@ class BattleCupSelect : public MenuInteractable { //ID 0x78
 
     CtrlMenuBattleCupSelectCup ctrlMenuBattleCupSelectCup; //0x6c4
     CtrlMenuBattleCupSelectStage ctrlMenuBattleCupSelectStage; //0xe98 to 0x1750
-    u32 curCupId; //0x1750
+    u32 curCupId; //0x1750 the cup the page is on: SectionParams::ArenaIdToCupIdx of the last arena on activation, then the cup clicked
     u32 unknown_0x1754;
     float float_0x1758;
 }; //0x175c
+size_assert(BattleCupSelect, 0x175c);
 }//namespace Pages
-size_assert(BattleCupSelectPage, 0x175c);
 #endif

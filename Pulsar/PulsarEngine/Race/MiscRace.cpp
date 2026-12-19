@@ -10,6 +10,7 @@
 #include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <PulsarSystem.hpp>
 #include <Race/MiscRace.hpp>
+#include <Extensions/SP/SaveStateManager.hpp>
 
 namespace Pulsar {
 namespace Race {
@@ -76,11 +77,12 @@ kmWrite32(0x807eb15c, 0x60000000);
 kmWrite32(0x807eb160, 0x88de01b4);
 
 //credit to XeR for finding the float address
+//Battle Glitch (SETTINGRACE_RADIO_BATTLE, back since Beta 98): names visible from very far (75000), else they fade at the usual distance.
+//Online TT and time trials can also hide them with a button
 static void BattleGlitchEnable() {
-    const u8 val = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_BATTLE);
     const u32 gamemode = Racedata::sInstance->racesScenario.settings.gamemode;
     float maxDistance = 7500.0f;
-    if (val == RACESETTING_BATTLE_GLITCH_ENABLED) maxDistance = 75000.0f;
+    if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_BATTLE) == RACESETTING_BATTLE_GLITCH_ENABLED) maxDistance = 75000.0f;
     System* system = System::sInstance;
     if (system->IsContext(PULSAR_MODE_OTT) || gamemode == MODE_TIME_TRIAL) {
         const Input::RealControllerHolder* controllerHolder = SectionMgr::sInstance->pad.padInfos[0].controllerHolder;
@@ -102,7 +104,8 @@ static void BattleGlitchEnable() {
             toggleInput = WPAD::WPAD_BUTTON_Z;
             break;
         }
-        if ((newInputs & toggleInput) == toggleInput) system->ottHideNames = !system->ottHideNames;
+        //not while the time trial's item wheel is on: it uses the same buttons (Extensions/SP)
+        if ((newInputs & toggleInput) == toggleInput && !SP::TakesButton(controllerType, toggleInput)) system->ottHideNames = !system->ottHideNames;
         if (system->ottHideNames) maxDistance -= maxDistance;
     }
     RaceBalloons::maxDistanceNames = maxDistance;

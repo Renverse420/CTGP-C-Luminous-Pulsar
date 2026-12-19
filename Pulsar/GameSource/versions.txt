@@ -213,6 +213,7 @@
 807ee250-807ee467: -0x9d64
 807ee474-807eea13: +0x53b9c
 807eea14-807ef9f3: -0xa310
+807ef9f4-807efd0b: +0x52bdc # CtrlRaceLiveMessage (the late join's text in a knockout's live view, 2026-12-18): the US disc has this code there, word for word
 807efd0c-807f76eb: -0xa628
 807f76ec-807f7ba3: +0x4b1fc
 807f7bc4-807f890b: -0xab00
@@ -300,7 +301,7 @@
 808b59f4-808b5cbf: -0x48c0
 808b5cd8-808b5cdb: -0x48bc
 808BBEC8-808BE908: -0x6430
-808bfaf0-808bfaff: -0x65b0
+808bfaa4-808bfaff: -0x65b0
 808c069c-808C06FF: -0x66b0
 808cb550-808cb553: -0x5508
 808d1dd0-808d1e2b: -0x3a98
@@ -338,6 +339,22 @@
 809c2f38-809c361b: -0x47f8
 809c36a0-809c38cf: -0x4808
 809c4680-809c4683: -0x48c0
+#Found in the USA StaticR (by the game's relocations or by content); Kamek keeps an address no range maps, so these were PAL on NTSC
+805be610-805be61b: -0x7c98 # PushButton::GetRuntimeTypeInfo
+805de838-805de843: +0x5c00 # Pages::Menu::GetRuntimeTypeInfo
+808ab770-808ab7ff: -0x5cb0 # kartsSortedByWeight
+808acdab-808acdad: -0x6080 # BattleModeSelect's RuleSetting
+808adecf-808aded1: -0x6418 # DriftSelect's DriftHelp
+808ae7da-808ae7dc: -0x3730 # VSModeSelect's RuleSetting
+808b8df8-808b8e5b: +0x1bf0 # Pages::FriendRoomWaiting vtable (Direct Join)
+808cb01c-808cb02f: -0x5308 # AI::EnemyRouteController vtable
+808d1860-808d188f: -0x4768 # MHModelDirector::matNames
+808d3a98-808d3ae7: -0x4e30 # CtrlRaceBase vtable
+808d4110-808d415f: +0x1360 # CtrlRaceWifiStartMessage vtable
+808d8d78-808d8ddf: -0x5c20 # Pages::Menu vtable
+808da0a0-808da137: -0x6220 # Pages::MainMenu vtable
+809c4618-809c461b: -0x46c0 # Pages::VSSettings typeInfo
+809c1bf8-809c1bfb: -0x4800 # Text::FontMgr::sInstance (2026-12-15: all 19 places of the US code that use it say so)
 #
 [J]
 80000000-80008023: +0x0
@@ -364,6 +381,11 @@
 809bd6e8-809bd70b: -0xfa0
 809bd70c-809bd70f: -0xfa0
 809bd728-809c4683: -0xfa0
+#Found in the JPN main.dol and StaticR; these were PAL on RMCJ
+802575df-802575e2: -0x660 # U32_RBBG_HOOK_PT1 (Remove Background Blur)
+80258184-80258187: -0x660 # U32_RBBG_HOOK_PT2
+80890030-808900bf: -0x9b0 # Racedata::pointsRoom
+808b8df8-808b8e5b: -0xeb0 # Pages::FriendRoomWaiting vtable (Direct Join)
 #
 [K]
 80000000-800074db: +0x0
@@ -436,6 +458,8 @@
 808a5bc0-808a5bc3: -0x11b9c
 808a5c24-808a5dc3: -0x11ba0
 808a7de0-808add2c: -0x11ba0
+808adecf-808aded1: -0x11ba0 # DriftSelect's DriftHelp (as the next one)
+808ae7da-808ae7dc: -0x11ba0 # VSModeSelect's RuleSetting (not checked against a Korean disc; the ranges before and after it agree)
 808aeb45-808aeb55: -0x11ba0
 808af8e0-808af963: -0x11ba0
 808b30c8-808B3108: -0x11b90
@@ -443,8 +467,23 @@
 808b59f4-808b5cbf: -0x11b88
 808b5cd8-808b5cdb: -0x11b84
 808bbec8-808bbed3: -0x11b90
-808be908-808be9f7: -0x11b48
+808be908-808be9f7: -0x11b90 # was -0x11b48 until 2026-12-15, which the Korean disc's own vtables there (SheetSelectControl's at 808be950) don't match
 808cb550-808da617: -0x11b68
 808e2bbc-808e2bbe: +0x0
-809bd6e8-809c4683: -0x119c0
-#
+809bd6e0-809c4f8f: -0x119c0 # StaticR's bss, all of it (until 2026-12-15 809bd6e8-809c4683): every one of the 723 places the Korean code reads agrees
+# Korean disc (RMCK01), checked against it 2026-12-15 (.claude\tools\regioncheck): what the pack uses that the lines above don't map
+802575df-802575e2: -0x240 # U32_RBBG_HOOK_PT1 (Remove Background Blur)
+80258184-80258187: -0x240 # U32_RBBG_HOOK_PT2
+80890030-808900bf: -0x11c00 # Racedata::pointsRoom (12 x 12 bytes)
+80899ec7-80899eda: -0x11bc8 # "SimpleMessageWindow" (WWRaceEndWait::msgWindowBRCTR)
+808a5bc4-808a5bc7: -0x11ba0 # Item::blueShellSpeed
+808a5e0c-808a5e0f: -0x11ba0 # DraggableTC1P
+808b54e8-808b54eb: -0x11b88 # the vtable slot Feather.cpp writes
+808b8e08-808b8e0b: -0x11b98 # FriendRoomWaiting::GetNextPage's slot (Direct Join)
+808b8e44-808b8e47: -0x11b98 # FriendRoomWaiting::AfterControlUpdate's slot (Direct Join)
+808bde9c-808bdee7: -0x11b90 # Pages::TTPause's vtable from OnActivate to GetButtonsBRCTRName (Extensions/SP/SaveStatePause.cpp, 2026-12-16)
+808bfab4-808bfab7: -0x11b90 # WFCConnect::GetNextPage's slot (Direct Join)
+808bfad8-808bfadb: -0x11b90 # WFCConnect::OnDeactivate's slot (Direct Join)
+808bfaf0-808bfaf3: -0x11b90 # WFCConnect::AfterControlUpdate's slot (Direct Join)
+808c06e4-808c06e7: -0x11b90 # the vtable slot OnlineTT.cpp writes
+808cb02c-808cb02f: -0x11b68 # EnemyRouteController::Update's slot (ConditionalRouteGroups.cpp)

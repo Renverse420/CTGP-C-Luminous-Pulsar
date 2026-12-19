@@ -12,6 +12,14 @@
 #include <UI/UI.hpp>
 #include <MarioKartWii/Kart/KartLink.hpp>
 #include <Settings/Settings.hpp>
+#include <MarioKartWii/UI/Page/Menu/MainMenu.hpp>
+#include <Dolphin/DolphinIOS.hpp>
+#include <UI/OnlineModePopup.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
+#include <Network/OnlineMode.hpp>
+#include <Update/UpdatePage.hpp>
+
+u16 pulTextBoxBytes = (Pulsar::UI::TextBoxChars::usual + 1) * 2; //0x128, see the BMG size patch below
 
 
 
@@ -22,8 +30,15 @@ namespace UI {
 kmWrite32(0x8054913C, 0x60000000);
 kmWrite32(0x80855f48, 0x48000148);
 
-//BMG size patch (Diamond)
-kmWrite32(0x8007B37C, 0x38000128);
+//BMG size patch (Diamond): nw4r::lyt::TextBox's constructor takes the size of its text memory from here and not from its layout (it was
+//"li r0, 0x128": 147 characters and the end). The size is a variable since 2026-12-15, so that the pack's own controls with short texts can
+//ask for less while they load (UI::TextBoxChars, UI.hpp); nothing else changes it. r12 and r0 are free there, the constructor reloads the rest
+kmCallDefAsm(0x8007B37C) {
+    nofralloc
+    lis r12, pulTextBoxBytes@ha
+    lhz r0, pulTextBoxBytes@l(r12)
+    blr
+}
 
 static PageId AfterWifiResults(PageId id) {
     const SectionMgr* sectionMgr = SectionMgr::sInstance;
@@ -43,11 +58,49 @@ static void LaunchRiivolutionButton(SectionMgr* sectionMgr) {
 }
 kmCall(0x80553a60, LaunchRiivolutionButton);
 
+//On Dolphin, the main menu's Homebrew Channel button (the game's Mario Kart Channel button) would only restart the game (see
+//Debug::LaunchSoftware), so it isn't shown there, and Retro WFC, alone on the bottom row then, moves to its middle; consoles keep the
+//game's layout. The Channel frame, which draws the button, is hidden, and the button can't take the cursor: inaccessible for the
+//D-pad, and no player may use it, as the pointer skips only such buttons
+static void MainMenuOnActivate(Pages::MainMenu* page) {
+    page->Pages::MainMenu::OnActivate(); //what the page's vtable held
+    OnlineModePopup::OnMainMenuActivate(*page); //the Retro WFC buttons ask first: Retro WFC or Direct Join
+    if(!Dolphin::IsEmulator()) return;
+    page->buttonTitles[3].isHidden = true; //the Channel frame, the button's parent
+    PushButton& channel = *page->topMenuChannel;
+    channel.isHidden = true;
+    channel.manipulator.inaccessible = true;
+    channel.SetPlayerBitfield(0); //PushButton::Init, which runs after OnActivate, keeps it
+    if(channel.IsSelected()) page->SelectButton(*page->topMenuSingle); //OnActivate picked the button last used
+
+    //the Retro WFC frame, with its buttons (its children), centered under the Single Player and Multiplayer frames
+    LayoutUIControl& wifi = page->buttonTitles[2];
+    wifi.positionAndscale[0].position.x = (page->buttonTitles[0].positionAndscale[0].position.x
+        + page->buttonTitles[1].positionAndscale[0].position.x) / 2.0f;
+    wifi.CalcPositions();
+}
+kmWritePointer(0x808da0d0, MainMenuOnActivate); //Pages::MainMenu's vtable, OnActivate
+
+//the main menu is back in front: the Retro WFC or Direct Join question has closed, if that is what was over it
+static void MainMenuOnResume(Pages::MainMenu* page) {
+    page->Pages::Menu::OnResume(); //what the page's vtable held
+    OnlineModePopup::OnMainMenuResume(*page);
+}
+kmWritePointer(0x808da0f4, MainMenuOnResume); //Pages::MainMenu's vtable, OnResume
+
+//Every frame of the main menu: once per start of the game it asks whether a newer beta is out, and a window tells the player (Update/UpdatePage). The license page's button
+//asks whenever the player wants (Update/LicensePage)
+static void MainMenuAfterControlUpdate(Pages::MainMenu* page) { Update::UpdatePage::OnMainMenuUpdate(*page); } //the game's own does nothing
+kmWritePointer(0x808da0ec, MainMenuAfterControlUpdate); //Pages::MainMenu's vtable, AfterControlUpdate
+
 //Top left message when a race is about to start in a froom
 static void FixStartMessageFroom(CtrlRaceWifiStartMessage* startMsg, u32 bmgId, Text::Info* info) {
     const SectionMgr* sectionMgr = SectionMgr::sInstance;
     const SectionId id = sectionMgr->curSection->sectionId;
-    if (id == SECTION_P1_WIFI_FRIEND_VS || id == SECTION_P1_WIFI_FRIEND_TEAMVS
+    //an Extended Teams battle plays in the friend VS section (UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp): the game's text for a battle,
+    //as its battle sections have it ("Balloon Battle" 1445, "Coin Runners" 1446)
+    if (UI::ExtendedTeamManager::IsBattleActivated()) bmgId = Racedata::sInstance->racesScenario.settings.battleType == BATTLE_BALLOON ? 1445 : 1446;
+    else if (id == SECTION_P1_WIFI_FRIEND_VS || id == SECTION_P1_WIFI_FRIEND_TEAMVS
         || id == SECTION_P2_WIFI_FRIEND_VS || id == SECTION_P2_WIFI_FRIEND_TEAMVS) {
         const System* system = System::sInstance;
         const u32 raceNumber = sectionMgr->sectionParams->onlineParams.currentRaceNumber + 1;
@@ -133,6 +186,7 @@ u8 ModifyCheckRankings() {
     asm(mr ttEnd, r28;);
     register float animLength;
     asm(fmr animLength, f31;);
+    if(Network::IsDirectJoinPicked()) Network::SetOnlineMode(Network::ONLINEMODE_RWFC); //"Go to Retro WFC" is Retro WFC, not Direct Join
     ttEnd->ChangeSectionBySceneChange(SECTION_P1_WIFI, 0, animLength);
     return 0;
     //ttEnd->EndStateAnimated(0, animLength);
