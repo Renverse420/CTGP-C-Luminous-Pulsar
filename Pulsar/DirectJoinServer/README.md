@@ -35,22 +35,26 @@ Files here:
 
 - A machine that is always on and has a public IPv4 address, such as a free cloud VM (for example Oracle Cloud's
   "Always Free" VMs) or a small rented server. Only this machine needs an open port; players need nothing.
-- One UDP port open on it. The default is 47800.
+- One UDP port open on it. The default is 47800. Since Beta 112 the same number as a TCP port too, for the in-game downloads of new betas (optional:
+  without it the games take the files in UDP parts, several times slower).
 
 ## 1. Set up the machine
 
 These steps assume Ubuntu, which comes with Python 3.
 
 1. Create the VM, note its **public IP address**, and log in with SSH.
-2. In the cloud provider's firewall, allow incoming **UDP port 47800** from anywhere (`0.0.0.0/0`). On Oracle
-   Cloud that is an "ingress rule" in the VM's network security list.
+2. In the cloud provider's firewall, allow incoming **UDP port 47800** from anywhere (`0.0.0.0/0`), and **TCP port 47800** for the beta downloads.
+   On Oracle Cloud that is an "ingress rule" in the VM's network security list.
 3. Allow the same port in the VM's own firewall:
    - Oracle Cloud's Ubuntu images block everything but SSH by default:
      ```
      sudo iptables -I INPUT -p udp --dport 47800 -j ACCEPT
+     sudo iptables -I INPUT -p tcp --dport 47800 -j ACCEPT
      sudo netfilter-persistent save
      ```
-   - On images that use ufw: `sudo ufw allow 47800/udp`
+   - On images that use ufw: `sudo ufw allow 47800/udp` and `sudo ufw allow 47800/tcp`
+   - With nftables (the rented server's, `/etc/nftables.conf`): a line `tcp dport 47800 accept` next to `udp dport 47800 accept`, checked with
+     `nft -c -f /etc/nftables.conf`, applied with `systemctl reload nftables`
 
 ## 2. Install the server
 
@@ -172,12 +176,21 @@ powershell -ExecutionPolicy Bypass -File announce.ps1 -Pack Classic -NoFiles    
 powershell -ExecutionPolicy Bypass -File announce.ps1 -Pack Luminous -Link https://...   where the beta's zip is (100 characters at most)
 ```
 
+**The link** (since Beta 112): for a beta that can't be downloaded in the game, the window has a **QR Code** button next to OK, which shows the link as a QR code
+and in letters under it, so that a player can open it on a phone. The script keeps the last link (`link.txt` next to the key) for the next announcements and asks for
+one when a beta can't be downloaded and there is none yet; `-Link none` announces without one. It is signed with the message, so nobody can swap it.
+
+CTGP Classic's `RaceAssets_<Color>.szs` (copies with other HUD colors that no XML line puts on the disc) are left out of its downloads. Its `menus` folder can't be
+downloaded (the XML puts those archives on the disc): a beta that changes a menu needs the zip, and the script says so.
+
 **What can be downloaded in the game:** the code, the texts and pictures (`RaceAssets.szs`, `UIAssets.szs`, `CommonAssets.szs`), `LumMenus.pul`, `Config.pul`,
 the tracks, the expert ghosts and the music (`CTBRSTM`). From Beta 102 on that includes new ones (a new cup's tracks, new ghosts, new songs) and the removing
 of files a beta no longer has (a ghost that was taken out): Beta 102's code serves them, so the release of Beta 102 or a later one can have them. The small files
 (up to 64 KB, the ghosts) travel in one bundle, so a batch of ghosts counts as one file. An update holds at most 30 files besides the code (each track, song or
-archive one, the bundle one) and 60 MB. A beta with another `Loader.pul` or another XML can't be downloaded: players with an older beta see the message
-without the Download button and need the zip, as before.
+archive one, the bundle one) and 60 MB. From Beta 112 on a release can have 1 GB and any number of files: the big ones go by themselves while there is room, the
+others in bundles of 64 MB at most, one for the files each beta brought. Each file of a release says from which beta on it is as it is now, so a game whose pack
+is that beta or newer doesn't download it: a player one beta behind gets only what that beta changed, even when the release reaches back to old packs. A beta
+with another `Loader.pul` or another XML can't be downloaded: players with an older beta see the message without the Download button and need the zip, as before.
 `announce.ps1` finds this out by itself. It compares the beta's zip with the zips of the betas before it (in the Riivolution folder they were made in), so keep those zips there.
 
 **On the player's side:** the files don't go into the pack's folder, which the game can't write to in Dolphin, but next to its saved data: `LumRedux/Update` on the SD card with
@@ -209,7 +222,12 @@ How it works:
 - It also keeps what every beta's announcement said, the last 40 (`news.bin.past`, since the server of Beta 103): a player who missed several betas sees what
   changed in each of them, page by page, with arrows next to the window (from Beta 103's game on). Nothing to do for that: each announcement is kept as it comes.
   A server from before it answers no such question, and the window shows only the newest beta's text, as before.
-- A download takes about as many bytes as its files have, 0.7 MB for new code and texts, 20 MB if `LumMenus.pul` changed. The server sends one address at most 2 MB a second.
+- A download takes about as many bytes as its files have, 0.7 MB for new code and texts, 20 MB if `LumMenus.pul` changed. The server sends one address at most 2 MB a second
+  in UDP parts. Since Beta 112 the games take the files over TCP on the same port number when they can (`djserver.py --tcp-port`, the same as `--port` by default): about 1 to
+  3 MB a second in Dolphin, where the console's storage is what limits it, against 0.36 MB a second in UDP parts. Without the TCP port (a firewall, an older server) they take the UDP parts.
+- Since Beta 112 the window says before the download how much this pack still needs and about how long it takes ("Download (3.4 MB, about 20 s)"), and the time left while it
+  runs. A download that was cut off (Cancel, no connection, the game turned off) goes on where it stopped. Under a downloaded beta, Check for Updates also offers **Use Beta N**,
+  the pack's own beta: the game forgets the download and starts again with the pack as it is; the main menu offers the newest beta again.
 
 ## Good to know
 

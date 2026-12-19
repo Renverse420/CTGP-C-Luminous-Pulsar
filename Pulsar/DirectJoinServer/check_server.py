@@ -293,6 +293,59 @@ def check_release(server, report, pack=0):
     report("files%s: nobody gets any without a pass" % tag, None, None if ptype == GONE and content[:1] == b"\1" else "it answered otherwise")
 
 
+def tcp_file(server, sha_id, pack=0):
+    """(status, bytes, seconds) of a file over TCP as a game from Beta 112 on asks for it (djserver.py's "Files over TCP"); None without a connection"""
+    try:
+        conn = socket.create_connection(server, timeout=5)
+    except OSError:
+        return None
+    try:
+        began = time.monotonic()
+        conn.sendall(struct.pack(">IBBHII16sII24x", 0x50554C54, 1, 1, 0, pack, 0, sha_id, 0, 0))
+        head = b""
+        while len(head) < 16:
+            chunk = conn.recv(16 - len(head))
+            if not chunk:
+                return None
+            head += chunk
+        _magic, _version, status, _zero, size, _whole = struct.unpack(">IBBHII", head)
+        data = b""
+        while status == 0 and len(data) < size:
+            chunk = conn.recv(1 << 16)
+            if not chunk:
+                break
+            data += chunk
+        return status, data, time.monotonic() - began
+    except OSError:
+        return None
+    finally:
+        conn.close()
+
+
+def check_tcp(server, report):
+    """Luminous Redux's newest files over TCP, as the games from Beta 112 on get them; a note only if the port doesn't answer (older servers, a closed firewall)"""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(2.0)
+    ptype, content = ask(sock, server, ROOT)
+    root = content[PASS_SIZE:] if ptype == ROOTIS and len(content) == PASS_SIZE + RELEASE_ROOT.size + 256 else b""
+    list_size, list_hash = (RELEASE_ROOT.unpack_from(root)[6], RELEASE_ROOT.unpack_from(root)[7]) if root else (0, bytes(32))
+    got = tcp_file(server, list_hash[:ID_SIZE])
+    if got is None:
+        print("note  files over TCP: TCP port %d doesn't answer: the games from Beta 112 on take the UDP parts (a djserver.py from before Beta 112, or the port is"
+              " closed in a firewall)" % server[1])
+        return
+    if not root:
+        report("files over TCP (Beta 112): the port answers", None, None if got[0] == 2 else "an answer that makes no sense (%d)" % got[0], " (no release to get)")
+        return
+    error = None if got[0] == 0 and hashlib.sha256(got[1]).digest() == list_hash else "a wrong answer (status %d, %d bytes)" % (got[0], len(got[1]))
+    report("files over TCP (Beta 112): the list arrives whole", None, error)
+    if error:
+        return
+    _region, _kind, _zero, size, sha, _sha1, _path = RELEASE_FILE.unpack_from(got[1], RELEASE_LIST.size)
+    got = tcp_file(server, sha[:ID_SIZE])
+    error = "no connection" if got is None else None if got[0] == 0 and hashlib.sha256(got[1]).digest() == sha else "it isn't the one in the list"
+    report("files over TCP (Beta 112): the first one arrives whole", None, error, "" if error else " (%d KB in %.1f s)" % (size >> 10, got[2]))
+
 
 def endpoint(fields):
     return "%s:%d" % (socket.inet_ntoa(struct.pack(">I", fields[8])), fields[9])
@@ -415,6 +468,7 @@ def main():
     for pack in PACKS:
         check_news(server, report, pack)
         check_release(server, report, pack)
+    check_tcp(server, report)
 
     print("\nAll good: the server works." if ok else "\nSomething failed (see above).")
     return 0 if ok else 1

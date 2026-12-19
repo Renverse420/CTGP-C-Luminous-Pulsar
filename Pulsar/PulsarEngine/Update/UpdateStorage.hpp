@@ -11,7 +11,8 @@ DVD::ReadAbsAsyncPrio, so those two places are enough, and the code that loads a
 written then: without an update, the game's disc code is the game's own.
 Since Beta 102 an update can also have files the disc doesn't (a new track, ghost or song) and take files away (a ghost that was removed): those go by their
 path, through DVD::ConvertPathToEntryNum (IO/MyStuff.cpp asks FindPath), with entry numbers that only this knows, which DVD::FastOpen's start then opens.
-The small files come in one bundle file (announce.ps1 makes it), so that a batch of ghosts doesn't use up the 30 files of an update (UpdateState.hpp).
+The small files come in one bundle file (announce.ps1 makes it), so that a batch of ghosts doesn't use up the 30 files of an update (UpdateState.hpp). Since Beta 112 an update can
+have several bundles, any file under /~update/, also with big files: those that each beta brought, so that an update can have many more files than 30.
 */
 namespace Pulsar {
 namespace Update {
@@ -35,6 +36,7 @@ public:
 
     //For the download, on its thread
     static void Note(const char* name); //before its file is made: CleanUp deletes only what was noted
+    static void Note(const char* const* names, u32 count); //several at once
     static bool Use(const State& state, State& buffer); //its files are all there: the loader takes it from the next start on
     static void CleanUp(); //deletes the files that no update has any more
 

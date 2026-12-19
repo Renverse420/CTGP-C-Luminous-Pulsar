@@ -353,6 +353,15 @@ enum BMG {
     BMG_UPDATE_NEWS_PAGE = 0x2e19, //the news of a player who missed several betas: as BMG_UPDATE_NEWS, with the beta of the page (strings[4]), its number and how many (intToPass)
     BMG_UPDATE_MYSTUFF_NOTE = 0x2e1a, //My Stuff changed what the game loads only at its start: what a change does at once, and that the font and the brsar need a restart
     BMG_UPDATE_RESTARTLATER = 0x2e1b, //that window's second button
+    //Beta 112: going back to the pack's beta (strings[4]) from an update in use, and the QR code of a beta's link (strings[5]) where it can't be downloaded in the game
+    BMG_UPDATE_USEPACK = 0x2e1c, //a button: "Use Beta 97"
+    BMG_UPDATE_GOBACK = 0x2e1d, //the question before it
+    BMG_UPDATE_GOBACK_BUTTON = 0x2e1e,
+    BMG_UPDATE_GOINGBACK = 0x2e1f, //the countdown to the restart, intToPass[0] seconds
+    BMG_UPDATE_NEWEST_UPDATED = 0x2e20, //BMG_UPDATE_NEWEST under an update: and the pack's own beta
+    BMG_UPDATE_QR_BUTTON = 0x2e21,
+    BMG_UPDATE_QR = 0x2e22, //above and under the code
+    BMG_UPDATE_BACK = 0x2e23,
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,

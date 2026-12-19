@@ -170,17 +170,23 @@ static void ReadNotes(Notes& notes) { //an empty list without a file
     notes.magic = Notes::goodMagic;
 }
 
-void Storage::Note(const char* name) {
+void Storage::Note(const char* name) { Note(&name, 1); }
+
+//All at once, before any of them is made (since Beta 112): one write of the notes for a whole release, not one a file
+void Storage::Note(const char* const* names, u32 count) {
     Notes* notes = static_cast<Notes*>(RKNetSOAlloc(0, sizeof(Notes)));
     if(notes == nullptr) return;
     ReadNotes(*notes);
-    u32 i = 0;
-    while(i < notes->count && strcmp(notes->names[i], name) != 0) ++i;
-    if(i == notes->count && i < Notes::maxNames) {
-        strncpy(notes->names[i], name, sizeof(notes->names[i]) - 1);
+    bool isChanged = false;
+    for(u32 n = 0; n < count; ++n) {
+        u32 i = 0;
+        while(i < notes->count && strcmp(notes->names[i], names[n]) != 0) ++i;
+        if(i != notes->count || i >= Notes::maxNames) continue;
+        strncpy(notes->names[i], names[n], sizeof(notes->names[i]) - 1);
         ++notes->count;
-        WriteWhole(notesFile, notes, sizeof(Notes));
+        isChanged = true;
     }
+    if(isChanged) WriteWhole(notesFile, notes, sizeof(Notes));
     RKNetSOFree(0, notes, sizeof(Notes));
 }
 
@@ -300,8 +306,8 @@ static u32 servedCount = 0;
 static u32 byPathCount = 0; //the new and the gone ones: without them DVD::ConvertPathToEntryNum has nothing to ask
 static const s32 virtualEntry = 0x7FFF0000; //a new file's entry number: virtualEntry + its index in served, far above any disc's (DVD::FastOpen refuses those)
 
-//The bundle of the small files (announce.ps1 makes it, since Beta 102): this header, its entries, then each file at its offset, 0x20-aligned, with zeros
-//between them. Big-endian, as the console
+//A bundle of files (announce.ps1 makes them): this header, its entries, then each file at its offset, 0x20-aligned, with zeros between them. Big-endian, as
+//the console. From Beta 102 to 111 one, of the small files; since Beta 112 several, also with big ones: those of the files that each beta brought, 64 MB at most (placeSize)
 struct BundleHeader {
     static const u32 goodMagic = 0x4C555042; //'LUPB'
     u32 magic;
@@ -316,7 +322,7 @@ struct BundleEntry {
     u32 flags; //1: gone
     u32 zero;
 }; //0x60
-static const char bundlePath[] = "/~update/bundle.pul"; //the bundle's place in a release's list and in the State: no path of a disc
+static const char bundleFolder[] = "/~update/"; //a bundle's place in a release's list and in the State, no path of a disc: bundle.pul (Beta 102 to 111), b<beta>.pul...
 
 //A path as the disc's lookup compares it: without its first slashes, whatever the letters' case (FNV-1a)
 static u32 Hash(const char* path) {
@@ -495,7 +501,7 @@ struct Starter {
         if(state == nullptr) return;
         for(u32 i = 0; i < state->fileCount; ++i) {
             const StoredFile& file = state->files[i];
-            if(strcmp(file.path, bundlePath) == 0) AddBundle(file, firstPlace + i * placeSize);
+            if(strncmp(file.path, bundleFolder, sizeof(bundleFolder) - 1) == 0) AddBundle(file, firstPlace + i * placeSize);
             else AddServed(file.path, firstPlace + i * placeSize, file.size);
         }
         u32 gone = 0;

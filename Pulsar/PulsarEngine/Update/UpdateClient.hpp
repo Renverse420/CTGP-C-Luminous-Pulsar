@@ -20,6 +20,15 @@ online is made when the main menu is back.
 
 The download writes the files next to the ones in use (UpdateStorage) and checks each against its SHA-256 in the signed release. Only once all are there does it write the State, which
 the loader reads at the next start. Whatever stops it before that leaves everything as it was, and the files that are complete needn't be downloaded again.
+
+Since Beta 112:
+- The files come over TCP (the server's port number, djserver.py's "Files over TCP"): a UDP part costs the game as much as 32 KB over TCP does, so the download is as fast as the
+  network and the storage take, ten times and more. Where no connection comes about (an older server, a firewall), the parts come over UDP as before, also for the rest of a file
+  whose connection broke.
+- A file that was cut off goes on where it ended (its start is hashed again), also after the game was turned off.
+- The check also reads the release's list: the window says what this pack still needs and about how long that takes (the last download's speed, kept in Speed.pul).
+- A release's files say from which beta on they are as they are (announce.ps1's Since): the pack of that beta or a newer one has them on its disc, and they aren't downloaded.
+- Longer notes (an announcement of format 2: 20 lines, shown 5 at a time) and a link, whose QR code the window shows for a beta that can't be downloaded in the game.
 */
 namespace Pulsar {
 namespace Update {
@@ -27,13 +36,19 @@ class Client {
 public:
     //What the window has room for, as in djserver.py and announce.ps1
     static const u32 nameMax = 20;
-    static const u32 textMax = 180; //5 lines, separated by \n
+    static const u32 textMax = 180; //format 1: 5 lines, separated by \n
+    static const u32 longTextMax = 600; //format 2: 20 lines
+    static const u32 pageLines = 5; //the window shows that many at a time
+    static const u32 linkMax = 100;
 
     struct News { //of the newest beta
         char name[nameMax + 1];
         char ownName[nameMax + 1]; //this one's
-        char text[textMax + 1];
-        u32 downloadSize; //0: this pack can't download it
+        char text[longTextMax + 1];
+        char link[linkMax + 1]; //"": none
+        u32 downloadSize; //0: this pack can't download it; else the release's bytes for this disc
+        u32 neededSize; //what this pack still needs of it: without what its disc has and what is stored already
+        u32 seconds; //about how long that takes, 0: not known
     };
 
     //What changed in the betas between this one and the newest, newest first (djserver.py's PAST, since Beta 103): the window shows each on a page of
@@ -41,7 +56,7 @@ public:
     static const u32 maxOlder = 9;
     struct Note {
         char name[nameMax + 1];
-        char text[textMax + 1];
+        char text[longTextMax + 1];
     };
     static u32 GetOlderCount(); //that came with the news GetNews gives
     static const Note& GetOlder(u32 index); //0: the beta just before the newest one
@@ -63,6 +78,7 @@ public:
 
     static bool GetOwnName(wchar_t* name); //which beta this is, "Beta 94": nameMax characters at most. False if nothing says so
     static u32 GetOwnNumber(); //0 then
+    static bool GetPackName(wchar_t* name); //the pack's own beta, under an update: its Binaries/Version.txt. The main thread
 
     static void Update(); //whoever waits for a thread of this, every frame: one that has ended gives its memory back
     static void CheckOnce(); //the main menu, every frame: asks once per start of the game
@@ -75,6 +91,7 @@ public:
     static bool StartDownload(); //of the beta the news is about
     static void StopDownload(); //it takes a moment: then the state is DOWNLOAD_STOPPED
     static DownloadState GetDownload(u32& done, u32& total); //bytes
+    static u32 GetSecondsLeft(); //of the download that runs, from its speed so far; 0: not known yet
     static bool IsBusy(); //a thread of this is running
 
     static void Stop(); //the game's network thread, before it starts the network: waits until this has closed it
