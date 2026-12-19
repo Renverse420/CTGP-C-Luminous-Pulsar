@@ -19,7 +19,7 @@ const u8 Params::pageOrder[Params::shownPageCount] ={
 //smaller (the host page's 11). Radios fill the rows from the top, scrollers sit under them with scroller 0 at the bottom; hidden radios
 //leave no gap (IsRadioHidden)
 u8 Params::radioCount[Params::pageCount] ={
-    0, 8, 8, 0, 0, 6, 0, //menu (not shown), race (Pack Music and the old Speedometer hidden), host, OTT (not shown), KO (not shown), menu 2 (BRSAR Patching hidden), HUD colors
+    0, 8, 8, 0, 0, 6, 1, //menu (not shown), race (Pack Music and the old Speedometer hidden), host, OTT (not shown), KO (not shown), menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
     0 //user pages: Extended Teams' old page
 };
 u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 0, 3, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
@@ -38,7 +38,7 @@ u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //fi
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT, not shown
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
     { 2, 2, 2, 3, 2, 0, 0, 0 }, //Menu2, then Name Line (team or region color); BRSAR Patching is automatic since Beta 98
-    { 0, 0, 0, 0, 0, 0, 0, 0 }, //HUD colors
+    { 2, 0, 0, 0, 0, 0, 0, 0 }, //HUD colors: HUD Colors (Enabled, Disabled)
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //Extended Teams' old page
 };
 
@@ -54,6 +54,8 @@ static const RadioOrder radioOrders[] ={
       { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT, MENUSETTING_LAYOUT_CUSTOM } },
     //Battle Type: Balloon and Coin keep the values Beta 53's Battle row gave them (0, its Disabled, shows as Balloon)
     { SETTINGSTYPE_HOST, SETTINGHOST_RADIO_BATTLE, { HOSTBATTLE_BALLOON, HOSTBATTLE_COIN } },
+    //HUD Colors: Disabled then Enabled, as the other on/off rows, while Enabled keeps the 0 that files from before have
+    { SETTINGSTYPE_HUDCOLOR, SETTINGHUDCOLOR_RADIO_SWITCH, { HUDCOLORS_DISABLED, HUDCOLORS_ENABLED } },
 };
 
 static const u8* GetRadioOrder(u32 page, u32 row) {

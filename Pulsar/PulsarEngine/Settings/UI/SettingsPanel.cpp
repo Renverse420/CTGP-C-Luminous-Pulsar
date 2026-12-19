@@ -71,6 +71,7 @@ SettingsPanel::SettingsPanel()
     //RadioButtonControl's ctor leaves this unset but its dtor deletes it, so rows that never get loaded need it null (Load sets it for the others)
     for(int i = 0; i < Settings::Params::maxRadioCount; ++i) radioButtonControls[i].optionButtonsArray = nullptr;
     for(int i = 0; i < Settings::Params::maxScrollerCount; ++i) hudOpenFrames[i] = 0;
+    hudShownFrames = 0;
     areHUDRowsShown = false;
     groupRowsSheet = -1;
     for(int i = 0; i < Settings::Params::rowGroupCount; ++i) groupOpenFrames[i] = 0;
@@ -462,7 +463,13 @@ void SettingsPanel::OnButtonClick(PushButton& button, u32 direction) {
 
 //optionId is the button, which can show an option with another value (Settings::Params::GetRadioOption)
 void SettingsPanel::OnRadioButtonClick(RadioButtonControl& radioButtonControl, u32 hudSlotId, u32 optionId) {
-    this->radioSettings[this->sheetIdx][radioButtonControl.id] = Settings::Params::GetRadioOption(this->sheetIdx, radioButtonControl.id, optionId);
+    const u8 value = Settings::Params::GetRadioOption(this->sheetIdx, radioButtonControl.id, optionId);
+    this->radioSettings[this->sheetIdx][radioButtonControl.id] = value;
+    //HUD Colors takes effect at once, like the HUD color scrollers (ApplyScrollerValue): the page's own colors go back to the game's or
+    //come back while it is picked
+    if(this->sheetIdx == Settings::SETTINGSTYPE_HUDCOLOR) {
+        Settings::Mgr::sInstance->SetSettingValue(Settings::SETTINGSTYPE_HUDCOLOR, radioButtonControl.id, value);
+    }
 }
 
 void SettingsPanel::OnRadioButtonChange(RadioButtonControl& radioButtonControl, u32 hudSlotId, u32 optionId) {
@@ -549,8 +556,9 @@ void SettingsPanel::PlaceRows() {
     this->areHUDRowsShown = this->IsHUDColorSheet();
     this->groupRowsSheet = -1;
     if(this->areHUDRowsShown) {
-        //the page comes up with each color's Red, Green and Blue rows already open or closed
-        for(int i = 0; i < hudPickerCount; ++i) this->hudOpenFrames[hudPickers[i]] = this->IsCustomColor(hudPickers[i]) ? hudOpenFrameCount : 0;
+        //the page comes up with its pickers shown or hidden, and each color's Red, Green and Blue rows open or closed
+        this->hudShownFrames = this->IsHUDColorOn() ? hudOpenFrameCount : 0;
+        for(int i = 0; i < hudPickerCount; ++i) this->hudOpenFrames[hudPickers[i]] = this->IsHUDColorOpen(hudPickers[i]) ? hudOpenFrameCount : 0;
         this->PlaceHUDRows();
         return;
     }
@@ -727,42 +735,61 @@ void SettingsPanel::AnimateRowGroups() {
     if(hasMoved) this->PlaceSheetRows();
 }
 
-//Where a HUD color page row goes when the pickers in openPickers (bit = scroller) have their Red, Green and Blue rows open: listed from
-//the top, scroller 7 down to 0, so each picker is above its rows (SettingsParam.hpp), and spread as GetRowSlots says. A closed row is
-//placed where it goes when open, so it fades in and out there
-static float GetHUDRowY(int scroller, u32 openPickers) {
+//Where a HUD color page row goes (a scroller, or -1 for HUD Colors) when the pickers are shown (isOn) and those in openPickers (bit =
+//scroller) have their Red, Green and Blue rows open, and the rows' scale: HUD Colors first, then scroller 7 down to 0, so each picker is
+//above its rows (SettingsParam.hpp), spread as GetRowSlots says (9 rows with both colors on Custom: a little smaller). A hidden row is
+//placed where it goes when shown, so it fades in and out there
+static float GetHUDRowY(int scroller, bool isOn, u32 openPickers, float& scale) {
     const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
-    const s32 ownPicker = Settings::Params::GetCustomColorPicker(page, scroller);
-    if(ownPicker >= 0) openPickers |= 1 << ownPicker;
-    u32 rowCount = 0;
+    if(scroller >= 0) {
+        isOn = true;
+        const s32 ownPicker = Settings::Params::GetCustomColorPicker(page, scroller);
+        if(ownPicker >= 0) openPickers |= 1 << ownPicker;
+    }
+    u32 rowCount = 1; //HUD Colors
     u32 rowIdx = 0;
-    for(int i = Settings::Params::scrollerCount[page] - 1; i >= 0; --i) {
-        const s32 picker = Settings::Params::GetCustomColorPicker(page, i);
-        if(picker >= 0 && (openPickers >> picker & 1) == 0) continue;
-        if(i == scroller) rowIdx = rowCount;
-        ++rowCount;
+    if(isOn) {
+        for(int i = Settings::Params::scrollerCount[page] - 1; i >= 0; --i) {
+            const s32 picker = Settings::Params::GetCustomColorPicker(page, i);
+            if(picker >= 0 && (openPickers >> picker & 1) == 0) continue;
+            if(i == scroller) rowIdx = rowCount;
+            ++rowCount;
+        }
     }
     float topRowY;
     float spacing;
-    float scale; //1: the page has at most 8 rows
     GetRowSlots(rowCount, topRowY, spacing, scale);
     return topRowY - spacing * rowIdx;
 }
 
-//A row's place mixes the 4 layouts of the 2 pickers being open or closed, weighted by how far each one's rows have slid open (smoothly:
-//slow at both ends); a picker's rows fade in at their places when they have room, Red, the closest to it, first
+//how far rows have slid after some frames of opening: smoothly, slow at both ends, there after hudSlideFrames
+static float GetHUDSlide(int frames) {
+    float x = static_cast<float>(frames) / hudSlideFrames;
+    if(x > 1.0f) x = 1.0f;
+    return x * x * (3.0f - 2.0f * x);
+}
+
+//a row fading in: the frames since it started, to its opacity
+static u8 GetHUDFadeOpacity(int frames) {
+    if(frames < 0) frames = 0;
+    else if(frames > hudFadeFrames) frames = hudFadeFrames;
+    return static_cast<u8>(255 * frames / hudFadeFrames);
+}
+
+//A row's place and scale mix the 8 layouts of the pickers being shown or not and the 2 pickers being open or closed, weighted by how far
+//each has slid (GetHUDSlide). The pickers fade in under HUD Colors, Top first; a picker's rows fade in at their places when they have room,
+//Red, the closest to it, first
 void SettingsPanel::PlaceHUDRows() {
+    const float shown = GetHUDSlide(this->hudShownFrames);
     float slide[hudPickerCount];
-    for(int i = 0; i < hudPickerCount; ++i) {
-        float x = static_cast<float>(this->hudOpenFrames[hudPickers[i]]) / hudSlideFrames;
-        if(x > 1.0f) x = 1.0f;
-        slide[i] = x * x * (3.0f - 2.0f * x);
-    }
+    for(int i = 0; i < hudPickerCount; ++i) slide[i] = GetHUDSlide(this->hudOpenFrames[hudPickers[i]]);
     const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
-    for(int scroller = 0; scroller < Settings::Params::scrollerCount[page]; ++scroller) {
+    for(int scroller = -1; scroller < Settings::Params::scrollerCount[page]; ++scroller) { //-1: HUD Colors
         float y = 0.0f;
-        for(int layout = 0; layout < 1 << hudPickerCount; ++layout) { //bit i set: hudPickers[i] is open
-            float weight = 1.0f;
+        float scale = 0.0f;
+        for(int layout = 0; layout < 2 << hudPickerCount; ++layout) { //bit i set: hudPickers[i] is open; bit hudPickerCount: they show
+            const bool isOn = (layout >> hudPickerCount & 1) != 0;
+            float weight = isOn ? shown : 1.0f - shown;
             u32 openPickers = 0;
             for(int i = 0; i < hudPickerCount; ++i) {
                 if(layout >> i & 1) {
@@ -771,33 +798,42 @@ void SettingsPanel::PlaceHUDRows() {
                 }
                 else weight *= 1.0f - slide[i];
             }
-            if(weight > 0.0f) y += weight * GetHUDRowY(scroller, openPickers);
+            if(weight <= 0.0f) continue;
+            float layoutScale;
+            y += weight * GetHUDRowY(scroller, isOn, openPickers, layoutScale);
+            scale += weight * layoutScale;
         }
-        int opacity = 255;
+        if(scroller < 0) {
+            SetRowPlace(this->radioButtonControls[SETTINGHUDCOLOR_RADIO_SWITCH], y, 255, scale);
+            continue;
+        }
+        u8 opacity;
         const s32 picker = Settings::Params::GetCustomColorPicker(page, scroller);
-        if(picker >= 0) {
-            int frames = this->hudOpenFrames[picker] - (hudFadeStart + (picker - scroller - 1) * hudFadeStagger); //Red is 1 row under it
-            if(frames < 0) frames = 0;
-            else if(frames > hudFadeFrames) frames = hudFadeFrames;
-            opacity = 255 * frames / hudFadeFrames;
+        if(picker >= 0) opacity = GetHUDFadeOpacity(this->hudOpenFrames[picker] - (hudFadeStart + (picker - scroller - 1) * hudFadeStagger)); //Red is 1 row under it
+        else {
+            const int place = scroller == hudPickers[0] ? 0 : 1; //Top, then Bottom
+            opacity = GetHUDFadeOpacity(this->hudShownFrames - (hudFadeStart + place * hudFadeStagger));
         }
         UpDownControl& row = this->upDownControls[scroller];
-        SetRowPlace(row, y, opacity);
+        SetRowPlace(row, y, opacity, scale);
         row.isHidden = opacity == 0;
         this->textUpDown[scroller].isHidden = opacity == 0;
     }
 }
 
-//Every frame (BeforeControlUpdate) a picker on Custom opens its Red, Green and Blue rows by a frame, and one that isn't closes them. They
-//can be used as soon as they start opening, and no longer once they start closing; the cursor is on the picker then.
+//Every frame (BeforeControlUpdate): HUD Colors on shows the pickers by a frame, then a picker on Custom opens its Red, Green and Blue rows
+//by a frame; a picker that isn't closes them, and HUD Colors off closes both colors' rows, then hides the pickers. Rows can be used as soon
+//as they start showing, and no longer once they start going; the cursor is on the picker, or on HUD Colors, then.
 //Only while the rows are the HUD color page's: going to it, the last sheet's rows were moved and shown here as they left
 void SettingsPanel::AnimateHUDRows() {
     if(!this->areHUDRowsShown) return;
     const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
+    const bool isOn = this->IsHUDColorOn();
     bool hasMoved = false;
+    bool areColorsShut = true;
     for(int i = 0; i < hudPickerCount; ++i) {
         const int picker = hudPickers[i];
-        const bool isOpen = this->IsCustomColor(picker);
+        const bool isOpen = this->IsHUDColorOpen(picker) && this->hudShownFrames >= hudOpenFrameCount; //once the pickers are in
         u8& frames = this->hudOpenFrames[picker];
         if(isOpen && frames < hudOpenFrameCount) {
             ++frames;
@@ -807,11 +843,24 @@ void SettingsPanel::AnimateHUDRows() {
             --frames;
             hasMoved = true;
         }
+        if(frames > 0) areColorsShut = false;
         for(int scroller = 0; scroller < Settings::Params::scrollerCount[page]; ++scroller) {
             if(Settings::Params::GetCustomColorPicker(page, scroller) != picker) continue;
             UpDownControl& row = this->upDownControls[scroller];
             if(row.manipulator.inaccessible == isOpen) SetRowUsableNow(row, isOpen);
         }
+    }
+    if(isOn && this->hudShownFrames < hudOpenFrameCount) {
+        ++this->hudShownFrames;
+        hasMoved = true;
+    }
+    else if(!isOn && areColorsShut && this->hudShownFrames > 0) { //the pickers go once their colors' rows have
+        --this->hudShownFrames;
+        hasMoved = true;
+    }
+    for(int i = 0; i < hudPickerCount; ++i) {
+        UpDownControl& row = this->upDownControls[hudPickers[i]];
+        if(row.manipulator.inaccessible == isOn) SetRowUsableNow(row, isOn);
     }
     if(hasMoved) this->PlaceHUDRows();
 }
@@ -825,6 +874,15 @@ bool SettingsPanel::IsHUDColorSheet() const {
 bool SettingsPanel::IsCustomColor(u32 picker) const {
     const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
     return this->scrollerSettings[page][picker] == Settings::Params::optionsPerPagePerScroller[page][picker] - 1;
+}
+
+//the same: HUD Colors, which the panel reads as Enabled unless it is Disabled (Params::GetValidRadioValue)
+bool SettingsPanel::IsHUDColorOn() const {
+    return this->radioSettings[Settings::SETTINGSTYPE_HUDCOLOR][SETTINGHUDCOLOR_RADIO_SWITCH] != HUDCOLORS_DISABLED;
+}
+
+bool SettingsPanel::IsHUDColorOpen(u32 picker) const {
+    return this->IsHUDColorOn() && this->IsCustomColor(picker);
 }
 
 bool SettingsPanel::IsRadioOnPage(u32 rowIdx) const {
@@ -842,6 +900,7 @@ bool SettingsPanel::IsScrollerShown(u32 scrollerIdx) const {
     u32 place;
     const s32 group = Settings::Params::GetRowGroup(this->sheetIdx, true, scrollerIdx, place);
     if(group >= 0) return this->IsGroupOpen(this->sheetIdx, group);
+    if(this->sheetIdx == Settings::SETTINGSTYPE_HUDCOLOR && !this->IsHUDColorOn()) return false; //only HUD Colors shows
     const s32 picker = Settings::Params::GetCustomColorPicker(this->sheetIdx, scrollerIdx);
     return picker < 0 || this->IsCustomColor(picker);
 }
