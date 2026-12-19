@@ -3,11 +3,18 @@
 #include <kamek.hpp>
 #include <MarioKartWii/UI/Page/Menu/CupSelect.hpp>
 #include <MarioKartWii/UI/Ctrl/SheetSelect.hpp>
+#include <MarioKartWii/Input/ControllerHolder.hpp>
 #include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 
 namespace Pulsar {
 namespace UI {
+
+//player 1's controller, which works the cup select and the pages it opens; nullptr if there is none
+const Input::RealControllerHolder* GetMenuController();
+//a GameCube controller or a Classic Controller; a Wii Remote (with a Nunchuk or not) has no L and R, it uses -
+bool HasLAndR(const Input::RealControllerHolder& holder);
+
 class ExpCupSelect : public Pages::CupSelect {
 public:
     static const u32 cupButtonCount = CupsConfig::cupButtonCount; //5 columns of 2
@@ -25,6 +32,8 @@ public:
     static const char* GetExtraCupVariant(u32 idx);
     void AddExtraCupButtons(u32 localPlayerBitfield, u32 r8); //from CtrlMenuCupSelectCup::Load: 2 more cup buttons, then all 10 placed
     void OnActivate() override;
+    void BeforeEntranceAnimations() override;
+    void BeforeExitAnimations() override;
     void AfterControlUpdate() override;
     UIControl* CreateControl(u32 controlId) override;
     void OnMoviesActivate(u32 r4) override;
@@ -34,6 +43,7 @@ public:
     //hidden, its own would cover them badly
     void SetCTOrderPopupUp(bool isUp);
     void ShowNewLayout(); //the cups of the order just picked, from lastSelectedCup; the cursor goes to it once the popup is gone
+    void OpenCupOrganizer() { this->isOrganizerWanted = true; } //once the popup is gone too
 
 private:
     void OnRightArrowSelect(SheetSelectControl& control, u32 hudSlotId);
@@ -41,7 +51,7 @@ private:
     void OnArrowSelect(s32 direction);
     void OnBackPress(u32 hudSlotId);
     void UpdateArrows(); //hidden when all the cups fit on the page
-    bool IsTopLayer() const;
+    void SlideModels(); //the characters go out and come in with the page
     void PlaceCTOrderHint(); //under the character with 1 player, else under randomControl
 
     PtmfHolder_2A<ExpCupSelect, void, SheetSelectControl&, u32> onRightArrowSelectHandler;
@@ -56,6 +66,7 @@ private:
     PulsarId randomizedId;
     bool isCTOrderPopupUp;
     bool hasNewLayout;
+    bool isOrganizerWanted;
     bool wereBarsHidden[3]; //title, bottom bar, back button, before the popup
 };
 

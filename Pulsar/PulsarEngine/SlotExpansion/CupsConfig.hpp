@@ -49,9 +49,15 @@ public:
     int GetTotalCupCount() const { return GetShownCtsCupCount() + HasRegs() * 8; } //the cups the cup select goes through
     int GetCtsTrackCount() const { return this->ctsCupCount == 0 ? 0 : this->trackCount; } //the pack's CTs, none while they are off
     int GetEffectiveTrackCount() const { return (definedCTsCupCount + HasRegs() * 8) * 4; } //settings: every place of the pack's file, the empty ones too
+    u32 GetDefinedCtsCupCount() const { return this->definedCTsCupCount; } //the pack's CT cups: its track indices go up to 4 times that
     void ToggleCTs(bool enabled);
     void FindRetros(); //the tracks Retros Only and CTs Only show; needs the track names, so after the BMGs are loaded
     static void SetLayout();
+    //the tracks by name (the cup organizer's list), by their place in that order
+    u32 GetAlphabeticalCount() const { return this->alphabeticalCount; }
+    u16 GetAlphabeticalTrack(u32 idx) const { return this->alphabeticalTracks[idx]; }
+    //one of the pack's own layouts (MenuSettingLayout), as places: cup * 4 + row; Custom isn't one. Their count, 0 for a layout without tracks
+    u32 GetLayoutPlaces(u8 layout, const u16*& places) const;
     void GetExpertPath(char* dest, PulsarId id, TTMode mode, u8 variantIdx = 0) const;
 
     // Ghosts
@@ -82,7 +88,8 @@ public:
     PulsarId RandomizeTrack() const; //any track: online, where the host picks for everyone
     PulsarId RandomizeShownTrack() const; //a track the layout shows: with Retros Only a retro, with CTs Only any other track
     PulsarId RandomizeShownPosition() const; //the same as a place in the cups, cup * 4 + row, which the cup select's random goes to
-    u32 GetShownTrackCount() const; //the tracks RandomizeShownTrack picks from
+    u32 GetShownTrackCount() const; //the places with a track RandomizeShownTrack picks from
+    u32 GetShownDifferentTrackCount() const; //how many tracks they are: Custom can have one at more than one place
 
     //Reg Check
     static inline bool IsReg(PulsarId pulsarId) { return pulsarId < 0x100 || pulsarId == 0xFFFFU; }
@@ -163,6 +170,12 @@ private:
     u16 retroCount;
     u16* ctOnlyTracks;
     u16 ctOnlyCount;
+    //Custom: the player's cups (CustomLayout) as the menus show them, each cup's tracks before its empty places and without empty cups
+    u16* customTracks;
+    u32 customCupCount;
+    u32 customCount; //its tracks, as often as they are in it
+    u32 customDifferentCount; //each one once
+    bool ReadCustomLayout();
 }; //0x28
 
 }//namespace Pulsar

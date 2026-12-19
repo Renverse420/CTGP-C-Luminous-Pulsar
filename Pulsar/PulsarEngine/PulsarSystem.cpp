@@ -12,6 +12,7 @@
 #include <Settings/Settings.hpp>
 #include <Config.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/CustomLayout.hpp>
 #include <core/egg/DVD/DvdRipper.hpp>
 #include <core/System/SystemManager.hpp>
 #include <core/rvl/os/OS.hpp>
@@ -101,6 +102,7 @@ void System::Init(const ConfigFile& conf) {
     const PulsarCupId last = Settings::Mgr::sInstance->GetSavedSelectedCup();
     CupsConfig* cupsConfig = CupsConfig::sInstance;
     cupsConfig->FindRetros();
+    CustomLayout::Load(); //it can look for its tracks by their names too
     cupsConfig->SetLayout();
     if(last != -1 && cupsConfig->IsValidCup(last) && cupsConfig->GetTotalCupCount() > CupsConfig::cupButtonCount) {
         cupsConfig->lastSelectedCup = last;
@@ -182,6 +184,7 @@ void System::InitIO(IOType type) const {
     snprintf(ghostPath, IOS::ipcMaxPath, "%s%s", modFolder, "/ghosts");
     io->CreateFolder(ghostPath);
     Network::VRating::Init(*IO::CreateSeparate(type, this->heap, this->taskThread), modFolder); //before the settings file is made and the game reads the licenses
+    CustomLayout::Init(*IO::CreateSeparate(type, this->heap, this->taskThread), modFolder);
 }
 #pragma suppress_warnings reset
 

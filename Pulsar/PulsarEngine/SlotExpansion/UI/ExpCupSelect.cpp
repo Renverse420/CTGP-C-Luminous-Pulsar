@@ -9,6 +9,7 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
+#include <SlotExpansion/UI/CupOrganizer.hpp>
 #include <UI/UI.hpp>
 #include <UI/SelectStage/VariantSelect.hpp>
 #include <MarioKartWii/System/random.hpp>
@@ -40,6 +41,7 @@ ExpCupSelect::ExpCupSelect() {
     ctOrderHintRandomY = 0.0f;
     isCTOrderPopupUp = false;
     hasNewLayout = false;
+    isOrganizerWanted = false;
     for (int i = 0; i < 3; ++i) wereBarsHidden[i] = false;
     this->controlsManipulatorManager.SetGlobalHandler(START_PRESS, onStartPressHandler, false, false);
 
@@ -51,6 +53,7 @@ ExpCupSelect::ExpCupSelect() {
 void ExpCupSelect::OnActivate() {
     this->randomizedId = PULSARID_NONE;
     this->hasNewLayout = false; //InitSelf (ExtCupSelectCupInitSelf) puts the cursor on lastSelectedCup
+    this->isOrganizerWanted = false;
     //random makes them inaccessible; InitSelf (SetCupButtons) skips the ones past the cup count again
     for (u32 i = 0; i < cupButtonCount; ++i) GetCupButton(this->ctrlMenuCupSelectCup, i).manipulator.inaccessible = false;
     this->UpdateArrows(); //the CT order can have changed the cup count
@@ -98,22 +101,13 @@ void ExpCupSelect::PlaceCTOrderHint() {
     }
 }
 
-//The game keeps its top layer 4 bytes past this header's activePages: Section::GetTopLayerPage reads 0x354 + (layerCount - 1) * 4, which
-//is activePages[layerCount] here (activePages starts at 0x350), where ExpSection::AddPageLayerAnimatedReturnTopLayer stores it too
-bool ExpCupSelect::IsTopLayer() const {
-    const Section* section = SectionMgr::sInstance->curSection;
-    return section->layerCount > 0 && section->activePages[section->layerCount] == this;
-}
-
-//player 1's controller, which works the cup select; nullptr if there is none
-static const Input::RealControllerHolder* GetMenuController() {
+const Input::RealControllerHolder* GetMenuController() {
     const Input::RealControllerHolder* holder = SectionMgr::sInstance->pad.padInfos[0].controllerHolder;
     if (holder == nullptr || holder->curController == nullptr) return nullptr;
     return holder;
 }
 
-//a GameCube controller or a Classic Controller; a Wii Remote (with a Nunchuk or not) has no L and R, it uses -
-static bool HasLAndR(const Input::RealControllerHolder& holder) {
+bool HasLAndR(const Input::RealControllerHolder& holder) {
     const ControllerType type = holder.curController->GetType();
     return type == CLASSIC || type == GCN;
 }
@@ -168,6 +162,25 @@ void ExpCupSelect::ShowNewLayout() {
     this->hasNewLayout = true;
 }
 
+
+/*
+    To the cup organizer and back, the characters go out and come in with the page, as to the ghost list: the game leaves them where they are
+    for any other page (NoteModelControl::SetAnimationType), which then shows them too
+*/
+void ExpCupSelect::SlideModels() {
+    if (this->nextPageId != static_cast<PageId>(CupOrganizer::id)) return;
+    for (u32 i = 0; i < this->extraControlNumber; ++i) this->modelPosition[i].animationType = 1;
+}
+
+void ExpCupSelect::BeforeEntranceAnimations() {
+    CupSelect::BeforeEntranceAnimations();
+    if (this->animationDirection == 1) this->SlideModels(); //back from it: nextPageId is still where the page went last
+}
+
+void ExpCupSelect::BeforeExitAnimations() {
+    CupSelect::BeforeExitAnimations();
+    if (this->animationDirection == 0) this->SlideModels();
+}
 
 //Patch distance func to remove horizontal wrapping
 static void CupSelectDistanceFunc(ControlsManipulatorManager* manipulator, u32 type) {
@@ -416,12 +429,20 @@ void ExpCupSelect::AfterControlUpdate() {
     }
 
     //The CT order popup: only from this page when it is the one up and idle, and with CTs (not in battles)
-    if (this->currentState != STATE_ACTIVE || !this->IsTopLayer() || this->randomizedId != PULSARID_NONE) return;
-    if (this->hasNewLayout) { //the popup is gone after a new order: the cursor on its first cup, which the track list shows
+    if (this->currentState != STATE_ACTIVE || !ExpSection::IsTopLayer(*this) || this->randomizedId != PULSARID_NONE) return;
+    if (this->isOrganizerWanted) { //the popup is gone after its Edit Custom
+        this->isOrganizerWanted = false;
+        this->nextPageId = static_cast<PageId>(CupOrganizer::id);
+        this->EndStateAnimated(0, 0.0f);
+    }
+    else if (this->hasNewLayout) { //the popup is gone after a new order: the cursor on its first cup, which the track list shows
         this->hasNewLayout = false;
         GetCupButton(this->ctrlMenuCupSelectCup, cupsConfig->lastSelectedCupButtonIdx).Select(0);
     }
-    else if (cupsConfig->GetCtsTrackCount() != 0 && IsCTOrderPressed() && ExpSection::GetSection()->GetPulPage<CTOrderPopup>() != nullptr) {
+    else if (cupsConfig->GetCtsTrackCount() != 0 && IsCTOrderPressed()) {
+        CTOrderPopup* popup = ExpSection::GetSection()->GetPulPage<CTOrderPopup>();
+        if (popup == nullptr) return;
+        popup->SetPurpose(CTOrderPopup::PURPOSE_PICK);
         this->AddPageLayer(static_cast<PageId>(CTOrderPopup::id), 0);
     }
 }
