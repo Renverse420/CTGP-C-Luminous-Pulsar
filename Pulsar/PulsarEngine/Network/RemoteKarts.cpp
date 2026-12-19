@@ -1,5 +1,6 @@
 #include <kamek.hpp>
 #include <MarioKartWii/Kart/KartLink.hpp>
+#include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <Network/RemoteKarts.hpp>
 #include <Network/RaceSendRate.hpp>
@@ -38,6 +39,7 @@ static const float mostChange = 5.0f; //units
 //the 3 spare bytes: the mark, the number mixed with ageCheck, the number. DirectJoin/LateJoin.cpp's pages have the marks 0xB0 to 0xBF
 static const u8 ageMark = 0xD5; //+1, +2: from a console that asks for fewer packets (GetLoopSlowness, RaceSendRate.cpp)
 static const u8 ageCheck = 0x5A;
+static const u8 noAgeCheck = 0xA5; //instead of it: there is no number yet, only what the console asks for
 
 struct Arrival { //of one player's packets: our frame counter minus the packet's timer, when the game takes it
     s32 usual; //on average, in whole frames: changed only when the average has really moved
@@ -54,18 +56,29 @@ struct Step { //what a player's kart was last moved by towards where it should b
     u32 frame;
 };
 static Step lastSteps[12];
-static u32 frames = 0;
+static volatile u32 frames = 0;
 static s32 timerOffset = 0; //our frame counter minus our own packets' timer
 static bool hasTimer = false; //this console races (one that watches has no timer)
 
+static volatile u32 framesSinceStart = 0; //volatile: the network thread reads it
 u32 GetRaceFrames() { return frames; }
-static void CountFrame() { ++frames; }
+u32 GetFramesSinceStart() { return framesSinceStart; }
+static void CountFrame() {
+    ++frames;
+    const Raceinfo* raceinfo = Raceinfo::sInstance;
+    const bool hasStarted = raceinfo != nullptr && raceinfo->timerMgr != nullptr && raceinfo->stage >= RACESTAGE_RACE;
+    framesSinceStart = hasStarted ? raceinfo->timerMgr->raceFrameCounter : 0;
+}
 static RaceFrameHook countFrame(CountFrame);
+
+static void LeaveRace() { framesSinceStart = 0; } //every change of the game's section: the vote after a race, too
+static SectionLoadHook leaveRace(LeaveRace);
 
 static void ForgetArrivals() {
     memset(arrivals, 0, sizeof(arrivals));
     memset(lastSteps, 0, sizeof(lastSteps));
     hasTimer = false;
+    framesSinceStart = 0;
 }
 static RaceLoadHook forgetArrivals(ForgetArrivals);
 
@@ -76,7 +89,8 @@ void AddPacketAge(PulRH1& packet, u8 destAid) {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     for(u32 playerId = 0; playerId < 12; ++playerId) {
         if(controller->aidsBelongingToPlayerIds[playerId] != destAid) continue;
-        if(!arrivals[playerId].isKnown) return;
+        const bool isKnown = arrivals[playerId].isKnown; //a slow console may have old packets to go through first: it asks for fewer before that
+        if(!isKnown && GetLoopSlowness() == 0) return;
         //the host of a friend room has a page for a late joiner there (LateJoin.cpp, FillRaceHeader): one in four makes room, at random as
         //only every few frames' header goes out. Three in four while the host asks for fewer packets: they all have to hear of it
         pick = pick * 1664525 + 1013904223;
@@ -84,7 +98,7 @@ void AddPacketAge(PulRH1& packet, u8 destAid) {
         if(controller->roomType == RKNet::ROOMTYPE_FROOM_HOST && (pick >> 16 & 3) > most) return;
         const u8 age = static_cast<u8>(arrivals[playerId].usual - timerOffset);
         packet.unknown_0x25[0] = static_cast<u8>(ageMark + GetLoopSlowness());
-        packet.unknown_0x25[1] = age ^ ageCheck;
+        packet.unknown_0x25[1] = age ^ (isKnown ? ageCheck : noAgeCheck);
         packet.unknown_0x25[2] = age;
         return;
     }
@@ -99,8 +113,10 @@ static void ReadPacketAge(Arrival& arrival, u8 aid) {
     const RKNet::PacketHolder<RKNet::RACEHEADER1Packet>* holder = controller->splitReceivedRACEPackets[buffer][aid]->GetPacketHolder<RKNet::RACEHEADER1Packet>();
     if(holder == nullptr || holder->packet == nullptr || holder->packetSize < sizeof(RKNet::RACEHEADER1Packet)) return;
     const u8* spare = holder->packet->unknown_0x25;
-    if(spare[0] < ageMark || spare[0] > ageMark + 2 || (spare[1] ^ ageCheck) != spare[2]) return;
+    const u8 check = spare[1] ^ spare[2];
+    if(spare[0] < ageMark || spare[0] > ageMark + 2 || (check != ageCheck && check != noAgeCheck)) return;
     SetConsoleSlowness(aid, spare[0] - ageMark);
+    if(check == noAgeCheck) return;
     arrival.told = spare[2];
     arrival.isTold = true;
 }

@@ -10,8 +10,10 @@ namespace Network {
 //they get here goes into its spare bytes, so that both know how long the way between them is (RemoteKarts.cpp)
 void AddPacketAge(PulRH1& packet, u8 destAid);
 
-//Counts on through every frame of every race (RaceSendRate.cpp: whether the race runs at its pace)
+//For RaceSendRate.cpp's look at the network loop: frames of all races so far, counting on from one to the next, the time before the start
+//included; and the frames since this race's start, 0 before it
 u32 GetRaceFrames();
+u32 GetFramesSinceStart();
 
 }//namespace Network
 }//namespace Pulsar
