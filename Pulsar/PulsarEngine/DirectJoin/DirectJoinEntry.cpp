@@ -28,6 +28,7 @@
 
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/DirectJoinUI.hpp>
+#include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/Net/Broadcast.hpp>
 #include <Network/OnlineMode.hpp>
 #include <runtimeWrite.hpp>
@@ -109,7 +110,12 @@ static bool TryUpgradeOfflineProfile() {
 
     if (!DWC::CheckUserData(userData) || userData->gsProfileId == 0) {
         DWC::CreateUserData(userData, 0x524D434A); // 'RMCJ'
-        userData->gsProfileId = 0x60000000 | (static_cast<u32>(OS::GetTime()) & 0x0FFFFFFF);
+        // Not in the pack this comes from: one made-up number per license for as long as the game runs. This ran again at every login
+        // (the check above fails on what it writes: DWC's own checksum is over the bytes the other way round), so a console that left
+        // a room came back as somebody else, and its points from before the late join (DirectJoin/LateJoin.cpp) were not found
+        static u32 madeUpIds[4];
+        if (madeUpIds[id] == 0) madeUpIds[id] = 0x60000000 | (static_cast<u32>(OS::GetTime()) & 0x0FFFFFFF);
+        userData->gsProfileId = madeUpIds[id];
         userData->crc32 = ComputeCRC32(reinterpret_cast<const u8*>(userData), 0x3C);
         return true; 
     }
@@ -223,6 +229,10 @@ static void FriendRoomWaitingAfterControlUpdate(Pages::FriendRoomWaiting* page) 
             s_retryTimer = 0;
         }
     }
+
+    // Not in the pack this comes from: late join (LateJoin.hpp), for Retro WFC's friend rooms too. A guest let into a room whose race
+    // is under way goes on to watch that race, where the game's update would open the room's lobby
+    if (LateJoin::HandleWaitingPage(*page)) return;
 
     page->FriendRoomWaiting::AfterControlUpdate();
 }

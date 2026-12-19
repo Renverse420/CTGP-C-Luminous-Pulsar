@@ -27,6 +27,7 @@
  */
  
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/DirectSecurity.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <DirectJoin/Net/TableReporter.hpp>
@@ -138,9 +139,19 @@ void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
             if ((packet.flags & CONTROL_FLAG_WORLDWIDE) != 0) return;  // somebody looking for a worldwide room: not this friend room
             if (mode != MODE_HOST || (stage != STAGE_HOST_READY && stage != STAGE_IN_ROOM)) return;
             const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
-            const u32 groupId = (mc != nullptr) ? mc->groupId : 0;
-            OS::Report("DJ: HELLO from %08x:%d pid=%08x\n", srcIp, srcPort, packet.pid);
-            SendControl(srcIp, srcPort, ControlPacket::HELLO_ACK, groupId, srcIp, srcPort);
+            u32 groupId = (mc != nullptr) ? mc->groupId : 0;
+            // Not in the pack this comes from: late join (LateJoin.hpp). A room whose races have started says so, and gives its group id (what
+            // a guest needs to come in) only while a race can be joined, and only to a build that knows what to do then. Anybody else is
+            // answered as before the room was open, and keeps asking: an older build would walk into the race as if into the room
+            u16 flags = stage == STAGE_IN_ROOM ? LateJoin::GetHelloFlags() : 0;
+            if (flags != 0) {
+                const bool knowsLateJoin = (packet.flags & CONTROL_FLAG_LATEJOIN) != 0;
+                if (!knowsLateJoin) flags = 0;
+                if (!knowsLateJoin || (flags & CONTROL_FLAG_JOINABLE) == 0) groupId = 0;
+            }
+            // (someone waiting for a race asks 3 times a second: only the answers that let somebody in are logged)
+            if (groupId != 0) OS::Report("DJ: HELLO from %08x:%d pid=%08x flags=%x\n", srcIp, srcPort, packet.pid, flags);
+            SendControl(srcIp, srcPort, ControlPacket::HELLO_ACK, groupId, srcIp, srcPort, flags);
             break;
         }
         case ControlPacket::HELLO_ACK: {
@@ -158,11 +169,18 @@ void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
                 return;
             }
             if (!hostSeen) {
-                OS::Report("DJ: HELLO_ACK host=%08x:%d pid=%08x group=%08x us=%08x:%d\n", srcIp, srcPort, packet.pid,
-                           packet.groupId, packet.ipA, packet.portA);
+                OS::Report("DJ: HELLO_ACK host=%08x:%d pid=%08x group=%08x us=%08x:%d flags=%x\n", srcIp, srcPort, packet.pid,
+                           packet.groupId, packet.ipA, packet.portA, packet.flags);
             }
             hostSeen = true;
-            if (packet.groupId == 0) return;  // keep probing; UI shows "waiting for host"
+            // Late join (LateJoin.hpp): where the host's room is. A racing room is asked until one of its races can be joined (the host
+            // gives its group id then), or until it is back in its lobby
+            const u16 phase = packet.flags & CONTROL_FLAGS_ROOM_PHASE;
+            hostFlags = phase;
+            if (packet.groupId == 0) return;  // keep probing; UI shows "waiting for host", or that the room is racing
+            if ((phase & CONTROL_FLAG_IN_GP) != 0 && (phase & CONTROL_FLAG_JOINABLE) == 0) return;  // (a group id without a way in: not this build's host)
+            lateJoin = (phase & CONTROL_FLAG_IN_GP) != 0;
+            if (lateJoin) OS::Report("DJ: the room is racing, joining its race (flags %x)\n", phase);
             hostPid = packet.pid;
             hostGroupId = packet.groupId;
             hostIp = srcIp;

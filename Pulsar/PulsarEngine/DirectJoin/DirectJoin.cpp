@@ -27,6 +27,7 @@
  */
  
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/JoinCode.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <DirectJoin/Net/Reachability.hpp>
@@ -96,6 +97,9 @@ void Mgr::Reset() {
     traversalHostIp = 0;
     traversalHostPort = 0;
     traversalAnswerMs = 0;
+    hostFlags = 0;
+    lateJoin = false;
+    LateJoin::Reset();
     wwSearching = false;
     wwSelfIp = 0;
     wwSelfPort = 0;
@@ -176,6 +180,8 @@ void Mgr::SetJoinTarget(u32 ip, u32 variant) {
     hostIp = ip;
     codeIp = ip;  // hostIp moves to where the host answers from: this one stays (IsHostAddress)
     helloSent = false;
+    hostFlags = 0;  // another room: what the last one's host said about its races doesn't count
+    lateJoin = false;
     portVariant = static_cast<u16>(variant);
     hostPort = HOST_PORT_BASE + portVariant;
     // A host on our own subnet is reached via its beacon address instead (the public IP
@@ -324,8 +330,9 @@ void Mgr::Update() {
                     OS::Report("DJ: probing pub=%08x lan=%08x own=%08x port=%d\n", hostIp, hostLanIp, lanIp,
                                HOST_PORT_BASE + portVariant);
                 }
-                SendControl(hostIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO);
-                if (hostLanIp != 0) SendControl(hostLanIp, hostPort, ControlPacket::HELLO);
+                // CONTROL_FLAG_LATEJOIN: this build can come into a race under way (LateJoin.hpp), which a racing room's host has to know
+                SendControl(hostIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
+                if (hostLanIp != 0) SendControl(hostLanIp, hostPort, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
                 // The code carries the host's PUBLIC address, which a router won't hairpin
                 // when the host is behind the same NAT - and two Dolphin instances on one
                 // PC share one address entirely (where the beacon can't help either: the
@@ -333,14 +340,14 @@ void Mgr::Update() {
                 // address reaches a host on the same machine directly; a stray answer from
                 // a different room is fenced off by the roomKey in the HELLO exchange.
                 if (lanIp != 0 && lanIp != hostLanIp) {
-                    SendControl(lanIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO);
+                    SendControl(lanIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
                 }
                 // Where the room server sees the host, which also had the host punch toward us: its
                 // router may have given its game socket another public port than the code's
                 const u32 serverSeenIp = traversalHostIp;
                 const u16 serverSeenPort = traversalHostPort;
                 if (serverSeenIp != 0 && (serverSeenIp != hostIp || serverSeenPort != HOST_PORT_BASE + portVariant)) {
-                    SendControl(serverSeenIp, serverSeenPort, ControlPacket::HELLO);
+                    SendControl(serverSeenIp, serverSeenPort, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
                 }
             }
             TraversalGuestTick();
@@ -348,7 +355,9 @@ void Mgr::Update() {
             // moved us to STAGE_GUEST_READY while this frame was blocked in SendControl.
             // Once the host has answered at all we're only waiting for it to open its room,
             // which is a person pressing A - give that a much longer leash.
-            const u32 timeout = hostSeen ? HELLO_ROOM_TIMEOUT_FRAMES : HELLO_TIMEOUT_FRAMES;
+            // A room that is racing (late join, LateJoin.hpp) is waited for until one of its races can be joined, or its races end
+            const bool isHostRacing = (hostFlags & CONTROL_FLAG_IN_GP) != 0;
+            const u32 timeout = !hostSeen ? HELLO_TIMEOUT_FRAMES : (isHostRacing ? HELLO_GP_TIMEOUT_FRAMES : HELLO_ROOM_TIMEOUT_FRAMES);
             if (stage == STAGE_HELLO && stageFrames > timeout) {
                 failReason = hostSeen ? FAIL_HOST_ROOM_CLOSED : FAIL_HOST_UNREACHABLE;
                 stage = STAGE_FAILED;

@@ -322,7 +322,7 @@ kmCall(0x800e918c, ProcessSynWhileBusy);
 // for that (and the other way round after the race). A guest's request is one message to the host, but DWC only sends
 // it while it waits (CL_WAITING). Here guests can be busy connecting to each other for a minute after a newcomer:
 // nobody could start until they were done. It doesn't matter for the request, so send it in between all the same.
-static BOOL RequestSuspendMatchWhileBusy(BOOL suspend) {
+BOOL RequestSuspendMatchWhileBusy(BOOL suspend) {
     DWC::MatchControl* mc = DWC::MatchControl::sInstance;
     if (!(Mgr::IsGuest() || Mgr::IsWorldwide()) || mc == nullptr || mc->inMeshMaking == 0) return DWC::DWC_RequestSuspendMatchAsync(suspend);
     const DWC::MatchState state = mc->state;
