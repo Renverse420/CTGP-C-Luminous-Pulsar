@@ -18,10 +18,15 @@ for one sent and 3 ms for one received, some 400 a second together. The distance
 didn't bring the karts any closer (RemoteKarts.cpp makes up for the time between them). A console that still can't keep up (its loop misses half
 of the refreshes) sends half as often and asks the others for half as many, and if that isn't enough (it misses four of five), a quarter: in a
 full room as many as the game had.
-Outside a race and until it starts, half as many do: nobody uses positions there, and a slow console would have them all to go through at the start
+Outside a race and until it starts, half as many do: nobody uses positions there, and a slow console would have them all to go through at the start.
+Whoever joins is first connected to the host only. Until it has a connection to this console too (some seconds in a big room), the game's
+DWCi_SendUnreliable sends its packets to the host, which sends them on: one more packet for the host to get and one more to send, from everyone
+for every newcomer. With six joining a race of six, its loop got up to 440 packets in a second and stood still for as long. So a quarter for those,
+as many as the game sent
 */
 
 extern "C" u32 VIGetRetraceCount(void);
+extern "C" const void* DWCi_GetGT2Connection(u8 aid); //800d2900 this console's own connection to that one
 
 namespace Pulsar {
 namespace Network {
@@ -40,14 +45,14 @@ u32 GetLoopSlowness() { return loopSlowness; }
 void SetConsoleSlowness(u8 aid, u32 slowness) { if(aid < 12) consoleSlowness[aid] = static_cast<u8>(slowness); }
 
 //The network thread, once per pass: every 2 s, how many refreshes the loop had no pass for. Only while the race itself goes on (slowly, too):
-//while something loads, the network thread has to wait anyway
-static void CheckLoop(u32 retraces) {
-    static u32 passes = 0, startRetraces = 0, startFrames = 0, askedAt = 0;
+//while something loads, the network thread has to wait anyway. And only while nobody joins or leaves: connecting a newcomer keeps any loop busy
+static void CheckLoop(u32 retraces, u32 targets) {
+    static u32 passes = 0, startRetraces = 0, startFrames = 0, startTargets = 0, askedAt = 0;
     ++passes;
     const u32 refreshes = retraces - startRetraces;
-    if(refreshes < 120) return;
+    if(refreshes < 120 && targets == startTargets) return;
     const u32 raceFrames = GetRaceFrames();
-    const bool isRacing = (raceFrames - startFrames) * 2 > refreshes;
+    const bool isRacing = targets == startTargets && (raceFrames - startFrames) * 2 > refreshes;
     //a second time only once the first has had its effect: the others hear of it from the race's start on (they don't use packets before), and what
     //had piled up until then has to be gone through
     if(isRacing && loopSlowness == 0 && passes * 2 < refreshes) {
@@ -57,6 +62,7 @@ static void CheckLoop(u32 retraces) {
     else if(isRacing && loopSlowness == 1 && passes * 5 < refreshes && GetFramesSinceStart() > 480 && raceFrames - askedAt > 480) loopSlowness = 2;
     startRetraces = retraces;
     startFrames = raceFrames;
+    startTargets = targets;
     passes = 0;
 }
 
@@ -64,9 +70,9 @@ static void CheckLoop(u32 retraces) {
 static void SendRACEPackets(RKNet::Controller* self) {
     static u32 lastTurns[12];
     const u32 retraces = VIGetRetraceCount();
-    CheckLoop(retraces);
     const RKNet::ControllerSub& sub = self->subs[self->currentSub];
     const u32 targets = sub.availableAids & ~(1 << sub.localAid);
+    CheckLoop(retraces, targets);
     u32 opponents = 0;
     for(u32 aids = targets; aids != 0; aids >>= 1) opponents += aids & 1;
     if(opponents == 0) loopSlowness = 0;
@@ -81,6 +87,7 @@ static void SendRACEPackets(RKNet::Controller* self) {
         }
         u32 halvings = consoleSlowness[aid];
         if(halvings < least) halvings = least;
+        if(halvings < 2 && DWCi_GetGT2Connection(aid) == nullptr) halvings = 2; //it goes by way of the host
         const u32 turn = (retraces + slot) / (distance << halvings); //a new one every "distance" refreshes, not for everyone at once
         ++slot;
         if(turn == lastTurns[aid]) continue;
