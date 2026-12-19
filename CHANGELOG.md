@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-19: Luminous Redux Betas 114 to 120
+
+### Online play
+- **Less lag in online races** (Betas 116 and 117), on Retro WFC and Direct Connection, for karts and bikes:
+  - Every opponent gets this console's position and items 30 times a second in a room of up to 4, 20 times with 5 to 7 players, 15 with 8 or 9, and 12 with 10 to 12. The game sent about 3 a second in a full room. A console that can't keep up asks the others for fewer (`Network/RaceSendRate.cpp`).
+  - The other players are shown where they should be now, from the measured way between the two consoles, instead of where they were (`Network/RemoteKarts.cpp`). Players on older betas can still race in the same room.
+  - Measured with 12 Dolphins in one Direct Connection room (160 ms ping, 2% of the packets lost), Beta 115 against Beta 117: 159 units from the real place instead of 677 (a kart is about 280 long), 5 ms late instead of 147, items after 0.16 s instead of 0.32 s.
+- **High pings** (Beta 120): the others are moved on by up to 300 ms instead of 130, and keep turning meanwhile. In rooms of 12 with random pings, with 150 ms or more between two players: 146 to 290 units from the real place, depending on the ping, instead of 751 to 1115.
+- **Joining players no longer slow the host** (Beta 118). Until a newcomer is connected to everyone, the others' packets for it go by way of the host: it gets fewer of them until then.
+- **A closed game no longer breaks up the room** (Beta 118): when a player's Dolphin was closed, the others could close the connections to each other (`Network/ClosedPorts.cpp`). Only the player who left drops out now.
+- **Worldwide rooms no longer hang after a race** (Beta 120): the room could wait forever for one console's answer. Friend rooms had this fix already.
+- **Korean disc**: no more crash after every worldwide race (Beta 117), and network errors are shown instead of the game waiting on (Beta 119).
+
+### Race HUD
+- In battles, the teams' score is right under the **MKW-SP speedometer** (Beta 114). They overlapped before.
+
+### Menus and settings
+- **HUD Colors** also color the borders of the main menu's buttons (Beta 115).
+
 ## 2026-12-16 to 2026-12-18: Luminous Redux Betas 90 to 113
 
 ### In-game updater
