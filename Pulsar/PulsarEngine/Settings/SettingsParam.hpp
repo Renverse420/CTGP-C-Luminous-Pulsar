@@ -138,7 +138,8 @@ enum SettingsMove {
 
 //The same once-per-file changes in a second byte (SettingsMove's bits are all used): Mgr::MoveSettings
 enum SettingsMove2 {
-    SETTINGSMOVE2_PACKMUSIC = 1 << 0 //Pack Music (SETTINGRACE_RADIO_OLDBRSTM) turned on once in Beta 98, when it became on by default; no setting since Beta 99
+    SETTINGSMOVE2_PACKMUSIC = 1 << 0, //Pack Music (SETTINGRACE_RADIO_OLDBRSTM) turned on once in Beta 98, when it became on by default; no setting since Beta 99
+    SETTINGSMOVE2_TROPHYFILES = 1 << 1 //the trophies written once into the ghost folders' Trophy.pul (Beta 100): Mgr::MoveTrophiesToFiles
 };
 
 enum ExtendedTeams {
