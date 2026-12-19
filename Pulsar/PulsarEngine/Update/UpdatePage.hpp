@@ -16,7 +16,8 @@ menu opens it when there is something to say, the license page's button (License
     the news        Download, Not Now        (only OK if this pack can't download the beta); since Beta 103, when the player missed several betas, what changed
                     in each of them on a page of its own (Client::GetOlder), with two small arrow buttons at the window's sides
     the progress    Cancel
-    how it ended    Restart Now and Later, with a countdown to the restart (Restart), or only OK where the game can't restart itself; Try Again and Close if it didn't work
+    how it ended    a countdown to the restart (Restart) with Restart Now, which only skips the wait: no Later (2026-12-17, the user's wish), B does nothing;
+                    only OK where the game can't restart itself; Try Again and Close if it didn't work
 It also says when an update didn't start, so that the pack itself is running again (Status in UpdateState.hpp).
 */
 class UpdatePage : public Page {
@@ -49,7 +50,7 @@ private:
     };
     void Show(View view);
     void StartCheck();
-    void ShowReady(bool isCounting);
+    void ShowReady();
     void UpdateRestart();
     void ShowProgress();
     void SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info); //0: without it
@@ -75,9 +76,7 @@ private:
     u32 viewFrames; //since the view came up
     bool isClosing;
     bool isCheck; //the license page opened it
-    bool isCounting; //to the restart
     bool isRestartWanted;
-    bool isLeaving; //Later: as soon as the preparation is over
     static bool isNoStartTold;
     static bool isCheckWanted; //by the one who opens this page now
 };

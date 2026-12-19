@@ -60,7 +60,7 @@ void UpdatePage::OpenCheck(Page& page) {
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isCounting(false), isRestartWanted(false), isLeaving(false) {
+UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isRestartWanted(false) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -280,8 +280,8 @@ void UpdatePage::Show(View view) {
             break;
         case VIEW_RESTART:
             info.intToPass[0] = restartSeconds;
-            this->SetText(this->isCounting ? BMG_UPDATE_RESTARTIN : BMG_UPDATE_RESTART, info);
-            this->SetButtons(BMG_UPDATE_RESTARTNOW, BMG_UPDATE_LATER, &info);
+            this->SetText(BMG_UPDATE_RESTARTIN, info);
+            this->SetButtons(BMG_UPDATE_RESTARTNOW, 0, &info);
             break;
         case VIEW_RESTARTING:
             this->SetText(IsConsole() ? BMG_UPDATE_RESTARTING_CONSOLE : BMG_UPDATE_RESTARTING, info);
@@ -290,31 +290,27 @@ void UpdatePage::Show(View view) {
     }
 }
 
-//The new beta is there, and only has to be started: the game can do that itself, usually
-void UpdatePage::ShowReady(bool isCounting) {
-    this->isCounting = isCounting;
+//The new beta is there, and only has to be started: the game does that itself after a few seconds, usually, also when the window was opened by the check
+void UpdatePage::ShowReady() {
     this->isRestartWanted = false;
-    this->isLeaving = false;
     Restart::Prepare();
     this->Show(Restart::GetState() == Restart::STATE_FAILED ? VIEW_DONE : VIEW_RESTART);
 }
 
 void UpdatePage::UpdateRestart() {
     const Restart::State state = Restart::GetState();
-    if(state == Restart::STATE_READING && this->isLeaving) return;
-    if(this->isLeaving || (state != Restart::STATE_READING && state != Restart::STATE_READY)) {
+    if(state != Restart::STATE_READING && state != Restart::STATE_READY) {
         Restart::Release();
-        if(this->isLeaving) this->Close();
-        else this->Show(VIEW_DONE);
+        this->Show(VIEW_DONE);
         return;
     }
     const u32 seconds = this->viewFrames / 60;
-    if(this->isCounting && seconds >= restartSeconds) this->isRestartWanted = true;
+    if(seconds >= restartSeconds) this->isRestartWanted = true;
     if(this->isRestartWanted) {
         if(state == Restart::STATE_READY) this->Show(VIEW_RESTARTING);
         return;
     }
-    if(!this->isCounting || this->viewFrames % 60 != 0) return;
+    if(this->viewFrames % 60 != 0) return;
     wchar_t name[Client::nameMax + 1];
     Widen(name, shown.name);
     Text::Info info;
@@ -347,7 +343,7 @@ void UpdatePage::AfterControlUpdate() {
         if(Client::IsBusy() || this->viewFrames < 45) return; //long enough to read: the answer is usually there at once
         switch(Client::GetAnswer()) {
             case Client::ANSWER_NEWER:
-                if(Client::IsDownloaded()) this->ShowReady(false);
+                if(Client::IsDownloaded()) this->ShowReady();
                 else this->Show(VIEW_NEWS);
                 break;
             case Client::ANSWER_NEWEST: this->Show(VIEW_NEWEST); break;
@@ -365,7 +361,7 @@ void UpdatePage::AfterControlUpdate() {
         return;
     }
     switch(state) {
-        case Client::DOWNLOAD_DONE: this->ShowReady(true); break;
+        case Client::DOWNLOAD_DONE: this->ShowReady(); break;
         case Client::DOWNLOAD_NOSPACE: this->Show(VIEW_NOSPACE); break;
         case Client::DOWNLOAD_STOPPED: this->Close(); break;
         default: this->Show(VIEW_NOANSWER); break;
@@ -377,9 +373,9 @@ void UpdatePage::OnButtonClick(PushButton& button, u32 hudSlotId) {
     else this->Choose(button.buttonId == 0);
 }
 
-//B: what the second button does, or the only one
+//B: what the second button does, or the only one; nothing while the restart counts down
 void UpdatePage::OnBackPress(u32 hudSlotId) {
-    if(this->currentState == STATE_ACTIVE) this->Choose(this->buttons[1].isHidden);
+    if(this->currentState == STATE_ACTIVE && this->view != VIEW_RESTART) this->Choose(this->buttons[1].isHidden);
 }
 
 void UpdatePage::Choose(bool isFirst) {
@@ -390,9 +386,8 @@ void UpdatePage::Choose(bool isFirst) {
             else if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
             else this->Close();
             return;
-        case VIEW_RESTART:
-            if(isFirst) this->isRestartWanted = true;
-            else this->isLeaving = true;
+        case VIEW_RESTART: //Restart Now, the only button
+            this->isRestartWanted = true;
             return;
         case VIEW_RESTARTING:
             return;

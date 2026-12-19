@@ -335,7 +335,6 @@ enum BMG {
     BMG_UPDATE_NEWEST = 0x2e07,
     BMG_UPDATE_NOCHECK = 0x2e08,
     BMG_UPDATE_RESTARTIN = 0x2e09, //after a download: the game restarts by itself, in intToPass[0] seconds
-    BMG_UPDATE_RESTART = 0x2e0a, //downloaded before: when the player wants
     BMG_UPDATE_RESTARTING = 0x2e0b,
     BMG_UPDATE_RESTARTING_CONSOLE = 0x2e0c, //with what to do if the screen stays black
     BMG_UPDATE_DOWNLOAD = 0x2e10, //its buttons
@@ -345,7 +344,6 @@ enum BMG {
     BMG_UPDATE_TRYAGAIN = 0x2e14,
     BMG_UPDATE_CLOSE = 0x2e15,
     BMG_UPDATE_RESTARTNOW = 0x2e16,
-    BMG_UPDATE_LATER = 0x2e17,
     BMG_UPDATE_BUTTON = 0x2e18, //the license page's round button (Update/LicensePage), with this beta's name
     BMG_UPDATE_NEWS_PAGE = 0x2e19, //the news of a player who missed several betas: as BMG_UPDATE_NEWS, with the beta of the page (strings[4]), its number and how many (intToPass)
 
