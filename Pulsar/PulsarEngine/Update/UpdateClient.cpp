@@ -8,6 +8,7 @@
 #include <DirectJoin/DirectJoin.hpp>
 #include <Network/RSA.hpp>
 #include <Network/SHA256.hpp>
+#include <Update/CodeVersion.hpp>
 #include <Update/UpdateKey.hpp>
 #include <Update/UpdateStorage.hpp>
 #include <Update/UpdateClient.hpp>
@@ -166,7 +167,6 @@ static const u32 writeParts = 32; //written to the storage at once
 struct Work {
     u8 question[messageSize];
     u8 answer[answerSizeMax];
-    u8 file[0x40];
     u8 get[0x40];
     u8 stack[0x4000];
     u32 signature[RSANUMWORDS];
@@ -204,9 +204,12 @@ static volatile bool isStopAsked = false;
 static volatile bool isFinished = false; //the thread has closed everything and is about to end
 static volatile bool hasAnswer = false; //to the check: any, also that nothing is announced
 static volatile bool hasNews = false;
+static bool isByHand = false; //the check is the license page's: without an answer, the main menu's comes when it would have come
+static CheckState stateBefore = CHECK_WAITING;
 
 static u32 ownNumber = 0;
 static u32 newNumber = 0;
+static volatile u32 downloadedNumber = 0;
 static Client::News news;
 
 static volatile Client::DownloadState downloadState = Client::DOWNLOAD_NONE;
@@ -216,9 +219,15 @@ static volatile u32 downloadTotal = 0;
 static void SleepMs(u32 ms) { OSSleepTicks(static_cast<s64>(OS::GetTimerClock() / 1000) * ms); }
 static u32 GetMs() { return static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime())); }
 
-//This beta's number and name: the update's in use, or the pack's
-static bool ReadOwnVersion(Work& work) {
+//This beta's number and name: what the code says itself, else the update in use, else the pack. On the main thread, before the first check; only a build that never went into a
+//beta's zip reads the disc for it
+static bool ReadOwnVersion() {
     if(ownNumber != 0) return true;
+    if(codeVersion.number != 0) {
+        for(u32 i = 0; i < Client::nameMax; ++i) news.ownName[i] = codeVersion.name[i];
+        ownNumber = codeVersion.number;
+        return true;
+    }
     const State* active = Storage::GetActive();
     if(active != nullptr) {
         strncpy(news.ownName, active->name, Client::nameMax);
@@ -228,15 +237,16 @@ static bool ReadOwnVersion(Work& work) {
     const s32 entry = DVD::ConvertPathToEntryNum("/Binaries/Version.txt");
     DVD::FileInfo info;
     if(entry < 0 || !DVD::FastOpen(entry, &info)) return false;
-    const u32 size = info.length < sizeof(work.file) ? info.length : sizeof(work.file);
-    const s32 read = size == 0 ? -1 : DVD::ReadPrio(&info, work.file, (size + 31) & ~31, 0, 2);
+    alignas(0x20) u8 file[0x40];
+    const u32 size = info.length < sizeof(file) ? info.length : sizeof(file);
+    const s32 read = size == 0 ? -1 : DVD::ReadPrio(&info, file, (size + 31) & ~31, 0, 2);
     DVD::Close(&info);
     if(read < 0) return false;
 
     u32 at = 0, number = 0, length = 0;
-    for(; at < size && work.file[at] >= '0' && work.file[at] <= '9' && number < 100000; ++at) number = number * 10 + work.file[at] - '0';
-    while(at < size && (work.file[at] == '\r' || work.file[at] == '\n')) ++at;
-    for(; at < size && work.file[at] >= ' ' && work.file[at] < 0x7F && length < Client::nameMax; ++at) news.ownName[length++] = work.file[at];
+    for(; at < size && file[at] >= '0' && file[at] <= '9' && number < 100000; ++at) number = number * 10 + file[at] - '0';
+    while(at < size && (file[at] == '\r' || file[at] == '\n')) ++at;
+    for(; at < size && file[at] >= ' ' && file[at] < 0x7F && length < Client::nameMax; ++at) news.ownName[length++] = file[at];
     news.ownName[length] = '\0';
     if(length == 0) return false;
     ownNumber = number;
@@ -527,6 +537,7 @@ static Client::DownloadState StoreFiles(DownloadWork& work, const List& list, St
     NET::SHA1GetDigest(&sha1, state.sha1);
     if(!Storage::Use(state, *reinterpret_cast<State*>(ring))) return Client::DOWNLOAD_NOSPACE;
     Storage::CleanUp();
+    downloadedNumber = state.number;
     OS::Report("Pulsar: update: %s is ready for the next start\n", state.name);
     return Client::DOWNLOAD_DONE;
 }
@@ -596,9 +607,10 @@ static void Talk(Work& work, const char* host, u16 port) {
 
 static void* Run(void* arg) {
     Work& work = *static_cast<Work*>(arg);
+    if(job == JOB_CHECK) Storage::LogStart(ownNumber);
     const char* host;
     u16 port;
-    if(ReadOwnVersion(work) && DirectJoin::GetTraversalServer(host, port)) {
+    if(DirectJoin::GetTraversalServer(host, port)) {
         const bool isSuspended = NWC24SuspendScheduler() >= 0;
         if(WaitForConnection()) {
             const SOConfig config = { RKNetSOAlloc, RKNetSOFree };
@@ -629,13 +641,13 @@ static void Collect() {
     if(ended == nullptr) return;
     OSJoinThread(&ended->thread, nullptr);
     RKNetSOFree(0, ended, workSize);
-    if(job == JOB_CHECK) checkState = isStopAsked && !hasAnswer ? CHECK_WAITING : CHECK_OVER;
+    if(job == JOB_CHECK) checkState = hasAnswer ? CHECK_OVER : isByHand ? stateBefore : isStopAsked ? CHECK_WAITING : CHECK_OVER;
     job = JOB_NONE;
 }
 
 static bool StartThread(Job newJob, u32 size) {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
-    if(work != nullptr || job != JOB_NONE || controller == nullptr || controller->taskThread->isTaskExist()) return false; //the game's own network thread is at work
+    if(!ReadOwnVersion() || work != nullptr || job != JOB_NONE || controller == nullptr || controller->taskThread->isTaskExist()) return false; //the game's own network thread is at work
     Work* made = static_cast<Work*>(RKNetSOAlloc(0, size));
     if(made == nullptr) return false;
     isStopAsked = false;
@@ -651,13 +663,43 @@ static bool StartThread(Job newJob, u32 size) {
     return true;
 }
 
+bool Client::GetOwnName(wchar_t* name) {
+    const bool isKnown = ReadOwnVersion();
+    for(u32 i = 0; i <= nameMax; ++i) name[i] = static_cast<u8>(news.ownName[i]);
+    return isKnown;
+}
+
+u32 Client::GetOwnNumber() { return ReadOwnVersion() ? ownNumber : 0; }
+
 void Client::Update() {
     if(job != JOB_NONE && isFinished) Collect();
+}
+
+void Client::CheckOnce() {
+    Update();
     if(checkState != CHECK_WAITING || job != JOB_NONE) return;
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     if(controller == nullptr || controller->taskThread->isTaskExist()) return;
+    isByHand = false;
     checkState = StartThread(JOB_CHECK, sizeof(Work)) ? CHECK_RUNNING : CHECK_OVER;
 }
+
+bool Client::StartCheck() {
+    Update();
+    if(job == JOB_CHECK) return true;
+    hasAnswer = false;
+    hasNews = false;
+    newNumber = 0;
+    if(!StartThread(JOB_CHECK, sizeof(Work))) return false;
+    stateBefore = checkState;
+    isByHand = true;
+    checkState = CHECK_RUNNING;
+    return true;
+}
+
+Client::Answer Client::GetAnswer() { return !hasAnswer ? ANSWER_NONE : newNumber == 0 ? ANSWER_NEWEST : ANSWER_NEWER; }
+
+bool Client::IsDownloaded() { return downloadState == DOWNLOAD_DONE && newNumber != 0 && downloadedNumber == newNumber; }
 
 void Client::Stop() {
     if(work == nullptr) return;

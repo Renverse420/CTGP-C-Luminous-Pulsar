@@ -227,6 +227,49 @@ void Storage::CleanUp() {
     RKNetSOFree(0, block, sizeof(Block));
 }
 
+//---------------- the log ----------------
+
+//"2026-12-16 16:40 pack 92, running 93, loader 1, stored 93 for 92, starts 1, reached 2": for whoever looks into an update that isn't used (a player's console said "You have
+//Beta 92" after it had been updated to 93, 2026-12-16). The loader's number is a Status; stored and starts are what is in the folder now
+void Storage::LogStart(u32 running) {
+    static bool isLogged = false;
+    if(isLogged || !IsPossible()) return;
+    isLogged = true;
+    const s32 notes = Open(notesFile, false);
+    if(notes < 0) return; //nothing was ever downloaded
+    IOS::Close(notes);
+
+    static const s32 logMax = 0x2000; //about 90 starts, then it begins again
+    State* state = static_cast<State*>(RKNetSOAlloc(0, sizeof(State)));
+    if(state == nullptr) return;
+    alignas(0x20) Trial trial;
+    alignas(0x20) char line[0x80];
+    char stored[32], name[16];
+    GetRegionName(name, "State", GetRegion());
+    const s32 fd = Open(name, false);
+    const s32 size = fd < 0 ? fd : IOS::Read(fd, state, sizeof(State));
+    if(fd >= 0) IOS::Close(fd);
+    if(size < static_cast<s32>(State::headerSize) || state->magic != State::goodMagic) snprintf(stored, sizeof(stored), "nothing (%d)", size);
+    else snprintf(stored, sizeof(stored), "%d for %d", state->number, state->base);
+    RKNetSOFree(0, state, sizeof(State));
+    GetRegionName(name, "Try", GetRegion());
+    if(!ReadWhole(name, &trial, sizeof(Trial))) trial.starts = trial.reached = 99;
+    OS::CalendarTime time;
+    OS::TicksToCalendarTime(OS::GetTime(), &time);
+    const int length = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d pack %d, running %d, loader %d, stored %s, starts %d, reached %d\n", time.year, time.mon + 1, time.mday, time.hour,
+        time.min, GetPackVersion(), running, GetHandoff()->status, stored, trial.starts, trial.reached);
+    s32 log = Create("Log.txt");
+    if(log >= 0 && IOS::Seek(log, 0, IOS::SEEK_END) > logMax) {
+        IOS::Close(log);
+        Delete("Log.txt");
+        log = Create("Log.txt");
+    }
+    if(log < 0) return;
+    IOS::Write(log, line, length);
+    IOS::Close(log);
+    OS::Report("Pulsar: update: %s", line);
+}
+
 //---------------- the game's disc functions, while an update is in use ----------------
 
 static void WriteCode(u32 address, u32 instruction) {
@@ -316,18 +359,18 @@ static void NoteReached(void* howFar) {
     isTrialNoted = false;
 }
 
-//Every frame, until the main menu has been there for 2 seconds (or 2 seconds have passed since)
+//Every frame, until the main menu has been there for 2 seconds (or 2 seconds have passed since). With Boot To Retro WFC the game begins in the online menu, and a player can go without the
+//main menu for many starts: that one counts as much, or the loader would give up a good update
 static void OnFrame() {
     static u32 sectionFrames = 0, mainMenuFrames = 0;
     const SectionMgr* sectionMgr = SectionMgr::sInstance;
     if(sectionMgr == nullptr || sectionMgr->curSection == nullptr || System::sInstance == nullptr) return;
     ++sectionFrames;
-    if(isMainMenuReached) ++mainMenuFrames;
+    if(isMainMenuReached || sectionMgr->curSection->sectionId == SECTION_P1_WIFI) ++mainMenuFrames;
     const u32 now = mainMenuFrames >= 120 ? REACHED_MAINMENU : sectionFrames >= 180 ? REACHED_SECTION : REACHED_NOTHING;
-    if(now == reached) return;
+    if(now == reached || !System::sInstance->taskThread->Request(&NoteReached, reinterpret_cast<void*>(now), 0)) return; //the thread has too much to do: again in the next frame
     reached = now;
     if(now == REACHED_MAINMENU) WriteCode(kmRuntimeAddr(0x80009824), 0x4E800020); //blr, as it was
-    System::sInstance->taskThread->Request(&NoteReached, reinterpret_cast<void*>(now), 0);
 }
 
 kmRuntimeUse(0x8015e2b8); //DVD::FastOpen's end
