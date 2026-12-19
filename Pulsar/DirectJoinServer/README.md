@@ -17,6 +17,10 @@ host's profile id for that host, so somebody else could have a room's guests sen
 Since 2026-12-16 it also tells the games **which beta is the newest**, for the message in the pack's main menu, and gives them **that beta's files**, for the
 message's Download button (see "New betas" below).
 
+Since 2026-12-18 it serves **two packs**, Luminous Redux and CTGP Classic. Rooms and worldwides need nothing for that: a pack's games only meet its own (the
+room key, the worldwide pool). New betas do: each pack has its own announcements, files and key. A game says which pack it is in its questions (CTGP Classic's
+code sends 0x29C); every Luminous Redux game sends 0, as all of them did before, so they need no new code.
+
 Files here:
 
 | File | What it is |
@@ -24,7 +28,7 @@ Files here:
 | `djserver.py` | The server. Python 3.7 or newer, nothing else to install. |
 | `djserver.service` | Runs it as a service on Linux (systemd), restarting it if it stops. |
 | `check_server.py` | Tests a running server from any PC. |
-| `Announce Beta.bat` | Tells all players that a new beta is out, and uploads its files. Double-click it on the PC that has the key. |
+| `Announce Beta.bat` | Tells all players of one pack that a new beta is out, and uploads its files. It asks which pack (1 = Luminous Redux, 2 = CTGP Classic). Double-click it on the PC that has the keys. |
 | `announce.ps1` | What it runs, with more options (its first lines list them). |
 
 ## What you need
@@ -148,15 +152,24 @@ You have Beta 92.
 [ Download (688 KB) ]   [ Not Now ]
 ```
 
-**To announce one**, put the new beta where the players get it, then double-click `Announce Beta.bat`. It asks for the beta's number (it
-suggests the newest zip's) and for what changed (up to 5 lines of 32 characters), shows the message and who can download the beta in the game, and
-sends it all after a Yes. The games show it from their next start on, to everybody whose beta has a lower number. Nothing is announced by itself: a
-beta that was only zipped stays unannounced. The other things it can do:
+**To announce one**, put the new beta where the players get it, then double-click `Announce Beta.bat`. It asks which pack the beta is for:
+
+| Choice | Pack | Its betas (the zips it compares) | Its names | Its key |
+| --- | --- | --- | --- | --- |
+| 1 | Luminous Redux | `Desktop\Dolphin-x64\User\Load\Riivolution`, "Luminous Redux v2 Beta N.zip" | Beta N | `Documents\Luminous Update Key` |
+| 2 | CTGP Classic | `Desktop\CLASSIC\User\Load\Riivolution`, "CTGP Classic v5 Beta N.zip" | v5 Beta N | `Documents\CTGP Classic Update Key` |
+
+Then it asks for the beta's number (it suggests the newest zip's of that pack) and for what changed (up to 20 lines of 32 characters, 600 characters in all; the game
+shows 5 at a time, with arrows to turn the pages, and a line `---` begins the next page; games from before Beta 112 show the first 5 lines), shows the message
+and who can download the beta in the game, and sends it all after a Yes. The pack's games show it from their next start on, to everybody whose beta has a
+lower number; the other pack's games never see it. Nothing is announced by itself: a beta that was only zipped stays unannounced. The other things it can
+do (each with `-Pack Luminous` or `-Pack Classic`, else it asks):
 
 ```
-powershell -ExecutionPolicy Bypass -File announce.ps1 -Status       what the games are told now
-powershell -ExecutionPolicy Bypass -File announce.ps1 -Withdraw     no message any more
-powershell -ExecutionPolicy Bypass -File announce.ps1 -NoFiles      the message alone, without a download
+powershell -ExecutionPolicy Bypass -File announce.ps1 -Pack Classic -Status       what the games are told now
+powershell -ExecutionPolicy Bypass -File announce.ps1 -Pack Classic -Withdraw     no message any more
+powershell -ExecutionPolicy Bypass -File announce.ps1 -Pack Classic -NoFiles      the message alone, without a download
+powershell -ExecutionPolicy Bypass -File announce.ps1 -Pack Luminous -Link https://...   where the beta's zip is (100 characters at most)
 ```
 
 **What can be downloaded in the game:** the code, the texts and pictures (`RaceAssets.szs`, `UIAssets.szs`, `CommonAssets.szs`), `LumMenus.pul`, `Config.pul`,
@@ -168,7 +181,7 @@ without the Download button and need the zip, as before.
 `announce.ps1` finds this out by itself. It compares the beta's zip with the zips of the betas before it (in the Riivolution folder they were made in), so keep those zips there.
 
 **On the player's side:** the files don't go into the pack's folder, which the game can't write to in Dolphin, but next to its saved data: `LumRedux/Update` on the SD card with
-Riivolution, `Wii/shared2/Pulsar/LumRedux/Update` in Dolphin's user folder. The pack itself stays as it was. At its next start the game uses the new files in place of the pack's.
+Riivolution, `Wii/shared2/Pulsar/LumRedux/Update` in Dolphin's user folder (CTGP Classic: `ctgpclassic/Update`, `Wii/shared2/Pulsar/ctgpclassic/Update`). The pack itself stays as it was. At its next start the game uses the new files in place of the pack's.
 From Beta 96 on that start comes by itself: after the download the game counts down from 5 and starts again, with the pack in it. The player can also choose Restart Now or Later. (What
 counts is the beta that does the download: Beta 95 and older ones ask the player to close the game and start it again.) If a console's screen should stay black then, the player turns it off and
 starts the game as usual: the new beta is there. From then on the game no longer restarts itself on that console, and asks the player to do it. It remembers that in the file `Restart.pul` in that folder;
@@ -183,14 +196,16 @@ How it works:
   Without an answer the main menu says nothing. The files only come when the player chooses Download.
 - Which beta a pack is stands in its `Binaries/Version.txt`: its number, then its name. From Beta 95 on the code itself also has its number, and that is the one the player sees: it
   is right even when somebody replaced only `CodeR.pul`. The script that zips the betas writes both. A pack without either never asks.
-- The announcement and the list of files (with the SHA-256 of each) are **signed**. The games and the server only believe what was signed with the private key, which is only on
-  the pack's maker's PC (`Documents\Luminous Update Key`). So whoever runs the server, or sits between it and a player, can't make up a message or slip a file into anybody's game.
-  The public half of the key is in `PulsarEngine/Update/UpdateKey.hpp` and in `djserver.py`.
-- **Keep the private key safe.** Whoever has it can send any code to every player. Don't share it, and make a backup: `announce.ps1 -BackupKey <file>`, locked with a password you choose
-  (`-RestoreKey <file>` puts it back on a new PC). If it is lost, the betas already out can't be told about newer ones any more.
-- For another pack with its own server: `announce.ps1 -NewKey` makes a key, `-ShowKey` writes its public half for both files.
-- The server keeps the announcement and the files in `/var/lib/djserver` (the `StateDirectory` line in `djserver.service`): those of the newest beta and of the one before, for downloads
-  that are still running. Without that line it works too, but forgets them when it restarts; `announce.ps1` says so.
+- The announcement and the list of files (with the SHA-256 of each) are **signed**. The games and the server only believe what was signed with the pack's private key, which is only on
+  the pack's maker's PC (`Documents\Luminous Update Key`, `Documents\CTGP Classic Update Key`). So whoever runs the server, or sits between it and a player, can't make up a message or
+  slip a file into anybody's game, and one pack's key can't speak for the other pack. The public half of each key is in that pack's `PulsarEngine/Update/UpdateKey.hpp` and in
+  `djserver.py` (`UPDATE_KEY_N` Luminous Redux's, `CLASSIC_KEY_N` CTGP Classic's).
+- **Keep the private keys safe.** Whoever has one can send any code to every player of that pack. Don't share them, and make a backup of each: `announce.ps1 -Pack Classic -BackupKey <file>`,
+  locked with a password you choose (`-RestoreKey <file>` puts it back on a new PC). If one is lost, that pack's betas already out can't be told about newer ones any more.
+- For a third pack: an entry in `announce.ps1`'s `$packs` and in `djserver.py`'s packs (`PACK_NAMES`, `pack_key`, `RoomServer`), `announce.ps1 -Pack <it> -NewKey` makes its key,
+  `-ShowKey` writes its public half for both files.
+- The server keeps the announcements and the files in `/var/lib/djserver` (the `StateDirectory` line in `djserver.service`), CTGP Classic's in `/var/lib/djserver/classic` (`--classic`):
+  those of the newest beta and of the one before, for downloads that are still running. Without that line it works too, but forgets them when it restarts; `announce.ps1` says so.
 - It also keeps what every beta's announcement said, the last 40 (`news.bin.past`, since the server of Beta 103): a player who missed several betas sees what
   changed in each of them, page by page, with arrows next to the window (from Beta 103's game on). Nothing to do for that: each announcement is kept as it comes.
   A server from before it answers no such question, and the window shows only the newest beta's text, as before.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Direct Join room server (a "traversal server") for the Luminous Redux pack's Direct Join.
+Direct Join room server (a "traversal server") for the Luminous Redux and CTGP Classic packs' Direct Join.
 
 It introduces Direct Join hosts and guests to each other, so that nobody has to forward a port. A host registers
 its room code here. When a guest looks the code up, the server tells the guest where the host is and tells the
@@ -11,8 +11,10 @@ It also finds worldwide rooms (see "Worldwide rooms" below): a game that looks f
 join, and that console is told to expect it. The server only names consoles: who hosts a room, who is let in and
 the races themselves are the games' own business.
 
-And it tells the games which beta of the pack is the newest and what changed in it (see "News" below), for the message
-in their main menu, and gives them that beta's files (see "Releases" below), for the download button under it.
+And it tells the games which beta of their pack is the newest and what changed in it (see "News" below), for the message
+in their main menu, and gives them that beta's files (see "Releases" below), for the download button under it. Each pack
+has its own: announcements, files and the key they are signed with (PACKS below). Rooms and worldwides need nothing of the
+kind: a pack's games only meet its own already, by the room key and the worldwide pool.
 
 Needs Python 3.7 or newer and nothing else. Run: python3 djserver.py --port 47800
 
@@ -103,7 +105,8 @@ News: the newest beta, as the pack's maker announced it (announce.ps1). One UDP 
    5  u8  type      see below
    6  u16 length    how many bytes follow this header
    8  u32 nonce     a random number of the asker's, which the answer repeats
-  12  u32 zero
+  12  u32 pack      which pack's news and files (PACKS): 0 Luminous Redux (every game from before this field: they send 0),
+                    0x29C CTGP Classic. The answer repeats it; a question for a pack the server doesn't know gets none
 Types:
   1 ASK        game -> server: which beta is the newest? The question says nothing about the player or the game's own version
   2 NEWS       server -> game: the announcement follows
@@ -128,9 +131,10 @@ The announcement:
   20  the name ("Beta 92") and what changed, with a newline (10) between its lines: printable ASCII
   ..  the RSA signature (2048 bits, SHA-256, PKCS#1 v1.5) of everything before it: 256 bytes
 Whoever runs the server, or sits between it and a game, can't make up an announcement: the games check the signature themselves,
-with the public key in their code (PulsarEngine/Update/UpdateKey.hpp). The private key is only on the maker's PC.
+with the public key in their code (PulsarEngine/Update/UpdateKey.hpp), their own pack's. The private keys are only on the maker's PC.
 
-Releases: the files that make the newest beta out of an older one, as the maker's announce.ps1 uploaded them. The same header as News, and these types:
+Releases: the files that make the newest beta out of an older one, as the maker's announce.ps1 uploaded them. The same header as News (with
+its pack: each pack's release, files and passes are its own), and these types:
   7 ROOT      game -> server, 1024 bytes: which files are there?
   8 ROOTIS    server -> game: a pass (8 bytes) and the release's root, or only the pass if there is no release
   9 GET       game -> server, 64 bytes: the pass, a file's id (the first 16 bytes of its SHA-256), u32 the number of the part wanted
@@ -228,6 +232,32 @@ c3c37861891acb823e944ec99ab8eab37aa68d890505ca3a8768a35dfe8fd561
 1f5b468b61d0f74a3fa65b996a9b36405d13403084d9f04e269e3bf20c0ac071
 """.replace("\n", ""), 16)
 UPDATE_KEY_E = 65537
+# CTGP Classic's (announce.ps1 -Pack Classic -ShowKey), the same as in C:\pulsarcode_CTGPC's PulsarEngine/Update/UpdateKey.hpp
+CLASSIC_KEY_N = int("""
+c3e8ef529c8c09d04fa69000ce63cce264b0cb4de82fba7760f9f06288238bc8
+976d56e9a8b61d73e5d0bd8905dad31aacf651592fe7a57ba95093bcf42cfaf7
+1a9df4a6fc8eb32152baafed02fbe360270701210fcc738500b2fc66effef4a9
+39fc33079f707bf1b53db800f6bbc1e25f6e30595c93daabfbaf8f55eecdc810
+2f8d447a358e1ac7bc7938bd0ea66d85e5f3ac346b4495b4df034d35fb21b43a
+1552440d139458fb965fbefd2e36dce70bf27035c54098ca1ca2525631a515af
+8a06d4d49824db85097a7ea1004fc83e107fb1eece1d6f11f2a01c0e66c440db
+920f5d27e68bc4a921acaccb4167a9cb9c2d4340bd77e92da3c7c3e44c33b015
+""".replace("\n", ""), 16)
+
+# The packs, by the id in the last word of a news or file message's header (the games' UpdateClient.cpp serverPack; Luminous Redux's games
+# have none and send 0): their names, and the public key their announcements and releases are signed with (looked up when used)
+PACK_LUMINOUS, PACK_CLASSIC = 0, 0x29C
+PACK_NAMES = {PACK_LUMINOUS: "Luminous Redux", PACK_CLASSIC: "CTGP Classic"}
+
+
+def pack_key(pack):
+    return UPDATE_KEY_N if pack == PACK_LUMINOUS else CLASSIC_KEY_N
+
+
+def pack_tag(pack):
+    """For the log: nothing for Luminous Redux (as before), " (CTGP Classic)" for the other."""
+    return "" if pack == PACK_LUMINOUS else " (%s)" % PACK_NAMES[pack]
+
 
 log = logging.getLogger("djserver")
 
@@ -271,21 +301,22 @@ def public_endpoint(addr, claimed_ip, claimed_port):
     return (claimed, claimed_port or addr[1])
 
 
-def signature_fits(data, signature):
-    """Whether this is the RSA signature (PKCS#1 v1.5, SHA-256) of data, made with the private half of UPDATE_KEY_N."""
-    size = (UPDATE_KEY_N.bit_length() + 7) // 8
+def signature_fits(data, signature, pack=PACK_LUMINOUS):
+    """Whether this is the RSA signature (PKCS#1 v1.5, SHA-256) of data, made with the private half of the pack's key."""
+    key = pack_key(pack)
+    size = (key.bit_length() + 7) // 8
     value = int.from_bytes(signature, "big")
-    if len(signature) != size or value >= UPDATE_KEY_N:
+    if len(signature) != size or value >= key:
         return False
     digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(data).digest()
     expected = b"\x00\x01" + b"\xff" * (size - 3 - len(digest_info)) + b"\x00" + digest_info
-    return pow(value, UPDATE_KEY_E, UPDATE_KEY_N).to_bytes(size, "big") == expected
+    return pow(value, UPDATE_KEY_E, key).to_bytes(size, "big") == expected
 
 
 class Announcement:
     """What the pack's maker announced. Raises ValueError if the bytes are no announcement signed with the pack's key."""
 
-    def __init__(self, blob):
+    def __init__(self, blob, pack=PACK_LUMINOUS):
         if len(blob) < ANNOUNCEMENT.size:
             raise ValueError("too short")
         magic, form, zero, self.number, self.serial, name_length, text_length = ANNOUNCEMENT.unpack_from(blob)
@@ -299,7 +330,7 @@ class Announcement:
             raise ValueError("characters the game can't show")
         if self.number != 0 and name_length == 0:
             raise ValueError("no name")
-        if not signature_fits(blob[:end], blob[end:]):
+        if not signature_fits(blob[:end], blob[end:], pack):
             raise ValueError("not signed with the pack's key")
         self.blob, self.name, self.text = blob, name.decode("ascii"), text.decode("ascii")
 
@@ -308,19 +339,21 @@ class News:
     """The newest announcement and those of the betas before it (PAST), kept in files (the path, and the path + ".past": u16 size and the
     announcement, one after the other) so that they survive a restart of the server."""
 
-    def __init__(self, path):
+    def __init__(self, path, pack=PACK_LUMINOUS):
         self.path = path  # None: in memory only
+        self.pack = pack  # whose: its announcements are signed with that pack's key
+        self.tag = pack_tag(pack)
         self.current = None
         self.past = {}  # a beta's number -> its announcement (the newest one of it)
         if path is None:
             return
         try:
             with open(path, "rb") as file:
-                self.current = Announcement(file.read(NEWS_QUESTION))
+                self.current = Announcement(file.read(NEWS_QUESTION), pack)
         except FileNotFoundError:
             pass
         except (OSError, ValueError) as error:
-            log.warning("news: the kept announcement can't be used: %s", error)
+            log.warning("news%s: the kept announcement can't be used: %s", self.tag, error)
         try:
             with open(path + ".past", "rb") as file:
                 data = file.read()
@@ -328,31 +361,31 @@ class News:
             while at + 2 <= len(data):
                 size = struct.unpack_from(">H", data, at)[0]
                 try:
-                    old = Announcement(data[at + 2:at + 2 + size])
+                    old = Announcement(data[at + 2:at + 2 + size], pack)
                     if old.number:
                         self.past[old.number] = old
                 except ValueError as error:
-                    log.warning("news: a kept past announcement can't be used: %s", error)
+                    log.warning("news%s: a kept past announcement can't be used: %s", self.tag, error)
                 at += 2 + size
         except FileNotFoundError:
             pass
         except OSError as error:
-            log.warning("news: the past announcements can't be read: %s", error)
+            log.warning("news%s: the past announcements can't be read: %s", self.tag, error)
         if self.current is not None and self.current.number and self.current.number not in self.past:
             self.past[self.current.number] = self.current  # announced before the server kept them
 
     def take(self, blob):
         """A new announcement: 0, or why it is refused."""
         try:
-            new = Announcement(blob)
+            new = Announcement(blob, self.pack)
         except ValueError as error:
-            log.info("news: an announcement was refused: %s", error)
+            log.info("news%s: an announcement was refused: %s", self.tag, error)
             return NEWS_NOT_VALID
         if self.current is not None:
             if new.blob == self.current.blob:
                 return 0  # the same once more: the answer to the first one was lost
             if new.serial <= self.current.serial:
-                log.info("news: an announcement was refused: not newer than the one here")
+                log.info("news%s: an announcement was refused: not newer than the one here", self.tag)
                 return NEWS_NOT_NEWER
         self.current = new
         if new.number:  # what changed in it, for the players who miss it (PAST); taking the message away leaves them
@@ -361,7 +394,7 @@ class News:
                 self.past[new.number] = new
             for number in sorted(self.past)[:-PAST_MAX]:
                 del self.past[number]
-        log.info("news: %s", "%s is announced" % new.name if new.number else "nothing is announced any more")
+        log.info("news%s: %s", self.tag, "%s is announced" % new.name if new.number else "nothing is announced any more")
         self.keep()
         return 0
 
@@ -378,14 +411,14 @@ class News:
                     file.write(struct.pack(">H", len(blob)) + blob)
             os.replace(self.path + ".past.new", self.path + ".past")
         except OSError as error:
-            log.warning("news: the announcement is only kept until the server stops: %s", error)
+            log.warning("news%s: the announcement is only kept until the server stops: %s", self.tag, error)
             self.path = None
 
 
 class Release:
     """A beta's files, as its signed root says. The list is read once it is there (read_list). Raises ValueError if something is not as it should be."""
 
-    def __init__(self, blob):
+    def __init__(self, blob, pack=PACK_LUMINOUS):
         size = RELEASE_ROOT.size
         if len(blob) != size + 256:
             raise ValueError("not a release's root")
@@ -394,7 +427,7 @@ class Release:
             raise ValueError("not a release's root")
         if not RELEASE_LIST.size < self.list_size <= RELEASE_LIST.size + FILES_MAX * RELEASE_FILE.size:
             raise ValueError("the list is too long")
-        if not signature_fits(blob[:size], blob[size:]):
+        if not signature_fits(blob[:size], blob[size:], pack):
             raise ValueError("not signed with the pack's key")
         self.blob = blob
         self.wanted = {self.list_hash: self.list_size}  # SHA-256 -> size, of everything that belongs to it
@@ -426,8 +459,10 @@ class Upload:
 class Releases:
     """The release the games are given, and the one being uploaded. With a folder, both survive a restart."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, pack=PACK_LUMINOUS):
         self.folder = folder  # None: in memory only
+        self.pack = pack  # whose: its roots are signed with that pack's key
+        self.tag = pack_tag(pack)
         self.files = {}  # the first ID_SIZE bytes of a SHA-256 -> the file
         self.current = None
         self.offered = None
@@ -439,18 +474,18 @@ class Releases:
         try:
             os.makedirs(os.path.join(folder, "files"), exist_ok=True)
             with open(os.path.join(folder, "release.bin"), "rb") as file:
-                release = Release(file.read(4096))
+                release = Release(file.read(4096), pack)
         except FileNotFoundError:
             return
         except (OSError, ValueError) as error:
-            log.warning("release: the kept one can't be used: %s", error)
+            log.warning("release%s: the kept one can't be used: %s", self.tag, error)
             return
         try:
             if self.load(release):
                 raise ValueError("files are missing")
             self.current = release
         except (OSError, ValueError) as error:
-            log.warning("release: the kept one can't be used: %s", error)
+            log.warning("release%s: the kept one can't be used: %s", self.tag, error)
 
     def path(self, sha):
         return os.path.join(self.folder, "files", sha.hex())
@@ -486,9 +521,9 @@ class Releases:
             if self.current is not None and self.current.blob == blob:
                 return 0, []  # the same once more: the answer to the last one was lost
             try:
-                release = Release(blob)
+                release = Release(blob, self.pack)
             except ValueError as error:
-                log.info("release: an offer was refused: %s", error)
+                log.info("release%s: an offer was refused: %s", self.tag, error)
                 return NEWS_NOT_VALID, None
             if self.current is not None and release.serial <= self.current.serial:
                 return NEWS_NOT_NEWER, None
@@ -498,7 +533,7 @@ class Releases:
         try:
             missing = self.load(self.offered)
         except ValueError as error:
-            log.info("release: an offer was refused: %s", error)
+            log.info("release%s: an offer was refused: %s", self.tag, error)
             self.offered = None
             return NEWS_NOT_VALID, None
         if not missing:
@@ -542,13 +577,14 @@ class Releases:
                 file.write(data)
             os.replace(path + ".new", path)
         except OSError as error:
-            log.warning("release: only kept until the server stops: %s", error)
+            log.warning("release%s: only kept until the server stops: %s", self.tag, error)
             self.folder = None
 
     def take(self):
         """The offered release is complete: the games are given this one from now on. The files of the one before stay, for downloads that are running."""
         before, self.current, self.offered, self.uploads = self.current, self.offered, None, {}
-        log.info("release: the files of beta %d are here: %d, %d KB", self.current.number, len(self.current.wanted) - 1, sum(self.current.wanted.values()) >> 10)
+        log.info("release%s: the files of beta %d are here: %d, %d KB", self.tag, self.current.number, len(self.current.wanted) - 1,
+                 sum(self.current.wanted.values()) >> 10)
         if self.folder is not None:
             self.write(os.path.join(self.folder, "release.bin"), self.current.blob)
         kept = set(self.current.wanted) | (set(before.wanted) if before is not None else set())
@@ -561,7 +597,7 @@ class Releases:
                 if name not in names:
                     os.remove(os.path.join(self.folder, "files", name))
         except OSError as error:
-            log.warning("release: old files can't be deleted: %s", error)
+            log.warning("release%s: old files can't be deleted: %s", self.tag, error)
 
 
 class Room:
@@ -616,18 +652,22 @@ class RateLimiter:
 
 
 class RoomServer(asyncio.DatagramProtocol):
-    def __init__(self, ttl, max_rooms, limiter, news=None, releases=None):
+    def __init__(self, ttl, max_rooms, limiter, news=None, releases=None, classic_news=None, classic_releases=None):
         self.ttl = ttl
         self.max_rooms = max_rooms
         self.limiter = limiter
+        # each pack's announcements and release (the header's pack picks them); news and releases are Luminous Redux's, as before
         self.news = news if news is not None else News(None)
-        self.publish_limiter = RateLimiter(2.0, 10.0)  # for all addresses together: checking a signature takes time
         self.releases = releases if releases is not None else Releases(None)
+        self.packs = {PACK_LUMINOUS: (self.news, self.releases),
+                      PACK_CLASSIC: (classic_news if classic_news is not None else News(None, PACK_CLASSIC),
+                                     classic_releases if classic_releases is not None else Releases(None, PACK_CLASSIC))}
+        self.publish_limiter = RateLimiter(2.0, 10.0)  # for all addresses together, per pack: checking a signature takes time
         self.get_limiter = RateLimiter(2000.0, 500.0)  # a download's parts: about 2 MB a second for one address
         self.rooms = {}  # room code -> Room
         self.transport = None
         self.counts = {"registers": 0, "lookups": 0, "found": 0, "ignored": 0, "worldwide": 0, "introduced": 0,
-                       "refused": 0, "news": 0, "parts": 0}
+                       "refused": 0, "news": 0, "parts": 0, "classic news": 0, "classic parts": 0}
         self.owners = {}  # room code -> when the address it stands for last registered it
         self.max_owners = 200000
         self.seekers = {}  # (room key, pool, pid, the address it sends from) -> Seeker
@@ -856,89 +896,99 @@ class RoomServer(asyncio.DatagramProtocol):
 
     # --- news ---
 
-    def news_send(self, addr, ptype, nonce, content=b""):
-        self.transport.sendto(NEWS_HEADER.pack(NEWS_MAGIC, NEWS_VERSION, ptype, len(content), nonce, 0) + content, addr)
+    def news_send(self, addr, ptype, nonce, content=b"", pack=PACK_LUMINOUS):
+        self.transport.sendto(NEWS_HEADER.pack(NEWS_MAGIC, NEWS_VERSION, ptype, len(content), nonce, pack) + content, addr)
 
     def on_news(self, addr, data, now):
-        magic, version, ptype, length, nonce, _zero = NEWS_HEADER.unpack_from(data)
-        if magic != NEWS_MAGIC or version != NEWS_VERSION or length > NEWS_QUESTION - NEWS_HEADER.size:
+        magic, version, ptype, length, nonce, pack = NEWS_HEADER.unpack_from(data)
+        if magic != NEWS_MAGIC or version != NEWS_VERSION or length > NEWS_QUESTION - NEWS_HEADER.size or pack not in self.packs:
             self.counts["ignored"] += 1
             return
+        news, releases = self.packs[pack]
         if ptype == NEWS_ASK:
-            self.counts["news"] += 1
-            current = self.news.current
+            self.count_news(pack)
+            current = news.current
             if current is None or current.number == 0:
-                self.news_send(addr, NEWS_NONE, nonce)
+                self.news_send(addr, NEWS_NONE, nonce, pack=pack)
             else:
-                self.news_send(addr, NEWS_NEWS, nonce, current.blob)
+                self.news_send(addr, NEWS_NEWS, nonce, current.blob, pack)
         elif ptype == NEWS_PAST and length >= 4:
-            self.counts["news"] += 1
-            old = self.news.past.get(struct.unpack_from(">I", data, NEWS_HEADER.size)[0])
+            self.count_news(pack)
+            old = news.past.get(struct.unpack_from(">I", data, NEWS_HEADER.size)[0])
             if old is None:
-                self.news_send(addr, NEWS_NONE, nonce)
+                self.news_send(addr, NEWS_NONE, nonce, pack=pack)
             else:
-                self.news_send(addr, NEWS_NEWS, nonce, old.blob)
-        elif ptype == NEWS_PUBLISH and self.publish_limiter.allow("all", now):
-            why = self.news.take(data[NEWS_HEADER.size:NEWS_HEADER.size + length])
+                self.news_send(addr, NEWS_NEWS, nonce, old.blob, pack)
+        elif ptype == NEWS_PUBLISH and self.publish_limiter.allow(("all", pack), now):
+            why = news.take(data[NEWS_HEADER.size:NEWS_HEADER.size + length])
             if why == NEWS_NOT_NEWER:
-                self.news_send(addr, NEWS_REFUSED, nonce, struct.pack(">BI", why, self.news.current.serial))
+                self.news_send(addr, NEWS_REFUSED, nonce, struct.pack(">BI", why, news.current.serial), pack)
             elif why:
-                self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]))
+                self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]), pack)
             else:
-                self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if self.news.path is not None else 0]))
+                self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if news.path is not None else 0]), pack)
         elif ptype == ROOT:
-            release = self.releases.current
-            game_pass = self.releases.game_pass(addr[0], int(now // 3600))
-            self.news_send(addr, ROOTIS, nonce, game_pass + (release.blob if release is not None else b""))
-        elif ptype == OFFER and self.publish_limiter.allow("offer", now):
-            self.on_offer(addr, data[NEWS_HEADER.size:NEWS_HEADER.size + length], nonce)
+            release = releases.current
+            game_pass = releases.game_pass(addr[0], int(now // 3600))
+            self.news_send(addr, ROOTIS, nonce, game_pass + (release.blob if release is not None else b""), pack)
+        elif ptype == OFFER and self.publish_limiter.allow(("offer", pack), now):
+            self.on_offer(addr, data[NEWS_HEADER.size:NEWS_HEADER.size + length], nonce, releases, pack)
         else:
             self.counts["ignored"] += 1
+
+    def count_news(self, pack):
+        self.counts["news"] += 1
+        if pack == PACK_CLASSIC:
+            self.counts["classic news"] += 1
 
     # --- releases ---
 
-    def on_offer(self, addr, blob, nonce):
-        why, missing = self.releases.offer(blob)
+    def on_offer(self, addr, blob, nonce, releases, pack):
+        why, missing = releases.offer(blob)
         if why == NEWS_NOT_NEWER:
-            self.news_send(addr, NEWS_REFUSED, nonce, struct.pack(">BI", why, self.releases.current.serial))
+            self.news_send(addr, NEWS_REFUSED, nonce, struct.pack(">BI", why, releases.current.serial), pack)
         elif why:
-            self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]))
+            self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]), pack)
         elif missing:
             ids = b"".join(sha[:ID_SIZE] for sha in missing[:(NEWS_QUESTION - NEWS_HEADER.size - PASS_SIZE) // ID_SIZE])
-            self.news_send(addr, WANTED, nonce, self.releases.upload_pass + ids)
+            self.news_send(addr, WANTED, nonce, releases.upload_pass + ids, pack)
         else:
-            self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if self.releases.folder is not None else 0]))
+            self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if releases.folder is not None else 0]), pack)
 
     def on_get(self, addr, data, now):
-        magic, version, ptype, _length, nonce, _zero = NEWS_HEADER.unpack_from(data)
-        if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != GET or not self.get_limiter.allow(addr[0], now):
+        magic, version, ptype, _length, nonce, pack = NEWS_HEADER.unpack_from(data)
+        if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != GET or pack not in self.packs or not self.get_limiter.allow(addr[0], now):
             self.counts["ignored"] += 1
             return
+        releases = self.packs[pack][1]
         at = NEWS_HEADER.size
         game_pass, sha_id = data[at:at + PASS_SIZE], data[at + PASS_SIZE:at + PASS_SIZE + ID_SIZE]
         index = int.from_bytes(data[at + PASS_SIZE + ID_SIZE:at + PASS_SIZE + ID_SIZE + 4], "big")
-        if not self.releases.is_game_pass(addr[0], game_pass):
-            self.news_send(addr, GONE, nonce, bytes([GONE_PASS]))
+        if not releases.is_game_pass(addr[0], game_pass):
+            self.news_send(addr, GONE, nonce, bytes([GONE_PASS]), pack)
             return
-        file = self.releases.files.get(sha_id)
+        file = releases.files.get(sha_id)
         if file is None or index * PART_SIZE >= len(file):
-            self.news_send(addr, GONE, nonce, bytes([GONE_FILE]))
+            self.news_send(addr, GONE, nonce, bytes([GONE_FILE]), pack)
             return
         self.counts["parts"] += 1
-        self.news_send(addr, PART, nonce, struct.pack(">I", index) + file[index * PART_SIZE:(index + 1) * PART_SIZE])
+        if pack == PACK_CLASSIC:
+            self.counts["classic parts"] += 1
+        self.news_send(addr, PART, nonce, struct.pack(">I", index) + file[index * PART_SIZE:(index + 1) * PART_SIZE], pack)
 
     def on_put(self, addr, data):
-        magic, version, ptype, _length, nonce, _zero = NEWS_HEADER.unpack_from(data)
+        magic, version, ptype, _length, nonce, pack = NEWS_HEADER.unpack_from(data)
         at = NEWS_HEADER.size
         upload_pass, sha_id = data[at:at + PASS_SIZE], data[at + PASS_SIZE:at + PASS_SIZE + ID_SIZE]
-        if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != PUT or self.releases.upload_pass is None \
-                or not hmac.compare_digest(upload_pass, self.releases.upload_pass):
+        releases = self.packs[pack][1] if pack in self.packs else None
+        if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != PUT or releases is None or releases.upload_pass is None \
+                or not hmac.compare_digest(upload_pass, releases.upload_pass):
             self.counts["ignored"] += 1
             return
         index = int.from_bytes(data[at + PASS_SIZE + ID_SIZE:at + PASS_SIZE + ID_SIZE + 4], "big")
-        state = self.releases.put(sha_id, index, data[PUT_SIZE - PART_SIZE:])
+        state = releases.put(sha_id, index, data[PUT_SIZE - PART_SIZE:])
         if state is not None:
-            self.news_send(addr, HAVE, nonce, sha_id[:8] + struct.pack(">IB", index, state))
+            self.news_send(addr, HAVE, nonce, sha_id[:8] + struct.pack(">IB", index, state), pack)
 
     def sweep(self, now):
         for code in [code for code, room in self.rooms.items() if now - room.last_seen > self.ttl]:
@@ -953,15 +1003,23 @@ class RoomServer(asyncio.DatagramProtocol):
 
 async def serve(args):
     loop = asyncio.get_running_loop()
-    server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst), News(args.news or None), Releases(args.releases or None))
+    classic = args.classic or None  # CTGP Classic's announcements and files, in a folder of their own
+    if classic is not None:
+        try:
+            os.makedirs(classic, exist_ok=True)
+        except OSError as error:
+            log.warning("CTGP Classic's folder can't be made, its announcements and files are only kept until the server stops: %s", error)
+            classic = None
+    server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst), News(args.news or None), Releases(args.releases or None),
+                        News(os.path.join(classic, "news.bin") if classic else None, PACK_CLASSIC), Releases(classic, PACK_CLASSIC))
     transport, _ = await loop.create_datagram_endpoint(lambda: server, local_addr=(args.host, args.port))
     log.info("Direct Join room server listening on UDP %s:%d", args.host, args.port)
-    current = server.news.current
-    log.info("news: %s%s", "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
-             "" if server.news.path is not None else " (no --news file: an announcement is only kept until the server stops)")
-    release = server.releases.current
-    log.info("release: %s%s", "the files of beta %d are here" % release.number if release is not None else "no files to download",
-             "" if server.releases.folder is not None else " (no --releases folder: files are only kept until the server stops)")
+    for pack, (news, releases) in server.packs.items():
+        current, release, tag = news.current, releases.current, pack_tag(pack)
+        log.info("news%s: %s%s", tag, "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
+                 "" if news.path is not None else " (no file for it: an announcement is only kept until the server stops)")
+        log.info("release%s: %s%s", tag, "the files of beta %d are here" % release.number if release is not None else "no files to download",
+                 "" if releases.folder is not None else " (no folder for them: files are only kept until the server stops)")
     last_report = time.monotonic()
     try:
         while True:
@@ -972,10 +1030,11 @@ async def serve(args):
                 c = server.counts
                 hosting = sum(1 for s in server.seekers.values() if s.players >= 2)
                 log.info("rooms open %d, worldwide rooms %d, looking %d | last %d min: registers %d, lookups %d"
-                         " (found %d), worldwide messages %d (introductions %d), news asked %d, file parts sent %d, refused %d, ignored %d",
+                         " (found %d), worldwide messages %d (introductions %d), news asked %d (CTGP Classic %d), file parts sent %d (CTGP Classic %d),"
+                         " refused %d, ignored %d",
                          len(server.rooms), hosting, len(server.seekers) - hosting, round((now - last_report) / 60),
-                         c["registers"], c["lookups"], c["found"], c["worldwide"], c["introduced"], c["news"], c["parts"],
-                         c["refused"], c["ignored"])
+                         c["registers"], c["lookups"], c["found"], c["worldwide"], c["introduced"], c["news"], c["classic news"], c["parts"],
+                         c["classic parts"], c["refused"], c["ignored"])
                 for key in c:
                     c[key] = 0
                 last_report = now
@@ -996,6 +1055,8 @@ def main():
     parser.add_argument("--news", default=os.path.join(state, "news.bin") if state else "",
                         help="file that keeps the announced beta (default: news.bin in systemd's state directory; else none)")
     parser.add_argument("--releases", default=state, help="folder that keeps the newest beta's files (default: systemd's state directory; else none)")
+    parser.add_argument("--classic", default=os.path.join(state, "classic") if state else "",
+                        help="folder that keeps CTGP Classic's announced beta and files (default: classic in systemd's state directory; else none)")
     parser.add_argument("--verbose", action="store_true", help="log every room opened and closed")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
