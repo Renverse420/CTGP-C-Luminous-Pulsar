@@ -1,1 +1,82 @@
 CTGP Revolution Classic and Luminous Redux
+
+## Luminous Redux & CTGP Classic features
+
+- (AI) = made with AI
+- (Renverse) = made by Renverse
+- (Ported from ...) = brought over from someone else's work, original source credited
+
+### Online
+
+- Direct Connection: friend rooms without Retro WFC. The host shares a 12-digit room code, and no port forwarding is needed. (Ported from Optllizer's Pulsar pack, based on code by patchzy and Alex Chadwick; room server: AI)
+- Choose Retro WFC or Direct Connection from a popup, and switch between them without restarting. (AI)
+- Worldwides on Direct Connection: VS, Battle and Online TT. (AI)
+- Discord bot: shows Direct Connection worldwides, with each player's name, friend code and VR. (AI)
+- Protection on Direct Connection: checks against harmful data from other players (Ported from WiiLink's wfc-patcher-wii), and nobody can take over your room. (AI)
+- Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts. (AI)
+- Extended VR: VR goes up to 1,000,000. (Ported from Retro Rewind)
+- All online races are 150cc. (AI)
+- No disconnects for being idle. (Code by Bully, turned on with AI)
+- Settings button on the online voting screen. (AI)
+
+### Friend rooms
+
+- Closing the room opens the Host settings, with a Start button. (AI)
+- Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (AI; KO options and room worldwides from Optllizer's OptPack, added by Renverse)
+- "MODE: ..." bubble showing the host's game mode. (AI)
+- Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
+- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
+
+### Teams
+
+- Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
+- Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, with team attack on. (AI, modeled on Retro Rewind's battles without teams)
+- Balloons, battle points and team totals in your team's color. (AI)
+
+### In-game updater
+
+- The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
+- Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. (AI)
+- Check for Updates button on the license page, which also shows your beta. (AI)
+- Go back to the beta your pack came with. (AI)
+
+### Time Trials
+
+- Save states and item wheel, switched on in the pause menu. Runs that use them don't save a ghost or record. (Ported from mkw-sp)
+- Retry after a solo run races your best time's ghost. (AI)
+- Each beaten expert ghost's trophy is saved in its own file. (AI, same file format as Retro Rewind)
+- 295 expert ghosts, tested so they don't go out of sync. (Ghosts by their players; testing: AI)
+
+### Race HUD
+
+- Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
+- HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values. Can be turned off. (AI)
+- HUD Colors also color the minimap, the menu borders and buttons, and the cursor, and change right away. (AI)
+
+### Menus and settings
+
+- Cup Organizer: make your own cups in the game, with the tracks you want. (AI, inspired by CTGP Revolution's Cup/Course Organiser)
+- CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
+- My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures and music change without a restart. (AI)
+- Your own menu files win over the pack's. (AI)
+- Settings in 3 pages: Menu & Race, Other, HUD Colors. (AI)
+- Cup select with 5 columns. (AI)
+- New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
+- Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
+- Korean discs work, along with PAL, NTSC-U and NTSC-J. (AI)
+
+### Tracks and battles
+
+- Cups with fewer than 4 tracks work. (AI)
+
+### Fixes (all AI)
+
+- Crash after a Time Trial: on the first solo run, when starting a race right after one, and on Call of The Glassheart.
+- Times not saving on track variants.
+- Crash when the random button picked a track with a variant.
+- Crash in the worldwide battle vote.
+- The voting screen showing only one player in Extended Teams battles.
+- Direct Connection rooms of 3 or more dropping players.
+- Speedometer Decimals going back to 0.
+- New cups showing gold trophies on older saves.
+- The game uses less memory while starting.
