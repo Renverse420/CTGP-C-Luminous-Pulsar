@@ -104,6 +104,27 @@ public:
         return TEAM_COUNT;
     }
 
+    //The late join (DirectJoin/LateJoin.cpp): the team of a player by console and player there, for one who came into the room's
+    //races. Such a player is none of the race's (no index among them) until the next vote puts them in (VotePageSync)
+    void SetTeamByAID(u8 aid, u8 playerIdOnConsole, ExtendedTeamID team) {
+        ExtendedTeamPlayer *unused = nullptr;
+        for (int i = 0; i < 12; i++) {
+            if (this->players[i].aid == aid && this->players[i].playerIdOnConsole == playerIdOnConsole) {
+                this->players[i].team = team;
+                return;
+            }
+            if (unused == nullptr && this->players[i].playerIdx == 0xFF) unused = &this->players[i];
+        }
+        if (unused == nullptr) return;
+        unused->playerIdx = 0xFE;
+        unused->miiIdx = 0xFF;
+        unused->aid = aid;
+        unused->playerIdOnConsole = playerIdOnConsole;
+        unused->active = 1; //the lobby's team select doesn't wait for it
+        unused->done = 1;
+        unused->team = team;
+    }
+
     u8 GetPlayerAID(u32 idx, u8 playerIdOnConsole) {
         return this->players[idx].aid;
     }
@@ -192,6 +213,13 @@ public:
     //with team attack on (ExtendedTeamBattle.cpp)
     static bool IsBattleActivated() {
         const GameMode mode = Racedata::sInstance->menusScenario.settings.gamemode;
+        //such a friend room's battle as a console that came in late watches it: the public rooms' live view, in a friend room
+        //(DirectJoin/LateJoin.cpp). Without this its battle ended as it began (everyone in one team, none: OneTeamLeftCheck)
+        if (mode == MODE_PUBLIC_BATTLE) {
+            const RKNet::Controller *controller = RKNet::Controller::sInstance;
+            return System::sInstance->IsContext(PULSAR_EXTENDEDTEAMS) && controller != nullptr
+                && (controller->roomType == RKNet::ROOMTYPE_FROOM_HOST || controller->roomType == RKNet::ROOMTYPE_FROOM_NONHOST);
+        }
         return (mode == MODE_PRIVATE_BATTLE || mode == MODE_BATTLE) && IsActivated();
     }
     //offline only

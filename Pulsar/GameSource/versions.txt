@@ -213,6 +213,7 @@
 807ee250-807ee467: -0x9d64
 807ee474-807eea13: +0x53b9c
 807eea14-807ef9f3: -0xa310
+807ef9f4-807efd0b: +0x52bdc # CtrlRaceLiveMessage (the late join's text in a knockout's live view, 2026-12-18): the US disc has this code there, word for word
 807efd0c-807f76eb: -0xa628
 807f76ec-807f7ba3: +0x4b1fc
 807f7bc4-807f890b: -0xab00

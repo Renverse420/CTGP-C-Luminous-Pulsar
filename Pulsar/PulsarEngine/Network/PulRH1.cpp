@@ -34,7 +34,7 @@ static void BeforeRH1SendRacer(RKNet::PacketHolder<PulRH1>& packetHolder, PulRH1
     register u32 aid;
     asm(mr aid, r17;);
     BeforeRH1Send(packetHolder, packet, len);
-    DirectJoin::LateJoin::FillRaceHeader(*packetHolder.packet, packetHolder.packetSize == sizeof(Network::PulRH1), static_cast<u8>(aid));
+    DirectJoin::LateJoin::FillRaceHeader(*packetHolder.packet, static_cast<u8>(aid));
 }
 kmCall(0x806550e4, BeforeRH1SendRacer);
 
