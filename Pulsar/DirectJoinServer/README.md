@@ -14,7 +14,8 @@ Since later that day it also checks **who may speak for a room** (see "Whose roo
 host's profile id for that host, so somebody else could have a room's guests sent to them: replace an older `djserver.py` with this one.
 `check_server.py` tells which one a server runs.
 
-Since 2026-12-16 it also tells the games **which beta is the newest**, for the message in the pack's main menu (see "New betas" below).
+Since 2026-12-16 it also tells the games **which beta is the newest**, for the message in the pack's main menu, and gives them **that beta's files**, for the
+message's Download button (see "New betas" below).
 
 Files here:
 
@@ -23,7 +24,7 @@ Files here:
 | `djserver.py` | The server. Python 3.7 or newer, nothing else to install. |
 | `djserver.service` | Runs it as a service on Linux (systemd), restarting it if it stops. |
 | `check_server.py` | Tests a running server from any PC. |
-| `Announce Beta.bat` | Tells all players that a new beta is out. Double-click it on the PC that has the key. |
+| `Announce Beta.bat` | Tells all players that a new beta is out, and uploads its files. Double-click it on the PC that has the key. |
 | `announce.ps1` | What it runs, with more options (its first lines list them). |
 
 ## What you need
@@ -134,40 +135,55 @@ players. Without a server that knows worldwide rooms, the game says after a few 
 
 ## New betas
 
-From Beta 91 on, the pack's main menu tells a player once per start of the game that a newer beta is out, and what changed in it:
+From Beta 91 on, the pack's main menu tells a player once per start of the game that a newer beta is out, and what changed in it. From Beta 92 on, the game
+can also download it:
 
 ```
-Beta 92 is available!
-You have Beta 91.
+Beta 93 is available!
+You have Beta 92.
 
 - New cup organizer
 - Fixed the item wheel
+
+[ Download (688 KB) ]   [ Not Now ]
 ```
 
 **To announce one**, put the new beta where the players get it, then double-click `Announce Beta.bat`. It asks for the beta's number (it
-suggests the newest zip's) and for what changed (up to 5 lines of 32 characters), shows the message, and sends it after a Yes. The games
-show it from their next start on, to everybody whose beta has a lower number. Nothing is announced by itself: a beta that was only zipped stays
-unannounced. The other things it can do:
+suggests the newest zip's) and for what changed (up to 5 lines of 32 characters), shows the message and who can download the beta in the game, and
+sends it all after a Yes. The games show it from their next start on, to everybody whose beta has a lower number. Nothing is announced by itself: a
+beta that was only zipped stays unannounced. The other things it can do:
 
 ```
 powershell -ExecutionPolicy Bypass -File announce.ps1 -Status       what the games are told now
 powershell -ExecutionPolicy Bypass -File announce.ps1 -Withdraw     no message any more
+powershell -ExecutionPolicy Bypass -File announce.ps1 -NoFiles      the message alone, without a download
 ```
+
+**What can be downloaded in the game:** a beta whose changed files all replace files the player's pack already has: the code, the texts and pictures
+(`RaceAssets.szs`, `UIAssets.szs`, `CommonAssets.szs`), `LumMenus.pul`, `Config.pul`, and tracks that were there before. A beta with new files (a new track), another
+`Loader.pul`, another XML, other music or ghosts can't: players with an older beta see the message without the Download button and need the zip, as before.
+`announce.ps1` finds this out by itself. It compares the beta's zip with the zips of the betas before it (in the Riivolution folder they were made in), so keep those zips there.
+
+**On the player's side:** the files don't go into the pack's folder, which the game can't write to in Dolphin, but next to its saved data: `LumRedux/Update` on the SD card with
+Riivolution, `Wii/shared2/Pulsar/LumRedux/Update` in Dolphin's user folder. The pack itself stays as it was. At its next start the game uses the new files in place of the pack's.
+If the new beta fails to start three times, or one of its files is damaged, the pack starts as it is, and says so. When the player puts a newer pack in place by hand, the downloaded
+files are no longer used. To get rid of them by hand, delete that folder.
 
 How it works:
 
 - A game asks this server from its main menu, in the background: one small message, which says nothing about the player. Without an answer
-  nothing happens.
+  nothing happens. The files only come when the player chooses Download.
 - Which beta a pack is stands in its `Binaries/Version.txt`: its number, then its name. A pack without that file never asks. The script that zips
   the betas writes it.
-- The announcement is **signed**. The games and the server only believe one that was signed with the private key, which is only on the pack's maker's PC
-  (`Documents\Luminous Update Key`). So whoever runs the server, or sits between it and a player, can't make up a message. The public half of the key is in
-  `PulsarEngine/Network/UpdateKey.hpp` and in `djserver.py`.
-- **Keep the private key safe.** Don't share it, and make a backup: `announce.ps1 -BackupKey <file>`, locked with a password you choose
+- The announcement and the list of files (with the SHA-256 of each) are **signed**. The games and the server only believe what was signed with the private key, which is only on
+  the pack's maker's PC (`Documents\Luminous Update Key`). So whoever runs the server, or sits between it and a player, can't make up a message or slip a file into anybody's game.
+  The public half of the key is in `PulsarEngine/Update/UpdateKey.hpp` and in `djserver.py`.
+- **Keep the private key safe.** Whoever has it can send any code to every player. Don't share it, and make a backup: `announce.ps1 -BackupKey <file>`, locked with a password you choose
   (`-RestoreKey <file>` puts it back on a new PC). If it is lost, the betas already out can't be told about newer ones any more.
 - For another pack with its own server: `announce.ps1 -NewKey` makes a key, `-ShowKey` writes its public half for both files.
-- The server keeps the announcement in `/var/lib/djserver/news.bin` (the `StateDirectory` line in `djserver.service`). Without that line it works too, but forgets
-  it when it restarts; `announce.ps1` says so.
+- The server keeps the announcement and the files in `/var/lib/djserver` (the `StateDirectory` line in `djserver.service`): those of the newest beta and of the one before, for downloads
+  that are still running. Without that line it works too, but forgets them when it restarts; `announce.ps1` says so.
+- A download takes about as many bytes as its files have, 0.7 MB for new code and texts, 20 MB if `LumMenus.pul` changed. The server sends one address at most 2 MB a second.
 
 ## Good to know
 
@@ -175,7 +191,7 @@ How it works:
   lookups there were. Add `--verbose` to the `ExecStart` line to also log each room opened and closed. It never
   logs IP addresses.
 - **Privacy:** the server sees the public IP address of every player who hosts or joins, as any matchmaking
-  server does, and from Beta 91 on that of every game whose main menu asks for the newest beta. It writes none of them down.
+  server does, and from Beta 91 on that of every game whose main menu asks for the newest beta or downloads it. It writes none of them down.
 - **What it can't fix:** a few connections are too strict for hole punching (some mobile hotspots, some
   internet providers that share one public address between many customers). Those players may still fail to
   connect. A relay mode could be added later for them.

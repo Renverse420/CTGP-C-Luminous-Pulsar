@@ -2,7 +2,7 @@
 #define _PUL_UPDATEKEY_
 #include <Network/RSA.hpp>
 
-//The public key the announcements of new betas are signed with (Network/UpdateCheck), as RSAVerify wants it: -1/n modulo 2^32, the modulus n,
+//The public key the announcements of new betas and their files are signed with (UpdateClient), as RSAVerify wants it: -1/n modulo 2^32, the modulus n,
 //2^4096 modulo n, the lowest word first. Not a secret. The private key is only on the pack's maker's PC (DirectJoinServer/announce.ps1, which writes this
 //with -ShowKey); djserver.py has the same modulus. With another key here, the betas before it can't be told anything any more
 static const RSAPublicKey updateKey = {

@@ -15,6 +15,11 @@ LoaderParams paramsPAL = {
     (NETSHA1Init_t)0x801D24F4,
     (NETSHA1Update_t)0x801D2544,
     (NETSHA1GetDigest_t)0x801D25F8,
+    (void*)0x801938FC,
+    (IOSClose_t)0x80193AD8,
+    (IOSRead_t)0x80193C80,
+    (IOSWrite_t)0x80193E88,
+    (IOSSeek_t)0x80194070,
     PAL,
     0x80510238};
 LoaderParams paramsNTSC_U = {
@@ -29,6 +34,11 @@ LoaderParams paramsNTSC_U = {
     (NETSHA1Init_t)0x801D2454,
     (NETSHA1Update_t)0x801D24A4,
     (NETSHA1GetDigest_t)0x801D2558,
+    (void*)0x8019385C,
+    (IOSClose_t)0x80193A38,
+    (IOSRead_t)0x80193BE0,
+    (IOSWrite_t)0x80193DE8,
+    (IOSSeek_t)0x80193FD0,
     NTSC_U,
     0x8050bf50,
 
@@ -45,6 +55,11 @@ LoaderParams paramsNTSC_J = {
     (NETSHA1Init_t)0x801D2414,
     (NETSHA1Update_t)0x801D2464,
     (NETSHA1GetDigest_t)0x801D2518,
+    (void*)0x8019381C,
+    (IOSClose_t)0x801939F8,
+    (IOSRead_t)0x80193BA0,
+    (IOSWrite_t)0x80193DA8,
+    (IOSSeek_t)0x80193F90,
     NTSC_J,
     0x8050fc50,
 };
@@ -60,6 +75,11 @@ LoaderParams paramsNTSC_K = {
     (NETSHA1Init_t)0x801D2850,
     (NETSHA1Update_t)0x801D28A0,
     (NETSHA1GetDigest_t)0x801D2954,
+    (void*)0x80193C58,
+    (IOSClose_t)0x80193E34,
+    (IOSRead_t)0x80193FDC,
+    (IOSWrite_t)0x801941E4,
+    (IOSSeek_t)0x801943CC,
     NTSC_K,
     0x804fe2f0};
 

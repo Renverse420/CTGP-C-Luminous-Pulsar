@@ -4,6 +4,7 @@
 #include <MarioKartWii/UI/Ctrl/UIControl.hpp>
 
 class MessageWindowControl : public LayoutUIControl {
+public:
     MessageWindowControl(); //805f9700
     ~MessageWindowControl() override; //805f973c vtable 808b9ee0
     const ut::detail::RuntimeTypeInfo* GetRuntimeTypeInfo() const override; //0x28 805f9e40
@@ -12,6 +13,7 @@ class MessageWindowControl : public LayoutUIControl {
 }; //total size 0x174
 
 class MessageWindowControlScaleFade : public LayoutUIControl {
+public:
     MessageWindowControlScaleFade(); //805f9820
     ~MessageWindowControlScaleFade() override; //805f985c vtable 808b9ea4
     void SetPositionAnim(PositionAndScale& positionAndScale, float curFrame) override; //805f98b8 0x20

@@ -4,12 +4,13 @@ Checks a Direct Join room server from any PC: it plays a host and a guest on two
 server registers the room, finds it, sends the punch request to the host, and closes it again. It also plays
 somebody who wants the host's room for themselves, and reports whether the server keeps them out. Then it plays
 three games that look for a worldwide room, and reports whether the server sends them to each other as it should.
-Last, it asks what a game's main menu asks: which beta is the newest.
+Last, it asks what a game's main menu asks: which beta is the newest, and for that beta's files, if it has any.
 
 Run:  python3 check_server.py <server address> [port]      (port default 47800)
 Example: python3 check_server.py 203.0.113.10
 """
 
+import hashlib
 import ipaddress
 import random
 import socket
@@ -36,6 +37,11 @@ NEWS_HEADER = struct.Struct(">IBBHII")
 NEWS_QUESTION = 1024
 NEWS_ASK, NEWS_NEWS, NEWS_NONE = 1, 2, 3
 ANNOUNCEMENT = struct.Struct(">IHHIIHH")
+ROOT, ROOTIS, GET, PART, GONE = range(7, 12)
+GET_SIZE, PART_SIZE, PASS_SIZE, ID_SIZE = 64, 1024, 8, 16
+RELEASE_ROOT = struct.Struct(">IHHIIII32s4I24s")
+RELEASE_LIST = struct.Struct(">IHHII")
+RELEASE_FILE = struct.Struct(">sBHI32s20s36s")
 
 
 OLD_SERVER = " - this djserver.py is an older one, which lets anybody who knows a player's profile id speak for" \
@@ -202,6 +208,84 @@ def check_news(server, report):
     report("news: a question that is too short gets no answer", None, error)
 
 
+def ask(sock, server, ptype, content=b"", size=NEWS_QUESTION):
+    """A question of the News family: its answer's type and content, or (None, b"") if there is none."""
+    nonce = random.randrange(1, 2 ** 32)
+    question = NEWS_HEADER.pack(NEWS_MAGIC, 1, ptype, len(content), nonce, 0) + content
+    for _ in range(3):
+        try:
+            sock.sendto(question + bytes(size - len(question)), server)
+            while True:
+                data, _ = sock.recvfrom(2048)
+                if len(data) >= NEWS_HEADER.size:
+                    magic, _version, answer, length, back, _zero = NEWS_HEADER.unpack_from(data)
+                    if magic == NEWS_MAGIC and back == nonce and len(data) == NEWS_HEADER.size + length:
+                        return answer, data[NEWS_HEADER.size:]
+        except (socket.timeout, OSError):
+            pass
+    return None, b""
+
+
+def download(sock, server, game_pass, sha, size):
+    """A file as a game gets it, 32 parts at a time; None if parts are missing in the end."""
+    count = (size + PART_SIZE - 1) // PART_SIZE
+    parts = {}
+    nonce = random.randrange(1, 2 ** 32)
+    header = NEWS_HEADER.pack(NEWS_MAGIC, 1, GET, 0, nonce, 0) + game_pass + sha[:ID_SIZE]
+    last = time.monotonic()
+    sock.settimeout(0.3)
+    while len(parts) < count and time.monotonic() - last < 5:
+        for index in [i for i in range(count) if i not in parts][:32]:
+            question = header + struct.pack(">I", index)
+            sock.sendto(question + bytes(GET_SIZE - len(question)), server)
+        try:
+            for _ in range(32):
+                data, _ = sock.recvfrom(2048)
+                if len(data) > NEWS_HEADER.size + 4 and data[5] == PART and struct.unpack_from(">I", data, 8)[0] == nonce:
+                    parts[struct.unpack_from(">I", data, NEWS_HEADER.size)[0]] = data[NEWS_HEADER.size + 4:]
+                    last = time.monotonic()
+                if len(parts) == count:
+                    break
+        except (socket.timeout, OSError):
+            pass
+    return b"".join(parts[i] for i in range(count)) if len(parts) == count else None
+
+
+def check_release(server, report):
+    """The newest beta's files, as the window's Download button gets them."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(2.0)
+    step = "files: the main menu's window can ask for the newest beta's"
+    ptype, content = ask(sock, server, ROOT)
+    if ptype is None:
+        report(step, None, "no answer - this djserver.py is an older one, which can't give files: copy the new one over and restart it")
+        return
+    if ptype != ROOTIS or len(content) not in (PASS_SIZE, PASS_SIZE + RELEASE_ROOT.size + 256):
+        report(step, None, "an answer that makes no sense")
+        return
+    if len(content) == PASS_SIZE:
+        report(step, None, None, " (there are none)")
+        return
+    game_pass = content[:PASS_SIZE]
+    fields = RELEASE_ROOT.unpack_from(content, PASS_SIZE)
+    list_size, list_hash = fields[6], fields[7]
+    report(step, None, None, " (%s, for packs from Beta %d on)" % (fields[12].rstrip(b"\0").decode("ascii", "replace"), fields[5]))
+
+    files = download(sock, server, game_pass, list_hash, list_size)
+    error = "parts of it are missing" if files is None else None if hashlib.sha256(files).digest() == list_hash else "it isn't the one the maker signed"
+    report("files: their list is the maker's", None, error, "" if error else " (%d files)" % RELEASE_LIST.unpack_from(files)[2])
+    if not error:
+        _region, _kind, _zero, size, sha, _sha1, _path = RELEASE_FILE.unpack_from(files, RELEASE_LIST.size)
+        began = time.monotonic()
+        data = download(sock, server, game_pass, sha, size)
+        error = "parts of it are missing" if data is None else None if hashlib.sha256(data).digest() == sha else "it isn't the one in the list"
+        report("files: the first one arrives whole", None, error, " (%d KB in %.1f s)" % (size >> 10, time.monotonic() - began))
+
+    sock.settimeout(1.0)
+    ptype, content = ask(sock, server, GET, bytes(PASS_SIZE) + list_hash[:ID_SIZE] + bytes(4), GET_SIZE)
+    report("files: nobody gets any without a pass", None, None if ptype == GONE and content[:1] == b"\1" else "it answered otherwise")
+
+
 def endpoint(fields):
     return "%s:%d" % (socket.inet_ntoa(struct.pack(">I", fields[8])), fields[9])
 
@@ -321,6 +405,7 @@ def main():
 
     check_worldwide(server, report)
     check_news(server, report)
+    check_release(server, report)
 
     print("\nAll good: the server works." if ok else "\nSomething failed (see above).")
     return 0 if ok else 1
