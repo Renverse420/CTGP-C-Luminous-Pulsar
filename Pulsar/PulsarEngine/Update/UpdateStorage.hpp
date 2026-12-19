@@ -9,6 +9,9 @@ The folder of the update the game downloads for itself, and the update in use (U
 While one is in use, the game and the pack get its files in place of the disc's: every file on the disc is opened by DVD::FastOpen and read by
 DVD::ReadAbsAsyncPrio, so those two places are enough, and the code that loads archives, texts and tracks knows nothing of it. Their hooks are only
 written then: without an update, the game's disc code is the game's own.
+Since Beta 102 an update can also have files the disc doesn't (a new track, ghost or song) and take files away (a ghost that was removed): those go by their
+path, through DVD::ConvertPathToEntryNum (IO/MyStuff.cpp asks FindPath), with entry numbers that only this knows, which DVD::FastOpen's start then opens.
+The small files come in one bundle file (announce.ps1 makes it), so that a batch of ghosts doesn't use up the 30 files of an update (UpdateState.hpp).
 */
 namespace Pulsar {
 namespace Update {
@@ -18,6 +21,9 @@ public:
     static const State* GetActive(); //the update in use, nullptr without one
     static const Handoff* GetHandoff(); //nullptr: an older loader
     static u32 GetPackVersion() { const Handoff* handoff = GetHandoff(); return handoff == nullptr ? 0 : handoff->base; } //without the update
+    //DVD::ConvertPathToEntryNum, any thread: true if the update in use has this path as a new file (entryNum: one only the update's DVD::FastOpen knows) or
+    //has taken it away (-1). False: the disc's lookup decides
+    static bool FindPath(const char* path, s32& entryNum);
 
     //The folder's files. Any thread
     static bool MakeFolder();

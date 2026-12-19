@@ -159,9 +159,12 @@ powershell -ExecutionPolicy Bypass -File announce.ps1 -Withdraw     no message a
 powershell -ExecutionPolicy Bypass -File announce.ps1 -NoFiles      the message alone, without a download
 ```
 
-**What can be downloaded in the game:** a beta whose changed files all replace files the player's pack already has: the code, the texts and pictures
-(`RaceAssets.szs`, `UIAssets.szs`, `CommonAssets.szs`), `LumMenus.pul`, `Config.pul`, and tracks that were there before. A beta with new files (a new track), another
-`Loader.pul`, another XML, other music or ghosts can't: players with an older beta see the message without the Download button and need the zip, as before.
+**What can be downloaded in the game:** the code, the texts and pictures (`RaceAssets.szs`, `UIAssets.szs`, `CommonAssets.szs`), `LumMenus.pul`, `Config.pul`,
+the tracks, the expert ghosts and the music (`CTBRSTM`). From Beta 102 on that includes new ones (a new cup's tracks, new ghosts, new songs) and the removing
+of files a beta no longer has (a ghost that was taken out): Beta 102's code serves them, so the release of Beta 102 or a later one can have them. The small files
+(up to 64 KB, the ghosts) travel in one bundle, so a batch of ghosts counts as one file. An update holds at most 30 files besides the code (each track, song or
+archive one, the bundle one) and 60 MB. A beta with another `Loader.pul` or another XML can't be downloaded: players with an older beta see the message
+without the Download button and need the zip, as before.
 `announce.ps1` finds this out by itself. It compares the beta's zip with the zips of the betas before it (in the Riivolution folder they were made in), so keep those zips there.
 
 **On the player's side:** the files don't go into the pack's folder, which the game can't write to in Dolphin, but next to its saved data: `LumRedux/Update` on the SD card with

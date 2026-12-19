@@ -286,19 +286,125 @@ static void WriteBranch(u32 address, u32 destination, bool isCall) { WriteCode(a
 static const u32 firstPlace = 0xE0000000;
 static const u32 placeSize = 0x01000000; //64 MB
 
-static s32 entryNums[State::maxFiles]; //the files' numbers on the disc
+//The files the update has for the game: each of its own files, and each one in its bundle. One the disc has goes by its entry, one it doesn't (new) or that
+//the beta no longer has (gone) by its path
+struct Served {
+    s32 entryNum; //on the disc, -1: a new file
+    u32 pathHash; //Hash(path)
+    u32 place; //where ReadPlace finds it; 0: gone, the game is told that there is no such file
+    u32 size;
+}; //0x10
+static const u32 maxServed = 512;
+static Served served[maxServed];
+static u32 servedCount = 0;
+static u32 byPathCount = 0; //the new and the gone ones: without them DVD::ConvertPathToEntryNum has nothing to ask
+static const s32 virtualEntry = 0x7FFF0000; //a new file's entry number: virtualEntry + its index in served, far above any disc's (DVD::FastOpen refuses those)
+
+//The bundle of the small files (announce.ps1 makes it, since Beta 102): this header, its entries, then each file at its offset, 0x20-aligned, with zeros
+//between them. Big-endian, as the console
+struct BundleHeader {
+    static const u32 goodMagic = 0x4C555042; //'LUPB'
+    u32 magic;
+    u32 version; //1
+    u32 count;
+    u32 zero[5];
+}; //0x20
+struct BundleEntry {
+    char path[0x50]; //on the disc: "/Experts/380_150.rkg"
+    u32 offset; //in the bundle
+    u32 size;
+    u32 flags; //1: gone
+    u32 zero;
+}; //0x60
+static const char bundlePath[] = "/~update/bundle.pul"; //the bundle's place in a release's list and in the State: no path of a disc
+
+//A path as the disc's lookup compares it: without its first slashes, whatever the letters' case (FNV-1a)
+static u32 Hash(const char* path) {
+    while(*path == '/') ++path;
+    u32 hash = 2166136261u;
+    for(; *path != '\0'; ++path) {
+        u8 c = static_cast<u8>(*path);
+        if(c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        hash = (hash ^ c) * 16777619u;
+    }
+    return hash;
+}
+
+static void AddServed(const char* path, u32 place, u32 size) {
+    if(servedCount >= maxServed) return;
+    Served& file = served[servedCount];
+    file.entryNum = MyStuff::GetEntryNumWithout(path); //the disc's own file: one of the player's (My Stuff) takes the place of the update's as of the pack's
+    file.pathHash = Hash(path);
+    file.place = place;
+    file.size = size;
+    if(file.entryNum < 0 || place == 0) ++byPathCount;
+    ++servedCount;
+}
+
+static void AddBundle(const StoredFile& stored, u32 place) {
+    const s32 fd = Storage::Open(stored.stored, false);
+    if(fd < 0) return;
+    alignas(0x20) BundleEntry entries[8];
+    const BundleHeader& header = *reinterpret_cast<const BundleHeader*>(entries);
+    u32 left = 0;
+    if(IOS::Read(fd, entries, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) left = header.count;
+    while(left != 0) {
+        const u32 count = left < 8 ? left : 8;
+        if(IOS::Read(fd, entries, count * sizeof(BundleEntry)) != static_cast<s32>(count * sizeof(BundleEntry))) break;
+        for(u32 i = 0; i < count; ++i) {
+            BundleEntry& entry = entries[i];
+            entry.path[sizeof(entry.path) - 1] = '\0';
+            if((entry.flags & 1) != 0) AddServed(entry.path, 0, 0);
+            else if((entry.offset & 3) == 0 && entry.offset <= stored.size && entry.size <= stored.size - entry.offset) AddServed(entry.path, place + entry.offset / 4, entry.size);
+        }
+        left -= count;
+    }
+    IOS::Close(fd);
+}
 
 //The end of DVD::FastOpen, with what its registers have then: the file is open, r7 is its entry's offset in the disc's table of files
 static BOOL AfterFastOpen(BOOL isOpen, DVD::FileInfo* info, u32 size, u32 start, u32 entryOffset) {
-    const State* state = Storage::GetActive();
     const s32 entryNum = entryOffset / 12;
-    for(u32 i = 0; i < state->fileCount; ++i) {
-        if(entryNums[i] != entryNum) continue;
-        info->startAddr = firstPlace + i * placeSize;
-        info->length = state->files[i].size;
+    for(u32 i = 0; i < servedCount; ++i) {
+        const Served& file = served[i];
+        if(file.entryNum != entryNum || file.place == 0) continue;
+        info->startAddr = file.place;
+        info->length = file.size;
         break;
     }
     return isOpen;
+}
+
+//DVD::FastOpen from its second instruction on: its first one is the branch to FastOpen below while an update is in use
+extern "C" BOOL DVDFastOpen2nd(s32 entryNum, DVD::FileInfo* info); //8015e258
+static asm BOOL FastOpenRest(register s32 entryNum, register DVD::FileInfo* info) {
+    nofralloc
+    cmpwi r3, 0
+    b DVDFastOpen2nd
+}
+
+//DVD::FastOpen's start: a new file's entry is opened here, as the game's code opens one of the disc (its place, its size, no callback, done)
+static BOOL FastOpen(s32 entryNum, DVD::FileInfo* info) {
+    if(entryNum < virtualEntry) return FastOpenRest(entryNum, info);
+    const u32 i = entryNum - virtualEntry;
+    if(i >= servedCount || served[i].place == 0) return false;
+    info->startAddr = served[i].place;
+    info->length = served[i].size;
+    info->callback = nullptr;
+    info->commandBlock.state = 0;
+    return true;
+}
+
+bool Storage::FindPath(const char* path, s32& entryNum) {
+    if(byPathCount == 0 || path == nullptr) return false;
+    const u32 hash = Hash(path);
+    for(u32 i = 0; i < servedCount; ++i) {
+        const Served& file = served[i];
+        if(file.pathHash != hash || (file.entryNum >= 0 && file.place != 0)) continue; //a file the disc has goes by its entry (AfterFastOpen)
+        entryNum = file.place == 0 ? -1 : virtualEntry + static_cast<s32>(i);
+        return true;
+    }
+    return false;
 }
 
 //DVD::Open has FastOpen's code in it once more: this goes through FastOpen instead
@@ -376,6 +482,7 @@ static void OnFrame() {
     if(now == REACHED_MAINMENU) WriteCode(kmRuntimeAddr(0x80009824), 0x4E800020); //blr, as it was
 }
 
+kmRuntimeUse(0x8015e254); //DVD::FastOpen's start
 kmRuntimeUse(0x8015e2b8); //DVD::FastOpen's end
 kmRuntimeUse(0x8015e2bc); //DVD::Open
 kmRuntimeUse(0x8015e7fc); //DVD::ReadAsyncPrio's and DVD::ReadPrio's call of DVD::ReadAbsAsyncPrio
@@ -386,14 +493,20 @@ struct Starter {
     Starter() {
         const State* state = Storage::GetActive();
         if(state == nullptr) return;
-        //the disc's own files: one of the player's (My Stuff) takes the place of the update's as of the pack's
-        for(u32 i = 0; i < state->fileCount; ++i) entryNums[i] = MyStuff::GetEntryNumWithout(state->files[i].path);
+        for(u32 i = 0; i < state->fileCount; ++i) {
+            const StoredFile& file = state->files[i];
+            if(strcmp(file.path, bundlePath) == 0) AddBundle(file, firstPlace + i * placeSize);
+            else AddServed(file.path, firstPlace + i * placeSize, file.size);
+        }
+        u32 gone = 0;
+        for(u32 i = 0; i < servedCount; ++i) gone += served[i].place == 0;
+        WriteBranch(kmRuntimeAddr(0x8015e254), reinterpret_cast<u32>(&FastOpen), false);
         WriteBranch(kmRuntimeAddr(0x8015e2b8), reinterpret_cast<u32>(&AfterFastOpen), false);
         WriteBranch(kmRuntimeAddr(0x8015e2bc), reinterpret_cast<u32>(&OpenPath), false);
         WriteBranch(kmRuntimeAddr(0x8015e7fc), reinterpret_cast<u32>(&ReadPlace), true);
         WriteBranch(kmRuntimeAddr(0x8015e8dc), reinterpret_cast<u32>(&ReadPlace), true);
         WriteBranch(kmRuntimeAddr(0x80009824), reinterpret_cast<u32>(&OnFrame), false);
-        OS::Report("Pulsar: update: %s, %d files\n", state->name, state->fileCount);
+        OS::Report("Pulsar: update: %s, %d files, %d for the game (%d by their path: %d gone)\n", state->name, state->fileCount, servedCount, byPathCount, gone);
     }
 };
 static Starter starter;
