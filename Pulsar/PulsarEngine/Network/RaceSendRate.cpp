@@ -15,9 +15,10 @@ latest data (CombineSplitSendPackets); this only sends more of them. The packets
 together with it.
 How many are possible is up to the network loop, which waits for the Wii's network chip with every packet it sends or gets: in Dolphin 1.5 ms
 for one sent and 3 ms for one received, some 400 a second together. The distances below use less than two thirds of that, and more packets
-didn't bring the karts any closer (RemoteKarts.cpp makes up for the time between them). A console that still can't keep up (its loop misses a
-fifth of the refreshes) sends half as often and asks the others for half as many, and if that isn't enough, a quarter: in a full room as many
-as the game had
+didn't bring the karts any closer (RemoteKarts.cpp makes up for the time between them). A console that still can't keep up (its loop misses half
+of the refreshes) sends half as often and asks the others for half as many, and if that isn't enough (it misses four of five), a quarter: in a
+full room as many as the game had.
+Outside a race and until it starts, half as many do: nobody uses positions there, and a slow console would have them all to go through at the start
 */
 
 extern "C" u32 VIGetRetraceCount(void);
@@ -32,33 +33,28 @@ static u32 GetRefreshesPerPacket(u32 opponents) {
     return 5; //12: 130 packets a second in a full room
 }
 
-static volatile u32 loopSlowness = 0; //for the rest of the race
-static volatile u8 consoleSlowness[12]; //by aid
+static volatile u32 loopSlowness = 0; //until this console leaves the room: its next race starts with it
+static volatile u8 consoleSlowness[12]; //by aid, until that console leaves
 
 u32 GetLoopSlowness() { return loopSlowness; }
 void SetConsoleSlowness(u8 aid, u32 slowness) { if(aid < 12) consoleSlowness[aid] = static_cast<u8>(slowness); }
 
-static void ForgetSlowness() {
-    loopSlowness = 0;
-    for(u32 aid = 0; aid < 12; ++aid) consoleSlowness[aid] = 0;
-}
-static RaceLoadHook forgetSlowness(ForgetSlowness);
-
 //The network thread, once per pass: every 2 s, how many refreshes the loop had no pass for. Only while the race itself goes on (slowly, too):
 //while something loads, the network thread has to wait anyway
 static void CheckLoop(u32 retraces) {
-    static u32 passes = 0, startRetraces = 0, startFrames = 0;
-    static bool hasJustAsked = false;
+    static u32 passes = 0, startRetraces = 0, startFrames = 0, askedAt = 0;
     ++passes;
     const u32 refreshes = retraces - startRetraces;
     if(refreshes < 120) return;
     const u32 raceFrames = GetRaceFrames();
     const bool isRacing = (raceFrames - startFrames) * 2 > refreshes;
-    if(hasJustAsked) hasJustAsked = false; //the others hadn't heard of it for a part of these 2 s
-    else if(isRacing && passes * 5 < refreshes * 4 && loopSlowness < 2) {
-        ++loopSlowness;
-        hasJustAsked = true;
+    //a second time only once the first has had its effect: the others hear of it from the race's start on (they don't use packets before), and what
+    //had piled up until then has to be gone through
+    if(isRacing && loopSlowness == 0 && passes * 2 < refreshes) {
+        loopSlowness = 1;
+        askedAt = raceFrames;
     }
+    else if(isRacing && loopSlowness == 1 && passes * 5 < refreshes && GetFramesSinceStart() > 480 && raceFrames - askedAt > 480) loopSlowness = 2;
     startRetraces = retraces;
     startFrames = raceFrames;
     passes = 0;
@@ -73,12 +69,19 @@ static void SendRACEPackets(RKNet::Controller* self) {
     const u32 targets = sub.availableAids & ~(1 << sub.localAid);
     u32 opponents = 0;
     for(u32 aids = targets; aids != 0; aids >>= 1) opponents += aids & 1;
+    if(opponents == 0) loopSlowness = 0;
     const u32 distance = GetRefreshesPerPacket(opponents);
+    u32 least = loopSlowness; //halvings of the rate, for everyone
+    if(least == 0 && GetFramesSinceStart() == 0) least = 1;
     u32 slot = 0;
     for(u32 aid = 0; aid < 12; ++aid) {
-        if((targets & (1 << aid)) == 0) continue;
-        const u32 slowness = loopSlowness > consoleSlowness[aid] ? loopSlowness : consoleSlowness[aid];
-        const u32 turn = (retraces + slot) / (distance << slowness); //a new one every "distance" refreshes, not for everyone at once
+        if((targets & (1 << aid)) == 0) {
+            consoleSlowness[aid] = 0;
+            continue;
+        }
+        u32 halvings = consoleSlowness[aid];
+        if(halvings < least) halvings = least;
+        const u32 turn = (retraces + slot) / (distance << halvings); //a new one every "distance" refreshes, not for everyone at once
         ++slot;
         if(turn == lastTurns[aid]) continue;
         lastTurns[aid] = turn;
