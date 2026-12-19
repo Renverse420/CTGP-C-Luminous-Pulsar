@@ -70,14 +70,15 @@ kmWrite32(0x8060a228, 0x93430d00); //stw r26, 0xd00(r3)
 kmWrite32(0x8060a318, 0x93430d00);
 
 //After a race, its rating goes to the license (Pages::SELECTStageMgr, 8064f6b4 VR and 8064f744 BR): the clamps in between are skipped,
-//the race's is clamped already
+//the race's is clamped already. The game's own lis r4 at 8064f700 and 8064f790 is kept, the disc fills it in: it was written here as 0x809c until
+//2026-12-19, which is right on every disc but the Korean one (0x809b), where every worldwide race ended in a crash on the results page
 kmWrite32(0x8064f6d0, 0x80c50d00); //lwz r6, 0xd00(r5)
-kmWrite32(0x8064f6d4, 0x3c80809c); //lis r4, 0x809c: what 8064f700 did (the same in every region)
-kmWrite32(0x8064f6d8, 0x48000030); //b 0x8064f708
+kmWrite32(0x8064f6d4, 0x4800002c); //b 0x8064f700
+kmWrite32(0x8064f704, 0x60000000); //was lhz r6, the clamped one
 kmWrite32(0x8064f73c, 0x90c49018); //stw r6, -0x6fe8(r4)
 kmWrite32(0x8064f760, 0x80c50d00);
-kmWrite32(0x8064f764, 0x3c80809c);
-kmWrite32(0x8064f768, 0x48000030); //b 0x8064f798
+kmWrite32(0x8064f764, 0x4800002c); //b 0x8064f790
+kmWrite32(0x8064f794, 0x60000000);
 kmWrite32(0x8064f7cc, 0x90c49020); //stw r6, -0x6fe0(r4)
 kmWrite32(0x8064f85c, 0x80840d00); //lwz r4, 0xd00(r4): the friends' records, still at most 9999 there
 kmWrite32(0x8064f894, 0x80840d00);
