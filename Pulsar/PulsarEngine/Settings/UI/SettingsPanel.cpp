@@ -4,6 +4,8 @@
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <Settings/UI/NumberPadPage.hpp>
+#include <IO/MyStuff.hpp>
+#include <Update/UpdatePage.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
@@ -377,6 +379,15 @@ ManipulatorManager& SettingsPanel::GetManipulatorManager() {
 }
 
 void SettingsPanel::LoadPrevMenuAndSaveSettings(PushButton& button) {
+    //My Stuff changed what the game loads only at its start (the sound bank, the fonts): saved first (the task thread does that before it reads for the
+    //restart), then the countdown to a new start over the settings. If that can't be, the window says so, and the next B leaves as always
+    if(Update::UpdatePage::CanOpenMyStuffRestart()) {
+        this->SaveSettings(true);
+        if(MyStuff::NeedsRestart()) {
+            Update::UpdatePage::OpenMyStuffRestart(*this);
+            return;
+        }
+    }
     this->LoadPrevPage(button);
     const Section* section = SectionMgr::sInstance->curSection;
     /*if(this->prevPageId == PAGE_OPTIONS) section->Get<ExpOptions>()->topSettingsPage = static_cast<PulPageId>(this->pageId);*/
@@ -1044,6 +1055,9 @@ int SettingsPanel::GetNextSheetIdx(s32 direction) {
 
 //every frame
 void SettingsPanel::BeforeControlUpdate() {
+    //My Stuff's window (Update/UpdatePage) ended with Restart Later, or with OK where the game can't start again by itself: the settings leave as the
+    //player wanted, once the window is gone
+    if(this->currentState == STATE_ACTIVE && ExpSection::IsTopLayer(*this) && Update::UpdatePage::TakeMyStuffAnswer()) this->LoadPrevMenuAndSaveSettings(*this->externControls[0]);
     this->AnimateHUDRows();
     this->AnimateRowGroups();
     if(IsVoteTimeUp()) this->OnBackPress(0);

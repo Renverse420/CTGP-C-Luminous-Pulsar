@@ -207,7 +207,11 @@ void ExpSection::CreatePulPages() {
     if(this->pages[PAGE_MAIN_MENU] != nullptr && this->pages[PAGE_VOTERANDOM_MESSAGE_BOX] == nullptr) {
         this->CreateAndInitPage(*this, PAGE_VOTERANDOM_MESSAGE_BOX);
     }
-    if(this->pages[PAGE_MAIN_MENU] != nullptr || this->pages[PAGE_LICENSE_SELECT] != nullptr) this->CreateAndInitPage(*this, Update::UpdatePage::id); //a newer beta is out
+    //a newer beta is out; or, in the offline menus' settings, My Stuff needs a new start (only there: online a restart would leave the room, and the
+    //online menu hasn't the 3 MB for it)
+    const bool isOfflineSettings = this->GetPulPage<SettingsPanel>() != nullptr
+        && ((this->sectionId >= SECTION_SINGLE_P_FROM_MENU && this->sectionId <= SECTION_SINGLE_P_LIST_RACE_GHOST) || this->sectionId == SECTION_OPTIONS);
+    if(this->pages[PAGE_MAIN_MENU] != nullptr || this->pages[PAGE_LICENSE_SELECT] != nullptr || isOfflineSettings) this->CreateAndInitPage(*this, Update::UpdatePage::id);
 }
 
 void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {

@@ -15,6 +15,9 @@ using namespace UI;
 
 bool UpdatePage::isNoStartTold = false;
 bool UpdatePage::isCheckWanted = false;
+bool UpdatePage::isMyStuffWanted = false;
+bool UpdatePage::isMyStuffTold = false;
+bool UpdatePage::isMyStuffAnswered = false;
 
 static const float windowScale = 0.88f; //of the game's large window, a little higher than usual: the buttons need the place between it and the bottom bar
 static const float windowY = 18.0f;
@@ -54,13 +57,30 @@ void UpdatePage::OnMainMenuUpdate(Page& mainMenu) {
     if(ExpSection::GetSection()->GetPulPage<UpdatePage>() != nullptr) mainMenu.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
+bool UpdatePage::CanOpenMyStuffRestart() {
+    return !isMyStuffTold && ExpSection::GetSection()->GetPulPage<UpdatePage>() != nullptr;
+}
+
+void UpdatePage::OpenMyStuffRestart(Page& page) {
+    if(!CanOpenMyStuffRestart()) return;
+    isMyStuffTold = true;
+    isMyStuffWanted = true;
+    page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
+}
+
+bool UpdatePage::TakeMyStuffAnswer() {
+    const bool wasAnswered = isMyStuffAnswered;
+    isMyStuffAnswered = false;
+    return wasAnswered;
+}
+
 void UpdatePage::OpenCheck(Page& page) {
     if(ExpSection::GetSection()->GetPulPage<UpdatePage>() == nullptr) return;
     isCheckWanted = true;
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isRestartWanted(false) {
+UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false), isRestartWanted(false), isLeaving(false) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -122,8 +142,11 @@ void UpdatePage::OnActivate() {
     this->isClosing = false;
     this->isCheck = isCheckWanted;
     isCheckWanted = false;
+    this->isMyStuff = isMyStuffWanted;
+    isMyStuffWanted = false;
     this->manipulatorManager.Activate(1, 1, false);
-    if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
+    if(this->isMyStuff) this->ShowReady();
+    else if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
     else if(this->isCheck) this->StartCheck();
     else this->Show(VIEW_NEWS);
 }
@@ -221,7 +244,7 @@ void UpdatePage::Show(View view) {
     info.strings[2] = text;
     info.strings[3] = size;
     const Client::News* news = Client::GetNews();
-    if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr) {
+    if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr && !this->isMyStuff) {
         shown = *news;
         shownOlderCount = Client::GetOlderCount();
         for(u32 i = 0; i < shownOlderCount; ++i) shownOlder[i] = Client::GetOlder(i);
@@ -258,7 +281,7 @@ void UpdatePage::Show(View view) {
             this->SetButtons(BMG_UPDATE_CANCEL, 0, &info);
             break;
         case VIEW_DONE:
-            this->SetText(BMG_UPDATE_DONE, info);
+            this->SetText(this->isMyStuff ? BMG_UPDATE_MYSTUFF_NOTE : BMG_UPDATE_DONE, info);
             this->SetButtons(BMG_UPDATE_OK, 0, &info);
             break;
         case VIEW_NOANSWER:
@@ -280,8 +303,14 @@ void UpdatePage::Show(View view) {
             break;
         case VIEW_RESTART:
             info.intToPass[0] = restartSeconds;
-            this->SetText(BMG_UPDATE_RESTARTIN, info);
-            this->SetButtons(BMG_UPDATE_RESTARTNOW, 0, &info);
+            if(this->isMyStuff) { //no countdown: the player chooses (2026-12-18)
+                this->SetText(BMG_UPDATE_MYSTUFF_NOTE, info);
+                this->SetButtons(BMG_UPDATE_RESTARTNOW, BMG_UPDATE_RESTARTLATER, &info);
+            }
+            else {
+                this->SetText(BMG_UPDATE_RESTARTIN, info);
+                this->SetButtons(BMG_UPDATE_RESTARTNOW, 0, &info);
+            }
             break;
         case VIEW_RESTARTING:
             this->SetText(IsConsole() ? BMG_UPDATE_RESTARTING_CONSOLE : BMG_UPDATE_RESTARTING, info);
@@ -293,24 +322,31 @@ void UpdatePage::Show(View view) {
 //The new beta is there, and only has to be started: the game does that itself after a few seconds, usually, also when the window was opened by the check
 void UpdatePage::ShowReady() {
     this->isRestartWanted = false;
+    this->isLeaving = false;
     Restart::Prepare();
     this->Show(Restart::GetState() == Restart::STATE_FAILED ? VIEW_DONE : VIEW_RESTART);
 }
 
 void UpdatePage::UpdateRestart() {
     const Restart::State state = Restart::GetState();
+    if(this->isLeaving) { //Restart Later: once the reading is over, the memory goes back and the window away
+        if(state == Restart::STATE_READING) return;
+        Restart::Release();
+        this->Close();
+        return;
+    }
     if(state != Restart::STATE_READING && state != Restart::STATE_READY) {
         Restart::Release();
         this->Show(VIEW_DONE);
         return;
     }
     const u32 seconds = this->viewFrames / 60;
-    if(seconds >= restartSeconds) this->isRestartWanted = true;
+    if(!this->isMyStuff && seconds >= restartSeconds) this->isRestartWanted = true; //My Stuff's waits for the player
     if(this->isRestartWanted) {
         if(state == Restart::STATE_READY) this->Show(VIEW_RESTARTING);
         return;
     }
-    if(this->viewFrames % 60 != 0) return;
+    if(this->isMyStuff || this->viewFrames % 60 != 0) return;
     wchar_t name[Client::nameMax + 1];
     Widen(name, shown.name);
     Text::Info info;
@@ -373,9 +409,9 @@ void UpdatePage::OnButtonClick(PushButton& button, u32 hudSlotId) {
     else this->Choose(button.buttonId == 0);
 }
 
-//B: what the second button does, or the only one; nothing while the restart counts down
+//B: what the second button does, or the only one; nothing while the update's restart counts down (My Stuff's: Restart Later)
 void UpdatePage::OnBackPress(u32 hudSlotId) {
-    if(this->currentState == STATE_ACTIVE && this->view != VIEW_RESTART) this->Choose(this->buttons[1].isHidden);
+    if(this->currentState == STATE_ACTIVE && (this->view != VIEW_RESTART || this->isMyStuff)) this->Choose(this->buttons[1].isHidden);
 }
 
 void UpdatePage::Choose(bool isFirst) {
@@ -386,8 +422,9 @@ void UpdatePage::Choose(bool isFirst) {
             else if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
             else this->Close();
             return;
-        case VIEW_RESTART: //Restart Now, the only button
-            this->isRestartWanted = true;
+        case VIEW_RESTART: //Restart Now; Restart Later only in My Stuff's window
+            if(isFirst) this->isRestartWanted = true;
+            else if(this->isMyStuff) this->isLeaving = true;
             return;
         case VIEW_RESTARTING:
             return;
@@ -415,6 +452,7 @@ void UpdatePage::Choose(bool isFirst) {
 }
 
 void UpdatePage::Close() {
+    if(this->isMyStuff) isMyStuffAnswered = true; //the settings under it leave now (SettingsPanel)
     this->isClosing = true;
     this->EndStateAnimated(1, 0.0f);
 }
