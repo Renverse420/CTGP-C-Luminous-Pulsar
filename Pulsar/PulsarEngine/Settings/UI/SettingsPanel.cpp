@@ -56,7 +56,7 @@ SettingsPanel::SettingsPanel()
     scrollerControlCount = scrollers;
     internControlCount = radios + scrollers;
     //and, of a row, only the option buttons its fullest sheet shows (an option button is a control of its own, about 30 KB of the menu's
-    //memory): 21 buttons and not 8 rows of 5
+    //memory): 18 buttons and not 8 rows of 5
     for(u32 row = 0; row < Settings::Params::maxRadioCount; ++row) {
         u32 options = 0;
         for(u32 page = 0; page < Settings::Params::pageCount; ++page) {
@@ -175,7 +175,6 @@ UIControl* SettingsPanel::CreateExternalControl(u32 id) {
     return button;
 };
 
-static const u32 brctrOptionCount = 5; //option buttons a row has places for in UIAssets' RadioOption.brctr (Row%dOption0-4)
 static const u32 rowPlayerBitfield = 1; //players that may use a shown row (a hidden one gets none, see ShowRow)
 
 //The game's pointer check doesn't skip hidden or inaccessible rows, and a hidden row stays where it was last drawn: radio row 4 sits where
@@ -200,38 +199,6 @@ static void SetRowUsableNow(Row& row, bool isUsable) {
     row.manipulator.enabledHudSlotsBitfield = row.localPlayerBitfield;
 }
 
-//RadioOption.brctr places 5 option buttons a row (Row%dOption0-4: 84 apart at 0.8 from x -101). A row with 6 (Speedometer, 2026-12-16)
-//gets them spread over the same width, from the left edge of the brctr's first slot to the right edge of its last, each 5/6 as big; the
-//same row control on a sheet with 5 or fewer gets the brctr's places back. The 6th button was loaded with the 5th's variant (CreateControl)
-static bool hasBrctrOptionPlaces[Settings::Params::maxRadioCount];
-static float brctrOptionX[Settings::Params::maxRadioCount][brctrOptionCount];
-static float brctrOptionScale[Settings::Params::maxRadioCount];
-
-static void PlaceOptionButtons(RadioButtonControl& radio, u32 made, u32 shown) {
-    const u32 row = radio.id;
-    if(made <= brctrOptionCount || row >= Settings::Params::maxRadioCount) return; //every button has its own place in the brctr
-    if(!hasBrctrOptionPlaces[row]) { //read once, before anything moved them
-        for(u32 j = 0; j < brctrOptionCount; ++j) brctrOptionX[row][j] = radio.optionButtonsArray[j].positionAndscale[0].position.x;
-        brctrOptionScale[row] = radio.optionButtonsArray[0].positionAndscale[0].scale.x;
-        hasBrctrOptionPlaces[row] = true;
-    }
-    const float* x = brctrOptionX[row];
-    const float spacing = (x[brctrOptionCount - 1] - x[0]) / static_cast<float>(brctrOptionCount - 1);
-    for(u32 j = 0; j < made; ++j) {
-        float place = x[j < brctrOptionCount ? j : brctrOptionCount - 1];
-        float scale = brctrOptionScale[row];
-        if(shown > brctrOptionCount) {
-            const float fraction = static_cast<float>(brctrOptionCount) / static_cast<float>(shown);
-            place = x[0] - spacing / 2.0f + spacing * fraction * (static_cast<float>(j) + 0.5f);
-            scale *= fraction;
-        }
-        PositionAndScale& placement = radio.optionButtonsArray[j].positionAndscale[0];
-        placement.position.x = place;
-        placement.scale.x = scale;
-        placement.scale.z = scale;
-    }
-}
-
 UIControl* SettingsPanel::CreateControl(u32 id) {
     //A row's texts are a setting's name, an option's or a value's: the longest is 26 characters ("Player and Position Sounds"). A radio
     //row has about 30 text boxes and a scroller row 12: at the usual 147 characters the panel took 2.3 MB of the online menu's memory
@@ -245,8 +212,8 @@ UIControl* SettingsPanel::CreateControl(u32 id) {
         char optionVariantNames[Settings::Params::maxButtonsPerRow][12];
         const char* optionVariants[Settings::Params::maxButtonsPerRow + 1];
         snprintf(variant, 12, "Row%d", id);
-        for(u32 i = 0; i < options; ++i) { //RadioOption.brctr has Option0-4: a 6th takes Option4's, PlaceOptionButtons moves them all
-            snprintf(optionVariantNames[i], 12, "%sOption%d", variant, i < brctrOptionCount ? i : brctrOptionCount - 1);
+        for(u32 i = 0; i < options; ++i) {
+            snprintf(optionVariantNames[i], 12, "%sOption%d", variant, i);
             optionVariants[i] = optionVariantNames[i];
         }
         optionVariants[options] = nullptr;
@@ -320,7 +287,6 @@ void SettingsPanel::OnActivate() {
             if(shown > made) shown = made;
             radio.buttonsCount = shown;
             radio.manipulator.childrenBoundingBoxCount = radio.buttonsCount; //or the pointer check also finds the hidden option buttons
-            PlaceOptionButtons(radio, made, shown); //PlaceRows' CalcPositions then places them on the row
             //a button can show an option with another value than its index (Settings::Params::GetRadioOption)
             const u8 button = Settings::Params::GetRadioButton(this->sheetIdx, radio.id, this->radioSettings[this->sheetIdx][radio.id]);
             radio.chosenButtonId = button;
@@ -515,9 +481,9 @@ u32 SettingsPanel::GetRadioCount() const {
     return count < this->radioControlCount ? count : this->radioControlCount;
 }
 
-//none on a voting screen, where only the HUD color page shows its scrollers
+//on a voting screen only the pages whose scrollers are about the race show them: Menu & Race (the speedometer) and the HUD colors
 u32 SettingsPanel::GetScrollerCount() const {
-    if(this->sheetIdx != Settings::SETTINGSTYPE_HUDCOLOR && IsVotingSection()) return 0;
+    if(this->sheetIdx != Settings::SETTINGSTYPE_RACE && this->sheetIdx != Settings::SETTINGSTYPE_HUDCOLOR && IsVotingSection()) return 0;
     const u32 count = Settings::Params::scrollerCount[this->sheetIdx];
     return count < this->scrollerControlCount ? count : this->scrollerControlCount;
 }

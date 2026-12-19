@@ -25,9 +25,7 @@ public:
     static const int maxRowCount = 8;
     static const int maxRadioCount = 8; //per page, UIAssets' RadioBase.brctr has Row0-7
     static const int maxScrollerCount = 8; //per page, UIAssets' UpDownBase.brctr has UpDown0-7
-    //option buttons per radio row. UIAssets' RadioOption.brctr has Row%dOption0-4 for them: a 6th loads Option4's and the panel spreads the
-    //6 over the 5's width (SettingsPanel's PlaceOptionButtons; Speedometer since 2026-12-16)
-    static const int maxButtonsPerRow = 6;
+    static const int maxButtonsPerRow = 5; //option buttons per radio row, UIAssets' RadioOption.brctr has Row%dOption0-4 for them
     //a scroller option's text is the BMG ((scroller + 1) << 4) + option, so 16 fit; a 17th takes the next scroller's first one, so a
     //scroller with 17 options is the last or comes before a number scroller, which has no option texts
     static const int maxNamedScrollerOptions = 16;
@@ -57,8 +55,8 @@ public:
     static u8 GetValidScrollerValue(u32 page, u32 scroller, u8 value) { return value < optionsPerPagePerScroller[page][scroller] ? value : 0; }
 
     //a radio row the panel doesn't show: the menu page's (its settings moved; the CT order is changed by the cup select's popup, CTOrderPopup),
-    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Battle Glitch, which is gone, and the host
-    //page's old Host KO, fused into Game Mode, and Game Mode's old radio. It keeps its place in the file, and the panel leaves its value as it is
+    //the Online TT and KO pages' (moved to the host page, or never shown), the race page's Battle Glitch, which is gone, and its Speedometer,
+    //a scroller now. It keeps its place in the file, and the panel leaves its value as it is
     static bool IsRadioHidden(u32 page, u32 row);
 
     //Pages whose rows show in another order than the usual one (radios from the top by index, scrollers from the bottom, scroller 0
@@ -131,7 +129,8 @@ enum SettingsMove {
     SETTINGSMOVE_OTTPAGE = 1 << 2, //the Online TT page's 3 shown settings to the host page (SETTINGHOST_RADIO_OTT*)
     SETTINGSMOVE_KOPAGE = 1 << 3, //the KO page's settings to the host page (Host KO, Force 1v1 Final, SETTINGHOST_SCROLL_KOPERRACE/RACESPERKO)
     SETTINGSMOVE_GAMEMODE = 1 << 4, //Host Online TT and Host KO fused into Game Mode, a radio then (SETTINGHOST_RADIO_OLDGAMEMODE)
-    SETTINGSMOVE_GAMEMODESCROLLER = 1 << 5 //Game Mode from that radio to a scroller (SETTINGHOST_SCROLL_GAMEMODE)
+    SETTINGSMOVE_GAMEMODESCROLLER = 1 << 5, //Game Mode from that radio to a scroller (SETTINGHOST_SCROLL_GAMEMODE)
+    SETTINGSMOVE_SPEEDOMETER = 1 << 6 //Speedometer from its radio (SETTINGRACE_RADIO_OLDSOM) to a scroller (SETTINGRACE_SCROLL_SPEEDOMETER)
 };
 
 enum ExtendedTeams {
@@ -234,12 +233,13 @@ enum RaceSettings {
     SETTINGRACE_RADIO_BRSTM = 2,
     //Battle Glitch, gone at the user's request (Params::IsRadioHidden) and no longer read: names fade at the usual distance (MiscRace.cpp)
     SETTINGRACE_RADIO_OLDBATTLE = 3,
-    SETTINGRACE_RADIO_SOM = 4,
+    SETTINGRACE_RADIO_OLDSOM = 4, //Speedometer until 2026-12-16, now SETTINGRACE_SCROLL_SPEEDOMETER
     SETTINGRACE_RADIO_INPUT = 5, //Input Display: MenuSettingInput, from the menu page (Mgr::MoveSettings)
     SETTINGRACE_RADIO_FASTMENUS = 6, //MenuSettingFastMenus, from the menu page
     SETTINGRACE_RADIO_DISABLEMUSIC = 7, //MenuSettingDisableMusic, from the menu page
 
-    SETTINGRACE_SCROLL_SOM = 0 + Settings::Params::maxRadioCount
+    SETTINGRACE_SCROLL_SOM = 0 + Settings::Params::maxRadioCount, //Speedometer Decimals
+    SETTINGRACE_SCROLL_SPEEDOMETER = 1 + Settings::Params::maxRadioCount //RaceSettingSOM: a radio with 6 buttons before the user asked for a scroller
 };
 
 //The host page: 7 radios and 4 scrollers, which the panel makes smaller to fit when there are more than 8 (SettingsPanel.cpp's
@@ -445,14 +445,16 @@ enum RaceSettingBLUES {
     RACESETTING_DRAGGABLE_BLUES_ENABLED = 0x1
 };
 
-//the values are what the settings file saves, so they keep their meaning; the page shows the options in the order SettingsParam.cpp gives
+//Speedometer's options, in the order the scroller shows them; the values are what the settings file saves. The old radio had other values for them
+//(Mgr::MoveSettings). A new file has Classic Right, the radio's 0
 enum RaceSettingSOM {
-    RACESETTING_SOM_CLASSIC_RIGHT = 0x0,
-    RACESETTING_SOM_LEFT = 0x1, //Pulsar Left
-    RACESETTING_SOM_RIGHT = 0x2, //Pulsar Right
-    RACESETTING_SOM_DISABLED = 0x3,
-    RACESETTING_SOM_CLASSIC_LEFT = 0x4,
-    RACESETTING_SOM_SP = 0x5 //mkw-sp's place, under the timer (2026-12-16): the Pulsar Right look there
+    RACESETTING_SOM_DISABLED = 0x0,
+    RACESETTING_SOM_CLASSIC_LEFT = 0x1,
+    RACESETTING_SOM_CLASSIC_RIGHT = 0x2,
+    RACESETTING_SOM_LEFT = 0x3, //Pulsar Left
+    RACESETTING_SOM_RIGHT = 0x4, //Pulsar Right
+    RACESETTING_SOM_SP = 0x5, //mkw-sp's place, under the timer (2026-12-16): the Pulsar Right look there
+    RACESETTING_SOM_COUNT
 };
 
 enum RaceSettingSOMDigits {
