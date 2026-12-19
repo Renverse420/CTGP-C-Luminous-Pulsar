@@ -14,6 +14,8 @@ Since later that day it also checks **who may speak for a room** (see "Whose roo
 host's profile id for that host, so somebody else could have a room's guests sent to them: replace an older `djserver.py` with this one.
 `check_server.py` tells which one a server runs.
 
+Since 2026-12-16 it also tells the games **which beta is the newest**, for the message in the pack's main menu (see "New betas" below).
+
 Files here:
 
 | File | What it is |
@@ -21,6 +23,8 @@ Files here:
 | `djserver.py` | The server. Python 3.7 or newer, nothing else to install. |
 | `djserver.service` | Runs it as a service on Linux (systemd), restarting it if it stops. |
 | `check_server.py` | Tests a running server from any PC. |
+| `Announce Beta.bat` | Tells all players that a new beta is out. Double-click it on the PC that has the key. |
+| `announce.ps1` | What it runs, with more options (its first lines list them). |
 
 ## What you need
 
@@ -128,13 +132,50 @@ players. Without a server that knows worldwide rooms, the game says after a few 
 - `check_server.py` tests this as well (the lines starting with "worldwide:").
 - The activity line in the log also counts worldwide rooms and games that are looking.
 
+## New betas
+
+From Beta 91 on, the pack's main menu tells a player once per start of the game that a newer beta is out, and what changed in it:
+
+```
+Beta 92 is available!
+You have Beta 91.
+
+- New cup organizer
+- Fixed the item wheel
+```
+
+**To announce one**, put the new beta where the players get it, then double-click `Announce Beta.bat`. It asks for the beta's number (it
+suggests the newest zip's) and for what changed (up to 5 lines of 32 characters), shows the message, and sends it after a Yes. The games
+show it from their next start on, to everybody whose beta has a lower number. Nothing is announced by itself: a beta that was only zipped stays
+unannounced. The other things it can do:
+
+```
+powershell -ExecutionPolicy Bypass -File announce.ps1 -Status       what the games are told now
+powershell -ExecutionPolicy Bypass -File announce.ps1 -Withdraw     no message any more
+```
+
+How it works:
+
+- A game asks this server from its main menu, in the background: one small message, which says nothing about the player. Without an answer
+  nothing happens.
+- Which beta a pack is stands in its `Binaries/Version.txt`: its number, then its name. A pack without that file never asks. The script that zips
+  the betas writes it.
+- The announcement is **signed**. The games and the server only believe one that was signed with the private key, which is only on the pack's maker's PC
+  (`Documents\Luminous Update Key`). So whoever runs the server, or sits between it and a player, can't make up a message. The public half of the key is in
+  `PulsarEngine/Network/UpdateKey.hpp` and in `djserver.py`.
+- **Keep the private key safe.** Don't share it, and make a backup: `announce.ps1 -BackupKey <file>`, locked with a password you choose
+  (`-RestoreKey <file>` puts it back on a new PC). If it is lost, the betas already out can't be told about newer ones any more.
+- For another pack with its own server: `announce.ps1 -NewKey` makes a key, `-ShowKey` writes its public half for both files.
+- The server keeps the announcement in `/var/lib/djserver/news.bin` (the `StateDirectory` line in `djserver.service`). Without that line it works too, but forgets
+  it when it restarts; `announce.ps1` says so.
+
 ## Good to know
 
 - **Logs:** `journalctl -u djserver` shows a line every 10 minutes with how many rooms are open and how many
   lookups there were. Add `--verbose` to the `ExecStart` line to also log each room opened and closed. It never
   logs IP addresses.
 - **Privacy:** the server sees the public IP address of every player who hosts or joins, as any matchmaking
-  server does.
+  server does, and from Beta 91 on that of every game whose main menu asks for the newest beta. It writes none of them down.
 - **What it can't fix:** a few connections are too strict for hole punching (some mobile hotspots, some
   internet providers that share one public address between many customers). Those players may still fail to
   connect. A relay mode could be added later for them.
@@ -144,7 +185,8 @@ players. Without a server that knows worldwide rooms, the game says after a few 
   which is no use to anyone outside. For them it tells the others the public address their game sends instead.
   `check_server.py` run from that network says so in a `note` line and checks it.
 - **Updating:** copy the new `djserver.py` to `/opt/djserver/` and run `sudo systemctl restart djserver`. Rooms that are open come
-  back by themselves within 10 seconds (each host's next message), games that look for a worldwide room within 2.
+  back by themselves within 10 seconds (each host's next message), games that look for a worldwide room within 2. If `djserver.service`
+  changed too (it did on 2026-12-16), copy it to `/etc/systemd/system/` and run `sudo systemctl daemon-reload` before the restart.
 - **Another port:** change `--port` in `djserver.service`, run `sudo systemctl daemon-reload` and
   `sudo systemctl restart djserver`, open that port instead, and use it as `traversalServerPort` in the code.
 - **Without a server:** with an empty server name in the code, Direct Join works as before, and the host may

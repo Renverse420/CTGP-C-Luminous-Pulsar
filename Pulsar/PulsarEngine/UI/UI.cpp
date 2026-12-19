@@ -323,7 +323,11 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
     }
     if(id < PULPAGE_INITIAL) self.Set(page, initId);
     else self.SetPulPage(page, static_cast<PulPageId>(id));
-    page->Init(initId);
+    if(id == PAGE_MESSAGE_BOX_TRANSPARENT && self.sectionId >= SECTION_MAIN_MENU_FROM_BOOT && self.sectionId <= SECTION_MAIN_MENU_FROM_LICENSE) {
+        TextBoxChars chars(250); //the main menu's message about a newer beta can be longer than the usual 147 characters (Network/UpdateCheck)
+        page->Init(initId);
+    }
+    else page->Init(initId);
 
 }
 kmBranch(0x80622d08, ExpSection::CreateAndInitPage);

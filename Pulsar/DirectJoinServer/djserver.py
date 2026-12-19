@@ -11,6 +11,9 @@ It also finds worldwide rooms (see "Worldwide rooms" below): a game that looks f
 join, and that console is told to expect it. The server only names consoles: who hosts a room, who is let in and
 the races themselves are the games' own business.
 
+And it tells the games which beta of the pack is the newest and what changed in it (see "News" below), for the message
+in their main menu.
+
 Needs Python 3.7 or newer and nothing else. Run: python3 djserver.py --port 47800
 
 Protocol: one 32-byte UDP datagram per message, big-endian (the Wii's byte order).
@@ -93,12 +96,44 @@ Types:
 Who a game that looks is told to join: the fullest room that is open; if a room is only closed for a moment (its
 race is starting), nobody, so that it waits for that room and everybody ends up together; else the console that
 has been looking the longest, if that isn't the asker itself. So of two games that look, the newer joins the older.
+
+News: the newest beta, as the pack's maker announced it (announce.ps1). One UDP datagram per message, big-endian.
+   0  u32 magic     'PULU' (0x50554C55)
+   4  u8  version   1
+   5  u8  type      see below
+   6  u16 length    how many bytes follow this header
+   8  u32 nonce     a random number of the asker's, which the answer repeats
+  12  u32 zero
+Types:
+  1 ASK        game -> server: which beta is the newest? The question says nothing about the player or the game's own version
+  2 NEWS       server -> game: the announcement follows
+  3 NONE       server -> game: nothing is announced
+  4 PUBLISH    maker -> server: the announcement that follows is the newest one
+  5 PUBLISHED  server -> maker: the games are told this from now on. A byte follows: 1 = it is kept on disk too, 0 = only until
+               the server stops
+  6 REFUSED    server -> maker: a byte follows: 1 = damaged, or not signed with the pack's key, 2 = not newer than what
+               the server has, whose serial then follows too (u32)
+ASK and PUBLISH are always exactly 1024 bytes, filled up with zeros. So an answer is never longer than its question, and the
+server is of no use to somebody who wants to flood another address with it.
+The announcement:
+   0  u32 magic     'LUPD' (0x4C555044)
+   4  u16 format    1
+   6  u16 zero
+   8  u32 number    the beta's number; a game shows the message when its own is lower. 0: nothing is announced (any more)
+  12  u32 serial    when it was signed, in seconds since 1970: the server only takes a newer one than it has
+  16  u16 nameLength, u16 textLength
+  20  the name ("Beta 92") and what changed, with a newline (10) between its lines: printable ASCII
+  ..  the RSA signature (2048 bits, SHA-256, PKCS#1 v1.5) of everything before it: 256 bytes
+Whoever runs the server, or sits between it and a game, can't make up an announcement: the games check the signature themselves,
+with the public key in their code (PulsarEngine/Network/UpdateKey.hpp). The private key is only on the maker's PC.
 """
 
 import argparse
 import asyncio
+import hashlib
 import ipaddress
 import logging
+import os
 import socket
 import struct
 import time
@@ -128,6 +163,32 @@ WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
 WW_HOST, WW_CLOSED, WW_WANT = 1, 2, 4  # STATUS flags
 WW_BUSY = 1  # NONE flag
 WW_MAX_PLAYERS = 12
+
+NEWS_MAGIC = 0x50554C55
+NEWS_VERSION = 1
+NEWS_HEADER = struct.Struct(">IBBHII")
+assert NEWS_HEADER.size == 16
+NEWS_QUESTION = 1024  # the size of an ASK or a PUBLISH
+NEWS_ASK, NEWS_NEWS, NEWS_NONE, NEWS_PUBLISH, NEWS_PUBLISHED, NEWS_REFUSED = range(1, 7)
+NEWS_NOT_VALID, NEWS_NOT_NEWER = 1, 2  # why a PUBLISH is refused
+
+ANNOUNCEMENT = struct.Struct(">IHHIIHH")
+assert ANNOUNCEMENT.size == 20
+ANNOUNCEMENT_MAGIC = 0x4C555044
+ANNOUNCEMENT_FORMAT = 1
+NAME_MAX, TEXT_MAX, TEXT_LINES_MAX = 20, 180, 5  # what the game's window has room for (PulsarEngine/Network/UpdateCheck.hpp)
+# the public key announcements are signed with, the same as in PulsarEngine/Network/UpdateKey.hpp (announce.ps1 -ShowKey)
+UPDATE_KEY_N = int("""
+a7159a60ef761949d8a98eeac32a5b40df8d410e0a5e621c1f0dbe8ef1905e5e
+a5fefa55adc93f82ae14fd48f77e0dfe86ae2a5bfe130128be8ccec606577588
+c7a3ab08039ea3b623a83b53061d0cf3cfcc93156d9a342da321aef0dc85ed3a
+9ae3723f26db9e46e307de514b0ef7e625d50487a5bf0dafa50bcd386d00b13d
+a407a3258513e8e7b9d36f7c36ca1a16d44b286873ff71c643614c6c3e8cbe0f
+c3c37861891acb823e944ec99ab8eab37aa68d890505ca3a8768a35dfe8fd561
+3273b648748d7fa796dfea1536fd736f0b6a076f3933fe5530f9077f31ac8a82
+1f5b468b61d0f74a3fa65b996a9b36405d13403084d9f04e269e3bf20c0ac071
+""".replace("\n", ""), 16)
+UPDATE_KEY_E = 65537
 
 log = logging.getLogger("djserver")
 
@@ -169,6 +230,85 @@ def public_endpoint(addr, claimed_ip, claimed_port):
     if not is_public(claimed):
         return addr
     return (claimed, claimed_port or addr[1])
+
+
+def signature_fits(data, signature):
+    """Whether this is the RSA signature (PKCS#1 v1.5, SHA-256) of data, made with the private half of UPDATE_KEY_N."""
+    size = (UPDATE_KEY_N.bit_length() + 7) // 8
+    value = int.from_bytes(signature, "big")
+    if len(signature) != size or value >= UPDATE_KEY_N:
+        return False
+    digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(data).digest()
+    expected = b"\x00\x01" + b"\xff" * (size - 3 - len(digest_info)) + b"\x00" + digest_info
+    return pow(value, UPDATE_KEY_E, UPDATE_KEY_N).to_bytes(size, "big") == expected
+
+
+class Announcement:
+    """What the pack's maker announced. Raises ValueError if the bytes are no announcement signed with the pack's key."""
+
+    def __init__(self, blob):
+        if len(blob) < ANNOUNCEMENT.size:
+            raise ValueError("too short")
+        magic, form, zero, self.number, self.serial, name_length, text_length = ANNOUNCEMENT.unpack_from(blob)
+        end = ANNOUNCEMENT.size + name_length + text_length
+        if magic != ANNOUNCEMENT_MAGIC or form != ANNOUNCEMENT_FORMAT or zero != 0 or len(blob) != end + 256:
+            raise ValueError("not an announcement")
+        name, text = blob[ANNOUNCEMENT.size:end - text_length], blob[end - text_length:end]
+        if name_length > NAME_MAX or text_length > TEXT_MAX or text.count(b"\n") >= TEXT_LINES_MAX:
+            raise ValueError("too long")
+        if any(not 32 <= c < 127 for c in name) or any(not 32 <= c < 127 and c != 10 for c in text):
+            raise ValueError("characters the game can't show")
+        if self.number != 0 and name_length == 0:
+            raise ValueError("no name")
+        if not signature_fits(blob[:end], blob[end:]):
+            raise ValueError("not signed with the pack's key")
+        self.blob, self.name, self.text = blob, name.decode("ascii"), text.decode("ascii")
+
+
+class News:
+    """The newest announcement, kept in a file so that it survives a restart of the server."""
+
+    def __init__(self, path):
+        self.path = path  # None: in memory only
+        self.current = None
+        if path is None:
+            return
+        try:
+            with open(path, "rb") as file:
+                self.current = Announcement(file.read(NEWS_QUESTION))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as error:
+            log.warning("news: the kept announcement can't be used: %s", error)
+
+    def take(self, blob):
+        """A new announcement: 0, or why it is refused."""
+        try:
+            new = Announcement(blob)
+        except ValueError as error:
+            log.info("news: an announcement was refused: %s", error)
+            return NEWS_NOT_VALID
+        if self.current is not None:
+            if new.blob == self.current.blob:
+                return 0  # the same once more: the answer to the first one was lost
+            if new.serial <= self.current.serial:
+                log.info("news: an announcement was refused: not newer than the one here")
+                return NEWS_NOT_NEWER
+        self.current = new
+        log.info("news: %s", "%s is announced" % new.name if new.number else "nothing is announced any more")
+        self.keep()
+        return 0
+
+    def keep(self):
+        if self.path is None:
+            return
+        try:
+            with open(self.path + ".new", "wb") as file:
+                file.write(self.current.blob)
+            os.replace(self.path + ".new", self.path)
+        except OSError as error:
+            log.warning("news: the announcement is only kept until the server stops: %s", error)
+            self.path = None
 
 
 class Room:
@@ -223,14 +363,16 @@ class RateLimiter:
 
 
 class RoomServer(asyncio.DatagramProtocol):
-    def __init__(self, ttl, max_rooms, limiter):
+    def __init__(self, ttl, max_rooms, limiter, news=None):
         self.ttl = ttl
         self.max_rooms = max_rooms
         self.limiter = limiter
+        self.news = news if news is not None else News(None)
+        self.publish_limiter = RateLimiter(2.0, 10.0)  # for all addresses together: checking a signature takes time
         self.rooms = {}  # room code -> Room
         self.transport = None
         self.counts = {"registers": 0, "lookups": 0, "found": 0, "ignored": 0, "worldwide": 0, "introduced": 0,
-                       "refused": 0}
+                       "refused": 0, "news": 0}
         self.owners = {}  # room code -> when the address it stands for last registered it
         self.max_owners = 200000
         self.seekers = {}  # (room key, pool, pid, the address it sends from) -> Seeker
@@ -248,11 +390,14 @@ class RoomServer(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         now = time.monotonic()
-        if len(data) not in (PACKET.size, WW_PACKET.size) or not self.limiter.allow(addr[0], now):
+        if len(data) not in (PACKET.size, WW_PACKET.size, NEWS_QUESTION) or not self.limiter.allow(addr[0], now):
             self.counts["ignored"] += 1
             return
         if len(data) == WW_PACKET.size:
             self.on_worldwide(addr, data, now)
+            return
+        if len(data) == NEWS_QUESTION:
+            self.on_news(addr, data, now)
             return
         magic, version, ptype, token_hi, room_key, pid, code_hi, code_lo, ip, port, token_lo = PACKET.unpack(data)
         code = (code_hi << 32) | code_lo
@@ -448,6 +593,34 @@ class RoomServer(asyncio.DatagramProtocol):
             return None, True
         return lone, False
 
+    # --- news ---
+
+    def news_send(self, addr, ptype, nonce, content=b""):
+        self.transport.sendto(NEWS_HEADER.pack(NEWS_MAGIC, NEWS_VERSION, ptype, len(content), nonce, 0) + content, addr)
+
+    def on_news(self, addr, data, now):
+        magic, version, ptype, length, nonce, _zero = NEWS_HEADER.unpack_from(data)
+        if magic != NEWS_MAGIC or version != NEWS_VERSION or length > NEWS_QUESTION - NEWS_HEADER.size:
+            self.counts["ignored"] += 1
+            return
+        if ptype == NEWS_ASK:
+            self.counts["news"] += 1
+            current = self.news.current
+            if current is None or current.number == 0:
+                self.news_send(addr, NEWS_NONE, nonce)
+            else:
+                self.news_send(addr, NEWS_NEWS, nonce, current.blob)
+        elif ptype == NEWS_PUBLISH and self.publish_limiter.allow("all", now):
+            why = self.news.take(data[NEWS_HEADER.size:NEWS_HEADER.size + length])
+            if why == NEWS_NOT_NEWER:
+                self.news_send(addr, NEWS_REFUSED, nonce, struct.pack(">BI", why, self.news.current.serial))
+            elif why:
+                self.news_send(addr, NEWS_REFUSED, nonce, bytes([why]))
+            else:
+                self.news_send(addr, NEWS_PUBLISHED, nonce, bytes([1 if self.news.path is not None else 0]))
+        else:
+            self.counts["ignored"] += 1
+
     def sweep(self, now):
         for code in [code for code, room in self.rooms.items() if now - room.last_seen > self.ttl]:
             del self.rooms[code]
@@ -460,9 +633,12 @@ class RoomServer(asyncio.DatagramProtocol):
 
 async def serve(args):
     loop = asyncio.get_running_loop()
-    server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst))
+    server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst), News(args.news or None))
     transport, _ = await loop.create_datagram_endpoint(lambda: server, local_addr=(args.host, args.port))
     log.info("Direct Join room server listening on UDP %s:%d", args.host, args.port)
+    current = server.news.current
+    log.info("news: %s%s", "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
+             "" if server.news.path is not None else " (no --news file: an announcement is only kept until the server stops)")
     last_report = time.monotonic()
     try:
         while True:
@@ -473,10 +649,10 @@ async def serve(args):
                 c = server.counts
                 hosting = sum(1 for s in server.seekers.values() if s.players >= 2)
                 log.info("rooms open %d, worldwide rooms %d, looking %d | last %d min: registers %d, lookups %d"
-                         " (found %d), worldwide messages %d (introductions %d), refused %d, ignored %d",
+                         " (found %d), worldwide messages %d (introductions %d), news asked %d, refused %d, ignored %d",
                          len(server.rooms), hosting, len(server.seekers) - hosting, round((now - last_report) / 60),
-                         c["registers"], c["lookups"], c["found"], c["worldwide"], c["introduced"], c["refused"],
-                         c["ignored"])
+                         c["registers"], c["lookups"], c["found"], c["worldwide"], c["introduced"], c["news"],
+                         c["refused"], c["ignored"])
                 for key in c:
                     c[key] = 0
                 last_report = now
@@ -493,6 +669,9 @@ def main():
     parser.add_argument("--rate", type=float, default=20.0, help="packets a second allowed per address")
     parser.add_argument("--burst", type=float, default=40.0, help="packets at once allowed per address")
     parser.add_argument("--report", type=float, default=600.0, help="seconds between activity lines in the log")
+    state = os.environ.get("STATE_DIRECTORY", "").split(":")[0]  # systemd's, from djserver.service
+    parser.add_argument("--news", default=os.path.join(state, "news.bin") if state else "",
+                        help="file that keeps the announced beta (default: news.bin in systemd's state directory; else none)")
     parser.add_argument("--verbose", action="store_true", help="log every room opened and closed")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,

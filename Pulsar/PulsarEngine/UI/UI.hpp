@@ -320,6 +320,8 @@ enum BMG {
     BMG_ORGANIZER_HELP_CUP = 0x2d10,
     BMG_ORGANIZER_HELP_LIST = 0x2d18,
 
+    BMG_NEW_BETA = 0x2e00, //the main menu's message (Network/UpdateCheck): the newer beta's name, this one's, what changed
+
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
     BMG_OTTWW_START_MESSAGE = 0x6921,

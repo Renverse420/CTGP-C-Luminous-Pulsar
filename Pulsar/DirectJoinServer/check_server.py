@@ -4,6 +4,7 @@ Checks a Direct Join room server from any PC: it plays a host and a guest on two
 server registers the room, finds it, sends the punch request to the host, and closes it again. It also plays
 somebody who wants the host's room for themselves, and reports whether the server keeps them out. Then it plays
 three games that look for a worldwide room, and reports whether the server sends them to each other as it should.
+Last, it asks what a game's main menu asks: which beta is the newest.
 
 Run:  python3 check_server.py <server address> [port]      (port default 47800)
 Example: python3 check_server.py 203.0.113.10
@@ -29,6 +30,12 @@ WW_PACKET = struct.Struct(">IBBBBIIIIIHHIIHHI")
 WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
 WW_NAMES = {WW_PEER: "PEER", WW_NONE: "NONE", WW_PUNCH: "PUNCH", WW_OK: "OK"}
 WW_HOST, WW_CLOSED, WW_WANT = 1, 2, 4
+
+NEWS_MAGIC = 0x50554C55
+NEWS_HEADER = struct.Struct(">IBBHII")
+NEWS_QUESTION = 1024
+NEWS_ASK, NEWS_NEWS, NEWS_NONE = 1, 2, 3
+ANNOUNCEMENT = struct.Struct(">IHHIIHH")
 
 
 OLD_SERVER = " - this djserver.py is an older one, which lets anybody who knows a player's profile id speak for" \
@@ -158,6 +165,43 @@ def check_worldwide(server, report):
         game.receive(WW_OK)
 
 
+def check_news(server, report):
+    """Which beta is the newest? And a question that is too short, as somebody would send who wants long answers to go to another address."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(3.0)
+    nonce = random.randrange(1, 2 ** 32)
+    question = NEWS_HEADER.pack(NEWS_MAGIC, 1, NEWS_ASK, 0, nonce, 0)
+    error, detail = None, ""
+    sock.sendto(question + bytes(NEWS_QUESTION - len(question)), server)
+    try:
+        data, _ = sock.recvfrom(2048)
+        magic, version, ptype, length, back, _zero = NEWS_HEADER.unpack_from(data) if len(data) >= NEWS_HEADER.size else [0] * 6
+        if magic != NEWS_MAGIC or version != 1 or back != nonce or len(data) != NEWS_HEADER.size + length:
+            error = "an answer of another protocol"
+        elif ptype == NEWS_NONE:
+            detail = " (nothing is announced)"
+        elif ptype != NEWS_NEWS or length < ANNOUNCEMENT.size:
+            error = "an answer that makes no sense"
+        else:
+            fields = ANNOUNCEMENT.unpack_from(data, NEWS_HEADER.size)
+            start = NEWS_HEADER.size + ANNOUNCEMENT.size
+            detail = " (%s, announced %s)" % (data[start:start + fields[5]].decode("ascii", "replace"),
+                                              time.strftime("%Y-%m-%d %H:%M", time.localtime(fields[4])))
+    except (socket.timeout, OSError):
+        error = "no answer - this djserver.py is an older one, which can't announce betas: copy the new one over and restart it"
+    report("news: a game's main menu is told about the newest beta", None, error, detail)
+    if error:
+        return
+    sock.settimeout(1.0)
+    sock.sendto(question, server)
+    try:
+        sock.recvfrom(2048)
+        error = "it got one"
+    except (socket.timeout, OSError):
+        pass
+    report("news: a question that is too short gets no answer", None, error)
+
+
 def endpoint(fields):
     return "%s:%d" % (socket.inet_ntoa(struct.pack(">I", fields[8])), fields[9])
 
@@ -276,6 +320,7 @@ def main():
     report("close the room", fields, error)
 
     check_worldwide(server, report)
+    check_news(server, report)
 
     print("\nAll good: the server works." if ok else "\nSomething failed (see above).")
     return 0 if ok else 1
