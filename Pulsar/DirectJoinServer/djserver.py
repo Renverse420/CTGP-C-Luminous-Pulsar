@@ -95,9 +95,28 @@ Types:
   3 NONE    server -> a game that looks: nobody for you right now, ask again
   4 PUNCH   server -> the console named in a PEER: this one is coming, send it a packet so your router lets it in
   5 OK      server -> a game that doesn't look: noted
+  6 ROSTER  game -> server (since Beta 113): who plays there. A room's host sends it with each STATUS, a game that looks alone every
+            10 s with itself. The header as STATUS's (players = how many consoles follow, flags 1 = the room votes, 2 = it races), then
+            64 bytes for each console:
+               0  u64 its friend code as the game has it (the 12 digits as a number; 0: none)
+               8  u32 its profile id
+              12  u32 its VR (BR in a battle pool), as the room shows it
+              16  u8  players at it (1, or 2 with split screen)
+              17  u8  its aid
+              18  u16 zero
+              20  two Mii names of 10 UTF-16 characters (the second player's, or zeros)
+              60  u32 zero
+            Taken only for the entry of the same room key, pool, profile id, address and token as its STATUS; never answered.
+            This server only gives it to a program on its own machine (the API below), never to the games
 Who a game that looks is told to join: the fullest room that is open; if a room is only closed for a moment (its
 race is starting), nobody, so that it waits for that room and everybody ends up together; else the console that
 has been looking the longest, if that isn't the asker itself. So of two games that look, the newer joins the older.
+
+The worldwide API (since Beta 113): HTTP on --api (127.0.0.1:47801: only this machine), for the pack's Discord bot (lumbot). GET /worldwide
+answers JSON: {"updated", "rooms": [{"id": "DC-<room id>", "mode": "vs_666" (the pool: its kind and region), "players", "closed" (a race
+is starting), "state" ("racing", else "voting", else "starting" when closed, else "open": from its host's ROSTER flags and "closed"),
+"since", "named" (whether its host sent who plays), "members": [{"name", "fc" ("1234-5678-9012" or ""), "rating" (or null)}]}],
+"searching": [{"mode", "players": [...as members], "unnamed": consoles looking alone that sent no names}]}. No room keys, no addresses.
 
 News: the newest beta, as the pack's maker announced it (announce.ps1). One UDP datagram per message, big-endian.
    0  u32 magic     'PULU' (0x50554C55)
@@ -185,6 +204,7 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
+import json
 import logging
 import mmap
 import os
@@ -217,6 +237,13 @@ WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
 WW_HOST, WW_CLOSED, WW_WANT = 1, 2, 4  # STATUS flags
 WW_BUSY = 1  # NONE flag
 WW_MAX_PLAYERS = 12
+WW_ROSTER = 6  # since Beta 113: who plays (the notes' "6 ROSTER")
+ROSTER_VOTING, ROSTER_RACING = 1, 2  # its flags
+ROSTER_ENTRY = struct.Struct(">QIIBBH20s20sI")
+assert ROSTER_ENTRY.size == 64
+ROSTER_SIZES = frozenset(WW_PACKET.size + n * ROSTER_ENTRY.size for n in range(1, WW_MAX_PLAYERS + 1))
+ROSTER_MAX_AGE = 30.0  # seconds a ROSTER counts without a newer one
+MAX_RATING = 1000000  # the pack's VR and BR (PulsarEngine/Network/Rating)
 
 NEWS_MAGIC = 0x50554C55
 NEWS_VERSION = 1
@@ -352,6 +379,35 @@ def signature_fits(data, signature, pack=PACK_LUMINOUS):
     digest_info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(data).digest()
     expected = b"\x00\x01" + b"\xff" * (size - 3 - len(digest_info)) + b"\x00" + digest_info
     return pow(value, UPDATE_KEY_E, key).to_bytes(size, "big") == expected
+
+
+def roster_name(raw):
+    """A Mii name from a ROSTER (10 UTF-16 characters, zeros after the last), for showing: control and private characters dropped."""
+    units = []
+    for (unit,) in struct.iter_unpack(">H", raw):
+        if unit == 0:
+            break
+        units.append(unit)
+    text = b"".join(struct.pack(">H", u) for u in units).decode("utf-16-be", "replace")
+    return "".join(c for c in text if c.isprintable())[:10]
+
+
+def friend_code(value):
+    """The game's friend code (the 12 digits as a number) as players write it, "1234-5678-9012"; "" for none."""
+    if not 0 < value < 10 ** 12:
+        return ""
+    digits = "%012d" % value
+    return "%s-%s-%s" % (digits[:4], digits[4:8], digits[8:])
+
+
+def pool_mode(pool):
+    """A worldwide pool as the API names it: its kind and its region, "vs_666", "bt_666"."""
+    kind = bytes([(pool >> 24) & 255, (pool >> 16) & 255]).decode("ascii", "replace")
+    return "%s_%d" % (kind, pool & 0xFFFF)
+
+
+def iso_time(when):
+    return None if when is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when))
 
 
 class Announcement:
@@ -807,11 +863,16 @@ class Room:
 class Seeker:
     """A game that looks for a worldwide room, or hosts one."""
     __slots__ = ("addr", "public", "lan", "room_key", "pool", "pid", "token", "group_id", "players", "flags", "order",
-                 "last_seen", "closed_since")
+                 "last_seen", "closed_since", "room_since", "roster", "roster_group", "roster_at", "roster_flags")
 
     def __init__(self, order):
         self.order = order  # who came first: of two that look, the newer joins the older
         self.closed_since = None
+        self.room_since = None  # wall clock: since when it has had a room of 2 or more
+        self.roster = None  # who plays there (ROSTER): [{"name", "fc", "rating"}], of the room roster_group, at roster_at
+        self.roster_group = 0
+        self.roster_at = 0.0
+        self.roster_flags = 0
 
 
 class RateLimiter:
@@ -873,6 +934,12 @@ class RoomServer(asyncio.DatagramProtocol):
             return
         if len(data) == PUT_SIZE:
             self.on_put(addr, data)
+            return
+        if len(data) in ROSTER_SIZES:
+            if self.limiter.allow(addr[0], now):
+                self.on_roster(addr, data, now)
+            else:
+                self.counts["ignored"] += 1
             return
         if len(data) not in (PACKET.size, WW_PACKET.size, NEWS_QUESTION) or not self.limiter.allow(addr[0], now):
             self.counts["ignored"] += 1
@@ -1024,6 +1091,10 @@ class RoomServer(asyncio.DatagramProtocol):
         seeker.room_key, seeker.pool, seeker.pid = room_key, pool, pid
         seeker.group_id = group_id
         seeker.players = max(1, min(players, WW_MAX_PLAYERS))
+        if seeker.players < 2:
+            seeker.room_since = None
+        elif seeker.room_since is None:
+            seeker.room_since = time.time()
         seeker.flags = flags
         seeker.last_seen = now
         if flags & WW_CLOSED:
@@ -1045,6 +1116,56 @@ class RoomServer(asyncio.DatagramProtocol):
                      best.lan if same_home else None, public, token)
         self.ww_send(best.addr, WW_PUNCH, 0, 0, pool_key, pid, 0, public, seeker.lan if same_home else None,
                      best.public, 0)
+
+    def on_roster(self, addr, data, now):
+        """Who plays in a room, or who looks alone (ROSTER, since Beta 113): kept with the entry of its STATUS, for the API."""
+        (magic, version, ptype, count, flags, room_key, pid, pool, group_id, _ip, _port, _lan_port, _lan_ip,
+         _self_ip, _self_port, _count, token) = WW_PACKET.unpack_from(data)
+        if magic != WW_MAGIC or version != WW_VERSION or ptype != WW_ROSTER or pid == 0 or \
+                WW_PACKET.size + count * ROSTER_ENTRY.size != len(data):
+            self.counts["ignored"] += 1
+            return
+        seeker = self.seekers.get((room_key, pool, pid, addr[0]))
+        if seeker is None or seeker.token != token or seeker.addr != addr:  # only the game behind that entry's STATUS
+            self.counts["ignored"] += 1
+            return
+        members = []
+        for i in range(count):
+            fc, _pid, rating, players, _aid, _zero, name1, name2, _zero2 = ROSTER_ENTRY.unpack_from(data, WW_PACKET.size + i * ROSTER_ENTRY.size)
+            members.append({"name": roster_name(name1), "fc": friend_code(fc), "rating": rating if 0 < rating <= MAX_RATING else None})
+            if players >= 2:  # split screen: the second player has no license of its own
+                members.append({"name": roster_name(name2), "fc": "", "rating": None})
+        seeker.roster, seeker.roster_group, seeker.roster_at, seeker.roster_flags = members, group_id, now, flags
+
+    def worldwide_report(self, now):
+        """The rooms and the games that look alone, for the API (the notes' "The worldwide API")."""
+        rooms, searching = {}, {}
+        for seeker in self.seekers.values():
+            if now - seeker.last_seen > self.ww_ttl:
+                continue
+            named = seeker.roster is not None and now - seeker.roster_at <= ROSTER_MAX_AGE
+            mode = pool_mode(seeker.pool)
+            if seeker.players >= 2 and seeker.flags & WW_HOST:
+                named = named and seeker.roster_group == seeker.group_id
+                key = (seeker.room_key, seeker.pool, seeker.group_id)
+                old = rooms.get(key)
+                if old is not None and old[0] >= seeker.last_seen:
+                    continue  # a host that left, not forgotten yet: the room's new host speaks for it
+                closed = bool(seeker.flags & WW_CLOSED)
+                racing = named and bool(seeker.roster_flags & ROSTER_RACING)
+                voting = named and bool(seeker.roster_flags & ROSTER_VOTING)
+                state = "racing" if racing else "voting" if voting else "starting" if closed else "open"  # the room is closed while it votes
+                rooms[key] = (seeker.last_seen, {"id": "DC-%08X" % seeker.group_id, "mode": mode, "players": seeker.players, "closed": closed,
+                                                 "state": state, "since": iso_time(seeker.room_since), "named": named,
+                                                 "members": list(seeker.roster) if named else []})
+            elif seeker.flags & (WW_WANT | WW_HOST):
+                entry = searching.setdefault(mode, {"mode": mode, "players": [], "unnamed": 0})
+                if named:
+                    entry["players"].extend(seeker.roster[:2])
+                else:
+                    entry["unnamed"] += 1
+        return {"updated": iso_time(time.time()), "rooms": sorted((r for _, r in rooms.values()), key=lambda r: (r["since"] or "", r["id"])),
+                "searching": sorted(searching.values(), key=lambda e: e["mode"])}
 
     def ww_pick(self, asker, now):
         """Who the asker should join (or None), and whether it should wait for a room that is only closed."""
@@ -1263,6 +1384,31 @@ class FileServer:
             del self.sent[ip]
 
 
+class ApiServer:
+    """GET /worldwide for a program on this machine, the pack's Discord bot (the notes' "The worldwide API"): HTTP/1.1, one answer a
+    connection."""
+
+    def __init__(self, server, clock=None):
+        self.server = server  # the RoomServer
+        self.clock = clock or time.monotonic  # the server's (tests give their own)
+
+    async def handle(self, reader, writer):
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5.0)
+            words = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+            if len(words) >= 2 and words[0] == "GET" and words[1].split("?")[0] == "/worldwide":
+                body, status = json.dumps(self.server.worldwide_report(self.clock()), ensure_ascii=False).encode("utf-8"), "200 OK"
+            else:
+                body, status = b'{"error": "not found"}', "404 Not Found"
+            writer.write(("HTTP/1.1 %s\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+                          % (status, len(body))).encode("ascii") + body)
+            await asyncio.wait_for(writer.drain(), 5.0)
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError, OSError, ValueError):
+            pass
+        finally:
+            writer.close()
+
+
 async def serve(args):
     loop = asyncio.get_running_loop()
     classic = args.classic or None  # CTGP Classic's announcements and files, in a folder of their own
@@ -1284,6 +1430,14 @@ async def serve(args):
             log.info("the releases' files also on TCP %s:%d", args.host, args.tcp_port)
         except OSError as error:
             log.warning("no files over TCP (the games take the UDP parts): %s", error)
+    api = None
+    if args.api:
+        try:
+            api_host, api_port = args.api.rsplit(":", 1)
+            api = await asyncio.start_server(ApiServer(server).handle, api_host, int(api_port))
+            log.info("the worldwide API on %s (GET /worldwide)", args.api)
+        except (OSError, ValueError) as error:
+            log.warning("no worldwide API on %s: %s", args.api, error)
     for pack, (news, releases) in server.packs.items():
         current, release, tag = news.current, releases.current, pack_tag(pack)
         log.info("news%s: %s%s", tag, "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
@@ -1314,6 +1468,8 @@ async def serve(args):
         transport.close()
         if tcp is not None:
             tcp.close()
+        if api is not None:
+            api.close()
 
 
 def main():
@@ -1321,6 +1477,8 @@ def main():
     parser.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all)")
     parser.add_argument("--port", type=int, default=47800, help="UDP port to listen on (default: 47800)")
     parser.add_argument("--tcp-port", type=int, default=-1, help="TCP port for the releases' files (default: the same number as --port; 0: none)")
+    parser.add_argument("--api", default="127.0.0.1:47801",
+                        help="address:port of the worldwide API for the pack's Discord bot (default: 127.0.0.1:47801, this machine only; \"\": none)")
     parser.add_argument("--ttl", type=float, default=180.0, help="seconds a room is kept without a keep-alive")
     parser.add_argument("--max-rooms", type=int, default=20000, help="most rooms kept at once")
     parser.add_argument("--rate", type=float, default=20.0, help="packets a second allowed per address")

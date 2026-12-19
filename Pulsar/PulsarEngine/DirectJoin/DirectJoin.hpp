@@ -202,13 +202,16 @@ struct WorldwidePacket {
         PEER = 2,  // server -> a game that looks: join this console
         NONE = 3,  // server -> a game that looks: nobody right now
         PUNCH = 4,  // server -> the console named in a PEER: that one is coming, open the router for it
-        OK = 5  // server -> a game that doesn't look: noted
+        OK = 5,  // server -> a game that doesn't look: noted
+        ROSTER = 6  // game -> server (since Beta 113): who plays in our room, or we alone while we look: WorldwideRosterPacket
     };
     enum Flags {
         FLAG_HOST = 1,  // STATUS: can take a newcomer (hosts a room, or looks alone)
         FLAG_CLOSED = 2,  // STATUS: the room is closed for now (a race is starting)
         FLAG_WANT = 4,  // STATUS: looks for a room
-        FLAG_BUSY = 1  // NONE: a room exists but is closed: wait for it
+        FLAG_BUSY = 1,  // NONE: a room exists but is closed: wait for it
+        FLAG_VOTING = 1,  // ROSTER: the room votes (the host has SELECT packets)
+        FLAG_RACING = 2  // ROSTER: the room races (or battles)
     };
     u32 magic;  // 'PULW'
     u8 version;
@@ -229,6 +232,25 @@ struct WorldwidePacket {
     u32 token;  // STATUS: our token (Mgr::ServerToken); answers repeat it (0 in PUNCH)
 };
 
+// ROSTER (since Beta 113): the header as STATUS's (players = how many consoles follow, flags FLAG_VOTING and FLAG_RACING), then one of
+// these for each console of our room, ours included; while we look alone ours only. The room server keeps it for the pack's Discord bot
+// (djserver.py's "6 ROSTER" and "The worldwide API"): who plays where, with Mii names, friend codes and VR. Never answered
+struct WorldwideRosterEntry {
+    u64 fc;  // its friend code as the game has it (the USER packet's: the 12 digits as a number), 0: none
+    u32 pid;
+    u32 rating;  // its VR, its BR in a battle pool
+    u8 players;  // at that console: 1, or 2 with split screen
+    u8 aid;
+    u16 zero;
+    wchar_t names[2][10];  // its Mii names, the second player's after the first (zeros without one)
+    u32 zero2;
+};
+size_assert(WorldwideRosterEntry, 0x40);
+struct WorldwideRosterPacket {
+    WorldwidePacket header;
+    WorldwideRosterEntry entries[12];
+};
+
 static const u32 WORLDWIDE_MAGIC = 0x50554C57;  // 'PULW'
 static const u8 WORLDWIDE_VERSION = 1;
 // A pool = the kind of race ('vs' or 'bt') and the pack's region for it (Network/Region.cpp: 0x29A, 0x29B for Online TT), as the game's
@@ -239,6 +261,7 @@ static const u32 WORLDWIDE_POOL_VS_KIND = 0x76730000;  // 'vs'
 static const u32 WORLDWIDE_IDLE_MS = 10000;  // a message to the room server while no search runs (the game's mode page): keeps the router's entry for our socket
 static const u32 WORLDWIDE_LOOK_MS = 2000;  // STATUS while looking alone
 static const u32 WORLDWIDE_HOST_MS = 5000;  // STATUS as a room's host (and at once when its players or its open/closed change)
+static const u32 WORLDWIDE_ROSTER_MS = 10000;  // ROSTER while looking alone (a host sends it with each STATUS)
 static const u32 WORLDWIDE_HELLO_MS = 333;  // HELLO to the named console
 static const u32 WORLDWIDE_HELLO_TIMEOUT_MS = 5000;  // it never answered: ask the room server again
 static const u32 WORLDWIDE_SERVER_TIMEOUT_MS = 10000;  // the room server never answered the first STATUS: FAIL_NO_SERVER
@@ -306,6 +329,7 @@ class Mgr {
     // DirectWorldwide.cpp (not in the pack this comes from). Everything but the first two runs on the network thread
     void WorldwideUpdate();  // menu thread, from Update: the stages before the game's search starts
     void SendWorldwideStatus(u8 flags, u8 players);
+    void SendWorldwideRoster(bool isAlone);  // who plays in our room (a host), or we alone
     void OnWorldwideSearchStarted();  // after the game's DWC_ConnectToAnybodyAsync: the self lookup, then looking
     void WorldwideTick();  // every pass of the network loop
     void OnWorldwidePacket(u32 srcIp, u16 srcPort, const WorldwidePacket& packet);
@@ -415,6 +439,7 @@ class Mgr {
     s32 wwLastState;
     s32 wwLastPlayers;
     s32 wwLastFlags;
+    u32 wwNextRosterMs;  // looking alone: the next ROSTER
 };
 
 // DirectMatch.cpp: DWC_RequestSuspendMatchAsync, also for a Direct Join guest that is busy connecting to another guest (LateJoin.cpp calls it too)

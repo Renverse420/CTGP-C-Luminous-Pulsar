@@ -20,6 +20,7 @@ namespace Network {
 
 //aid's VR or BR: this console's license's, or its SELECT packet's; fallback when it sent none (a vanilla size packet, as battles send)
 u32 GetPlayerRating(u8 aid, bool isBattle, u32 fallback);
+u32 GetLicenseRating(bool isBattle); //this console's license's, at any time (a Direct Connection worldwide's ROSTER while it looks alone)
 
 }//namespace Network
 }//namespace Pulsar

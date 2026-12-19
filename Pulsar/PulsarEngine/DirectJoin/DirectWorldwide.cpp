@@ -18,7 +18,9 @@ WorldwidePacket of DirectJoin.hpp):
  - the newcomer sends HELLOs to the named console until its HELLO_ACK comes. That one says in its flags whether the console can take
    anybody right now. Then the reservation goes out, as the server list's callback would have sent it (DWCi_SBCallback);
  - a room's host sends STATUS every 5 s, and at once when its players or its open/closed state change; a guest says once that it looks
-   no more. So the server always knows each room's host, also after a host change.
+   no more. So the server always knows each room's host, also after a host change;
+ - since Beta 113 a host sends ROSTER with each STATUS: who plays in its room (Mii names, friend code, VR); a console that looks alone sends
+   its own every 10 s. The room server keeps that for the pack's Discord bot, which shows the rooms in its channel (djserver.py's API).
 
 Addresses. The room's list of players must hold everybody's public address, for the others to connect to: it is what the room server sees
 us at (wwSelfIp/Port, into MatchControl::qr2IP/qr2Port before the search). Two consoles in one home (or two Dolphins on one PC) can't
@@ -36,6 +38,13 @@ thread, where DWC runs: WorldwideTick is called from RKNet's loop, and the packe
 #include <Network/RoomKey.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
+#include <MarioKartWii/RKNet/USER.hpp>
+#include <MarioKartWii/RKNet/SELECT.hpp>
+#include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
+#include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
+#include <MarioKartWii/RKSYS/LicenseMgr.hpp>
+#include <core/rvl/DWC/DWCAccount.hpp>
+#include <Network/Rating/PlayerRating.hpp>
 #include <core/rvl/DWC/DWCCore.hpp>
 #include <core/rvl/DWC/DWCMatch.hpp>
 #include <core/rvl/OS/OS.hpp>
@@ -110,6 +119,98 @@ void Mgr::SendWorldwideStatus(u8 flags, u8 players) {
     packet.lanIp = lanIp;
     packet.token = wwToken;
     Net::SendToRaw(static_cast<s32>(fmc->gt2Socket->socket), serverIp, traversalPort, &packet, sizeof(packet));
+}
+
+// --- ROSTER (since Beta 113): who plays, for the room server's API ---
+
+// A console's VR (BR in a battle pool) as the room shows it: its SELECT packet's while voting, kept for the races that follow (no SELECT
+// packets then), else its USER packet's, 30000 at most. On the network thread, where the packets come in
+static u32 rosterRating[12];
+static u64 rosterRatingFc[12];
+static u32 GetRosterRating(u8 aid, bool isBattle, const RKNet::USERPacket& user) {
+    if (RKNet::SELECTHandler::sInstance != nullptr) {
+        const u32 rating = Network::GetPlayerRating(aid, isBattle, 0);
+        if (rating != 0) {
+            rosterRating[aid] = rating;
+            rosterRatingFc[aid] = user.fc;
+            return rating;
+        }
+    }
+    if (rosterRatingFc[aid] == user.fc && rosterRating[aid] != 0) return rosterRating[aid];
+    return isBattle ? user.br : user.vr;
+}
+
+static void FillRosterEntry(WorldwideRosterEntry& entry, u8 aid, const RKNet::USERPacket& user, u8 players, u32 rating) {
+    entry.fc = user.fc;
+    entry.pid = static_cast<u32>(user.fc);  // a friend code's low 32 bits are the profile id
+    entry.rating = rating;
+    entry.players = players == 2 ? 2 : 1;
+    entry.aid = aid;
+    for (u32 i = 0; i < 2; ++i) {
+        if (i == 1 && entry.players < 2) break;
+        if ((user.rflPacket.presentMiis & (1 << i)) == 0) continue;
+        memcpy(entry.names[i], user.rflPacket.rawMiis[i].miiName, sizeof(entry.names[i]));
+    }
+}
+
+// Ours from the license, while we look alone: the USER packet to send isn't made before a room (its name, its friend code, its rating)
+static bool FillOwnFromLicense(WorldwideRosterEntry& entry, bool isBattle) {
+    const RKSYS::Mgr* rksys = RKSYS::Mgr::sInstance;
+    if (rksys == nullptr || rksys->curLicenseId < 0 || rksys->curLicenseId >= 4) return false;
+    const RKSYS::LicenseMgr& license = rksys->licenses[rksys->curLicenseId];
+    entry.pid = static_cast<u32>(license.dwcAccUserData.gsProfileId);
+    entry.fc = entry.pid != 0 ? DWC::CreateFriendKey(&license.dwcAccUserData) : 0;
+    entry.rating = Network::GetLicenseRating(isBattle);
+    entry.players = 1;
+    memcpy(entry.names[0], license.miiName, sizeof(entry.names[0]));
+    return true;
+}
+
+void Mgr::SendWorldwideRoster(bool isAlone) {
+    const DWC::FriendsMatchControl* fmc = DWC::FriendsMatchControl::sInstance;
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::USERHandler* user = RKNet::USERHandler::sInstance;
+    if (fmc == nullptr || fmc->gt2Socket == nullptr || traversalIp == 0 || controller == nullptr) return;
+    const bool hasUser = user != nullptr && user->isInitialized;  // a room's players come from its USER packets (none yet as it forms)
+    const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    const bool isBattle = (wwPool & 0xFFFF0000) == WORLDWIDE_POOL_BATTLE_KIND;
+    WorldwideRosterPacket packet;
+    memset(&packet, 0, sizeof(packet));
+    u32 count = 0;
+    // ours first: the USER packet we send (or the license, before the USER packets), our license's rating
+    if (hasUser) {
+        FillRosterEntry(packet.entries[count++], sub.localAid, user->toSendPacket, sub.localPlayerCount, Network::GetLicenseRating(isBattle));
+    }
+    else if (!FillOwnFromLicense(packet.entries[count++], isBattle)) return;
+    if (!isAlone) {
+        const u32 aids = DWC_GetAidBitmap();
+        for (u8 aid = 0; aid < 12 && count < 12; ++aid) {
+            if ((aids & (1 << aid)) == 0 || aid == sub.localAid) continue;
+            WorldwideRosterEntry& entry = packet.entries[count++];
+            if (!hasUser || (user->aidsThatHaveGivenMiis & (1 << aid)) == 0) {  // just joined: no names yet
+                entry.aid = aid;
+                entry.players = 1;
+                continue;
+            }
+            const RKNet::USERPacket& theirs = user->receivedPackets[aid];
+            FillRosterEntry(entry, aid, theirs, sub.connectionUserDatas[aid].playersAtConsole, GetRosterRating(aid, isBattle, theirs));
+        }
+    }
+    WorldwidePacket& header = packet.header;
+    header.magic = WORLDWIDE_MAGIC;
+    header.version = WORLDWIDE_VERSION;
+    header.type = WorldwidePacket::ROSTER;
+    header.players = static_cast<u8>(count);
+    header.flags = (RKNet::SELECTHandler::sInstance != nullptr ? WorldwidePacket::FLAG_VOTING : 0) |
+                   (Raceinfo::sInstance != nullptr ? WorldwidePacket::FLAG_RACING : 0);  // the game closes the room for votes and races
+    header.roomKey = Network::HARD_CODED_ROOM_KEY;
+    header.pid = GetSavedProfileId();
+    header.pool = wwPool;
+    header.groupId = mc != nullptr ? mc->groupId : 0;
+    header.token = wwToken;
+    const u32 size = sizeof(WorldwidePacket) + count * sizeof(WorldwideRosterEntry);
+    Net::SendToRaw(static_cast<s32>(fmc->gt2Socket->socket), traversalIp, traversalPort, &packet, size);
 }
 
 // The stages before the game's search, on the menu thread: after the socket is up (BringUpDwcOffline) and the address task has found the
@@ -219,6 +320,7 @@ void Mgr::OnWorldwideSearchStarted() {
     wwLastPlayers = -1;
     wwLastFlags = -1;
     wwNextStatusMs = NowMs();
+    wwNextRosterMs = wwNextStatusMs;
     stage = STAGE_WW_ROOM;
     wwSearching = true;
     OS::Report("DJ: worldwide: looking for players (pool %08x, state %d)\n", wwPool, mc->state);
@@ -301,6 +403,10 @@ void Mgr::WorldwideTick() {
             if (IsPast(now, wwNextStatusMs)) {
                 wwNextStatusMs = now + WORLDWIDE_LOOK_MS;
                 SendWorldwideStatus(WorldwidePacket::FLAG_HOST, 1);
+                if (IsPast(now, wwNextRosterMs)) {
+                    wwNextRosterMs = now + WORLDWIDE_ROSTER_MS;
+                    SendWorldwideRoster(true);
+                }
             }
             return;
         }
@@ -309,6 +415,10 @@ void Mgr::WorldwideTick() {
             if (IsPast(now, wwNextStatusMs)) {
                 wwNextStatusMs = now + WORLDWIDE_LOOK_MS;
                 SendWorldwideStatus(WorldwidePacket::FLAG_WANT | WorldwidePacket::FLAG_HOST, 1);
+                if (IsPast(now, wwNextRosterMs)) {
+                    wwNextRosterMs = now + WORLDWIDE_ROSTER_MS;
+                    SendWorldwideRoster(true);
+                }
             }
             return;
         }
@@ -336,6 +446,8 @@ void Mgr::WorldwideTick() {
             wwLastFlags = flags;
             wwLeftUntilMs = 0;
             SendWorldwideStatus(static_cast<u8>(flags), static_cast<u8>(players));
+            SendWorldwideRoster(false);  // who plays here, with each STATUS
+            wwNextRosterMs = now;  // and as soon as we look alone again
         }
     } else if (wwLastFlags != 0) {  // a guest now: the server is told that we look no more, a few times against a lost one
         wwLastFlags = 0;

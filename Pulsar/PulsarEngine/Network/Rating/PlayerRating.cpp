@@ -145,6 +145,11 @@ kmCall(0x80659374, FormatRatingSearch);
 kmWrite32(0x8065937c, 0x480000b0); //b 0x8065942c: BR
 kmCall(0x80659454, FormatRatingSearch);
 
+u32 GetLicenseRating(bool isBattle) {
+    const RKSYS::LicenseMgr& license = GetLicense();
+    return isBattle ? license.br.points : license.vr.points;
+}
+
 u32 GetPlayerRating(u8 aid, bool isBattle, u32 fallback) {
     if(aid >= 12) return fallback;
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
