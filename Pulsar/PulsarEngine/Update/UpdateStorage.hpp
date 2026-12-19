@@ -34,6 +34,7 @@ public:
 
     static void Forget(); //the update that didn't start
     static void SetMainMenuReached(); //the update in use is good (Reached)
+    static void LogStart(u32 running); //once per start of the game, usually on the check's thread: a line in the folder's Log.txt, where there has been a download
 };
 }//namespace Update
 }//namespace Pulsar

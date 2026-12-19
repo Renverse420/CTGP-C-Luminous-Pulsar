@@ -88,7 +88,8 @@ static void MainMenuOnResume(Pages::MainMenu* page) {
 }
 kmWritePointer(0x808da0f4, MainMenuOnResume); //Pages::MainMenu's vtable, OnResume
 
-//Every frame of the main menu: once per start of the game it asks whether a newer beta is out, and a window tells the player (Update/UpdatePage)
+//Every frame of the main menu: once per start of the game it asks whether a newer beta is out, and a window tells the player (Update/UpdatePage). The license page's button
+//asks whenever the player wants (Update/LicensePage)
 static void MainMenuAfterControlUpdate(Pages::MainMenu* page) { Update::UpdatePage::OnMainMenuUpdate(*page); } //the game's own does nothing
 kmWritePointer(0x808da0ec, MainMenuAfterControlUpdate); //Pages::MainMenu's vtable, AfterControlUpdate
 

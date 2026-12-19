@@ -10,8 +10,9 @@ namespace Pulsar {
 namespace Update {
 
 /*
-The window over the main menu that tells the player about a newer beta and downloads it (Client, Storage): the game's large message window with one or two of its
-popup buttons under it. What it shows changes in place:
+The window that tells the player about a newer beta and downloads it (Client, Storage): the game's large message window with one or two of its popup buttons under it. The main
+menu opens it when there is something to say, the license page's button (LicensePage) to ask for the newest beta. What it shows changes in place:
+    the check       Cancel, then the news, or OK (this is the newest), or Try Again and Close (no answer)
     the news        Download, Not Now        (only OK if this pack can't download the beta)
     the progress    Cancel
     how it ended    OK, or Try Again and Close
@@ -21,6 +22,7 @@ class UpdatePage : public Page {
 public:
     static const UI::PulPageId id = UI::PULPAGE_UPDATE;
     static void OnMainMenuUpdate(Page& mainMenu); //every frame; opens this page when there is something to say
+    static void OpenCheck(Page& page); //over the license page: which beta this is, and whether there is a newer one
 
     UpdatePage();
     PageId GetNextPage() const override { return PAGE_NONE; } //a layer that ends without a next page is taken off, and the main menu resumes
@@ -36,9 +38,13 @@ private:
         VIEW_PROGRESS,
         VIEW_DONE,
         VIEW_NOANSWER,
-        VIEW_NOSPACE
+        VIEW_NOSPACE,
+        VIEW_CHECKING,
+        VIEW_NEWEST,
+        VIEW_NOCHECK
     };
     void Show(View view);
+    void StartCheck();
     void ShowProgress();
     void SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info); //0: no second one
     void SetText(u32 bmgId, const Text::Info& info);
@@ -55,8 +61,11 @@ private:
     PtmfHolder_1A<UpdatePage, void, u32> onBackPressHandler;
     View view;
     u32 shownDone; //the progress on the screen
+    u32 viewFrames; //since the view came up
     bool isClosing;
+    bool isCheck; //the license page opened it
     static bool isNoStartTold;
+    static bool isCheckWanted; //by the one who opens this page now
 };
 
 }//namespace Update

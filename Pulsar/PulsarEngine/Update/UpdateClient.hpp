@@ -4,12 +4,12 @@
 
 /*
 "Beta 93 is available!": once per start of the game, the main menu tells the player that a newer beta is out and what changed in it, and can download it
-(the window: UpdatePage). This is the part that talks to the room server (DirectJoin::GetTraversalServer; DirectJoinServer/djserver.py, "News" and "Releases").
+(the window: UpdatePage). The license page's button asks as often as the player wants (LicensePage). This is the part that talks to the room server (DirectJoin::GetTraversalServer; DirectJoinServer/djserver.py, "News" and "Releases").
 
 The pack's maker announces a beta and uploads its files with DirectJoinServer/announce.ps1. Both are signed, and the game only believes what fits the public key
 in UpdateKey.hpp: nobody else can put a message in front of the players or a file into their game, neither the server nor anybody between it and the game. The
-questions say nothing about the player. Which beta this is stands in the pack's Binaries/Version.txt (its number, then its name), which make-beta-zip.ps1 writes, or in the
-update in use. Without that file nothing is asked.
+questions say nothing about the player. Which beta this is stands in the code itself (CodeVersion), in the update in use or in the pack's Binaries/Version.txt (its number, then
+its name); make-beta-zip.ps1 writes the first and the last. Without any of them nothing is asked.
 
 The check runs from the moment the main menu first opens, the download when the player wants it, both on a thread of their own. They use the game's network library
 as the game does when it goes online (RKNet::Controller::MainLoop and ConnectToWFC), with memory from the same heap (the network's, 620 KB, there from the start and empty while
@@ -45,7 +45,20 @@ public:
         DOWNLOAD_STOPPED
     };
 
-    static void Update(); //the main menu, every frame
+    enum Answer { //to a check
+        ANSWER_NONE, //the server didn't say anything
+        ANSWER_NEWEST, //this is the newest beta, or nothing is announced
+        ANSWER_NEWER
+    };
+
+    static bool GetOwnName(wchar_t* name); //which beta this is, "Beta 94": nameMax characters at most. False if nothing says so
+    static u32 GetOwnNumber(); //0 then
+
+    static void Update(); //whoever waits for a thread of this, every frame: one that has ended gives its memory back
+    static void CheckOnce(); //the main menu, every frame: asks once per start of the game
+    static bool StartCheck(); //the license page's button: asks again, or joins the check that is under way
+    static Answer GetAnswer(); //of the last check, once IsBusy is over
+    static bool IsDownloaded(); //the newest beta, since the game started: it only has to be started again
     static const News* GetNews(); //nullptr unless a newer beta is out and the player hasn't been told
     static void SetNewsShown();
 

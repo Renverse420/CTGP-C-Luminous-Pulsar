@@ -30,6 +30,7 @@
 #include <UI/EventTable/EventTable.hpp>
 #include <UI/EventTable/RoomTable.hpp>
 #include <Update/UpdatePage.hpp>
+#include <Update/LicensePage.hpp>
 
 
 namespace Pulsar {
@@ -206,7 +207,7 @@ void ExpSection::CreatePulPages() {
     if(this->pages[PAGE_MAIN_MENU] != nullptr && this->pages[PAGE_VOTERANDOM_MESSAGE_BOX] == nullptr) {
         this->CreateAndInitPage(*this, PAGE_VOTERANDOM_MESSAGE_BOX);
     }
-    if(this->pages[PAGE_MAIN_MENU] != nullptr) this->CreateAndInitPage(*this, Update::UpdatePage::id); //a newer beta is out
+    if(this->pages[PAGE_MAIN_MENU] != nullptr || this->pages[PAGE_LICENSE_SELECT] != nullptr) this->CreateAndInitPage(*this, Update::UpdatePage::id); //a newer beta is out
 }
 
 void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
@@ -246,6 +247,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             page = new ExpSinglePlayer;
             break;
             */
+        case PAGE_LICENSE_SELECT:
+            page = new Update::ExpLicenseSelect;
+            break;
         case PAGE_WFC_MAIN:
             page = new ExpWFCMain;
             break;

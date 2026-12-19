@@ -12,6 +12,7 @@ namespace Update {
 using namespace UI;
 
 bool UpdatePage::isNoStartTold = false;
+bool UpdatePage::isCheckWanted = false;
 
 static const float windowScale = 0.88f; //of the game's large window, a little higher than usual: the buttons need the place between it and the bottom bar
 static const float windowY = 18.0f;
@@ -39,13 +40,19 @@ static bool HasFailedStart() {
 //Not while a button's click or another page is already taking the menu away: then it comes when the main menu is back
 void UpdatePage::OnMainMenuUpdate(Page& mainMenu) {
     Storage::SetMainMenuReached();
-    Client::Update();
+    Client::CheckOnce();
     const bool hasToTell = Client::GetNews() != nullptr || (HasFailedStart() && !isNoStartTold);
     if(!hasToTell || mainMenu.currentState != STATE_ACTIVE || mainMenu.updateState || mainMenu.curStateDuration < 30 || !ExpSection::IsTopLayer(mainMenu)) return;
     if(ExpSection::GetSection()->GetPulPage<UpdatePage>() != nullptr) mainMenu.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), shownDone(0), isClosing(false) {
+void UpdatePage::OpenCheck(Page& page) {
+    if(ExpSection::GetSection()->GetPulPage<UpdatePage>() == nullptr) return;
+    isCheckWanted = true;
+    page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
+}
+
+UpdatePage::UpdatePage() : view(VIEW_NEWS), shownDone(0), viewFrames(0), isClosing(false), isCheck(false) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -88,10 +95,15 @@ void UpdatePage::OnInit() {
 
 void UpdatePage::OnActivate() {
     this->isClosing = false;
+    this->isCheck = isCheckWanted;
+    isCheckWanted = false;
     this->manipulatorManager.Activate(1, 1, false);
     if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
+    else if(this->isCheck) this->StartCheck();
     else this->Show(VIEW_NEWS);
 }
+
+void UpdatePage::StartCheck() { this->Show(Client::StartCheck() ? VIEW_CHECKING : VIEW_NOCHECK); }
 
 void UpdatePage::BeforeEntranceAnimations() { this->PlaySound(static_cast<SoundIDs>(30), -1); } //the game's message windows' sound
 
@@ -121,6 +133,7 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
 
 void UpdatePage::Show(View view) {
     this->view = view;
+    this->viewFrames = 0;
     wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[16];
     Text::Info info;
     info.strings[0] = name;
@@ -129,12 +142,12 @@ void UpdatePage::Show(View view) {
     info.strings[3] = size;
     const Client::News* news = Client::GetNews();
     static Client::News shown; //what the window was opened with: GetNews only has it until it is marked as shown
-    if(view == VIEW_NEWS && news != nullptr) {
+    if((view == VIEW_NEWS || view == VIEW_DONE) && news != nullptr) {
         shown = *news;
         Client::SetNewsShown();
     }
     Widen(name, shown.name);
-    Widen(ownName, shown.ownName);
+    Client::GetOwnName(ownName);
     Widen(text, shown.text);
     WidenSize(size, shown.downloadSize);
 
@@ -145,6 +158,7 @@ void UpdatePage::Show(View view) {
             strncpy(failed, Storage::GetHandoff()->state->name, Client::nameMax);
             failed[Client::nameMax] = '\0';
             Widen(name, failed);
+            Storage::LogStart(Client::GetOwnNumber()); //before it is gone
             Storage::Forget(); //said once
             this->SetText(BMG_UPDATE_NOSTART, info);
             this->SetButtons(BMG_UPDATE_OK, 0, &info);
@@ -169,6 +183,18 @@ void UpdatePage::Show(View view) {
             this->SetText(view == VIEW_NOSPACE ? BMG_UPDATE_NOSPACE : BMG_UPDATE_NOANSWER, info);
             this->SetButtons(BMG_UPDATE_TRYAGAIN, BMG_UPDATE_CLOSE, &info);
             break;
+        case VIEW_CHECKING:
+            this->SetText(BMG_UPDATE_CHECKING, info);
+            this->SetButtons(BMG_UPDATE_CANCEL, 0, &info);
+            break;
+        case VIEW_NEWEST:
+            this->SetText(BMG_UPDATE_NEWEST, info);
+            this->SetButtons(BMG_UPDATE_OK, 0, &info);
+            break;
+        case VIEW_NOCHECK:
+            this->SetText(BMG_UPDATE_NOCHECK, info);
+            this->SetButtons(BMG_UPDATE_TRYAGAIN, BMG_UPDATE_CLOSE, &info);
+            break;
     }
 }
 
@@ -190,7 +216,18 @@ void UpdatePage::ShowProgress() {
 
 void UpdatePage::AfterControlUpdate() {
     Client::Update(); //gives the thread's memory back once it has ended
-    if(this->view != VIEW_PROGRESS || this->currentState != STATE_ACTIVE || this->isClosing) return;
+    ++this->viewFrames;
+    if(this->currentState != STATE_ACTIVE || this->isClosing) return;
+    if(this->view == VIEW_CHECKING) {
+        if(Client::IsBusy() || this->viewFrames < 45) return; //long enough to read: the answer is usually there at once
+        switch(Client::GetAnswer()) {
+            case Client::ANSWER_NEWER: this->Show(Client::IsDownloaded() ? VIEW_DONE : VIEW_NEWS); break;
+            case Client::ANSWER_NEWEST: this->Show(VIEW_NEWEST); break;
+            default: this->Show(VIEW_NOCHECK); break;
+        }
+        return;
+    }
+    if(this->view != VIEW_PROGRESS) return;
     u32 done, total;
     const Client::DownloadState state = Client::GetDownload(done, total);
     if(state == Client::DOWNLOAD_RUNNING || Client::IsBusy()) {
@@ -216,12 +253,19 @@ void UpdatePage::Choose(bool isFirst) {
     if(this->isClosing) return;
     switch(this->view) {
         case VIEW_NOSTART:
-            if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
+            if(this->isCheck) this->StartCheck();
+            else if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
+            else this->Close();
+            return;
+        case VIEW_NOCHECK:
+            if(isFirst) this->StartCheck();
             else this->Close();
             return;
         case VIEW_PROGRESS:
             Client::StopDownload(); //AfterControlUpdate closes the window once it has stopped
             return;
+        case VIEW_CHECKING: //Cancel: the check goes on, and the main menu has its news
+        case VIEW_NEWEST:
         case VIEW_DONE:
             this->Close();
             return;

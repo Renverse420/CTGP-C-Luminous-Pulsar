@@ -23,7 +23,9 @@ class LicenseButton : public PushButton {
 };
 
 namespace Pages {
+class LicenseSettings;
 class LicenseSelect : public Page { //ID 0x65
+public:
     static const PageId id = PAGE_LICENSE_SELECT;
     LicenseSelect(); //805ea834
     ~LicenseSelect() override; //805eab00 vtable 808b984c

@@ -136,7 +136,7 @@ players. Without a server that knows worldwide rooms, the game says after a few 
 ## New betas
 
 From Beta 91 on, the pack's main menu tells a player once per start of the game that a newer beta is out, and what changed in it. From Beta 92 on, the game
-can also download it:
+can also download it. From Beta 95 on, the license page has a round **Check for Updates** button, which says which beta the player has and asks again at any time:
 
 ```
 Beta 93 is available!
@@ -171,10 +171,10 @@ files are no longer used. To get rid of them by hand, delete that folder.
 
 How it works:
 
-- A game asks this server from its main menu, in the background: one small message, which says nothing about the player. Without an answer
-  nothing happens. The files only come when the player chooses Download.
-- Which beta a pack is stands in its `Binaries/Version.txt`: its number, then its name. A pack without that file never asks. The script that zips
-  the betas writes it.
+- A game asks this server from its main menu, in the background, or when the player presses Check for Updates: one small message, which says nothing about the player.
+  Without an answer the main menu says nothing. The files only come when the player chooses Download.
+- Which beta a pack is stands in its `Binaries/Version.txt`: its number, then its name. From Beta 95 on the code itself also has its number, and that is the one the player sees: it
+  is right even when somebody replaced only `CodeR.pul`. The script that zips the betas writes both. A pack without either never asks.
 - The announcement and the list of files (with the SHA-256 of each) are **signed**. The games and the server only believe what was signed with the private key, which is only on
   the pack's maker's PC (`Documents\Luminous Update Key`). So whoever runs the server, or sits between it and a player, can't make up a message or slip a file into anybody's game.
   The public half of the key is in `PulsarEngine/Update/UpdateKey.hpp` and in `djserver.py`.
