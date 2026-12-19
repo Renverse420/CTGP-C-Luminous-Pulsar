@@ -1,4 +1,5 @@
 #include <kamek.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <MarioKartWii/System/Identifiers.hpp>
 #include <core/System/SystemManager.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
@@ -8,6 +9,7 @@
 #include <Config.hpp>
 #include <PulsarSystem.hpp>
 #include <Network/Network.hpp>
+#include <Network/OnlineMode.hpp>
 
 namespace Pulsar {
 namespace Network {
@@ -101,6 +103,11 @@ static bool ConvertFriendRoomStateToRegional() {
         }
 }   
     system->context = 0;
+    if(UI::ExtendedTeamManager::sInstance != nullptr) {
+        UI::ExtendedTeamManager::sInstance->Reset();
+        UI::ExtendedTeamManager::sInstance->ResetPlayers();
+    }
+
     system->UpdateContext();
     controller->StartMatching();
     return true;
@@ -135,6 +142,13 @@ static void ApplyNextSection(SectionMgr* sectionMgr, SectionId nextSectionId, u3
 }
 
 static void SetNextSectionRegionalHook(SectionMgr* sectionMgr, SectionId nextSectionId, u32 animDirection) {
+    //an Extended Teams battle's next vote is the battle's (UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp)
+    nextSectionId = UI::ExtendedTeamManager::GetBattleNextSection(nextSectionId);
+    //A Direct Join room never turns into a Retro WFC worldwide one: there is no server to match on (its hosts aren't offered these starts)
+    if (IsDirectJoinPicked()) {
+        ApplyNextSection(sectionMgr, nextSectionId, animDirection);
+        return;
+    }
     SetRegionId(REGIONID);
     bool isFroom = RKNet::Controller::sInstance->roomType == RKNet::ROOMTYPE_FROOM_HOST ||
                    RKNet::Controller::sInstance->roomType == RKNet::ROOMTYPE_FROOM_NONHOST;

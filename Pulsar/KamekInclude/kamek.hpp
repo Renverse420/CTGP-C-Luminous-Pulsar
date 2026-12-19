@@ -223,9 +223,7 @@ class DoFuncsHook {
         *prev = self;
     }
 
-    static void Invoke0(void* f, void*, void*, void*) {
-        reinterpret_cast<void (*)()>(f)();
-    }
+    static void Invoke0(void* f, void*, void*, void*);  // defined in kamek.cpp: one copy, not one in every file that includes this
 
     template <typename A1>
     struct CastArg {

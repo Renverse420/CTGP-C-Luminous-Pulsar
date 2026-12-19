@@ -26,10 +26,13 @@ public:
     const ut::detail::RuntimeTypeInfo* GetRuntimeTypeInfo() const override; //807e561c
     const char* GetClassName() const override; //807e4410
     virtual void SetRelativePosition(const PositionAndScale& parentPosition); //807e4744
-    u8 unknown_0x174[0x17c - 0x174];
+    float animFrame; //0x174 InitSelf sets 0, then OnUpdate adds 20 a frame up to 300: the clicked icon leaves the strip, the others fade out.
+                     //Once isReturning, it takes 20 off a frame down to 0 (the same animation backwards), then has the page go back (Menu::LoadPrevPageWithDelay)
+    nw4r::lyt::Pane* pane; //0x178 the pane it moves, scales and fades
     Vec3 relativePosition; //0x17C relative to parent
     bool selected; //0x188
-    u8 padding[3];
+    bool isReturning; //0x189 InitSelf clears it; CourseSelect::OnButtonClick (back button) and OnBackPress set it, with animFrame = 300, on each of the 8 cupIcons
+    u8 padding[2];
 }; //total size 0x18c
 
 class CtrlMenuCourseSelectCup : public LayoutUIControl {

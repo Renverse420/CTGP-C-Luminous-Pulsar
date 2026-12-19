@@ -14,6 +14,7 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
 #include <Gamemodes/OnlineTT/OTTRegional.hpp>
+#include <Extensions/SP/SaveStatePause.hpp>
 
 namespace Pulsar {
 //For hooks which are shared by different things
@@ -67,6 +68,7 @@ void RaceMenuExtraControls(Pages::RaceMenu& page, u32 gameControlCount) {
     if (page.pageId == KO::RaceEndPage::fakeId && section->GetPulPage<KO::RaceEndPage>() == &page)
             return static_cast<KO::RaceEndPage&>(page).InitExtraControls(gameControlCount);
     }
+    if(SP::InitPauseHelp(page, gameControlCount)) return; //the time trial pause menu's line under its save state buttons
     page.InitControlGroup(gameControlCount);
 }
 kmCall(0x80858ebc, RaceMenuExtraControls);

@@ -104,50 +104,7 @@ end:
 }
 kmCall(0x807A1A54, AntiItemColCrash);
 
-//VR System Changes by MrBean35000vr
-//Multiply VR difference by 2 by Winner
-asmFunc GetVRScaleWin() {
-    ASM(
-  li r5, 2;
-  divw r3, r3, r5;
-  extsh r3, r3;
-    )
-}
-kmCall(0x8052D150, GetVRScaleWin);
-
-//Cap VR loss from one victorious opponent between 0 and -8.
-asmFunc GetCapVRLoss() {
-    ASM(
-  lwz       r3, 0x14(r1);
-  cmpwi     r3, -8;
-  bge       0f;
-  li        r3, -8;
-  b         1f;
-  0:;
-  cmpwi     r3, 0;
-  ble       1f;
-  li        r3, 0;
-  1:;
-    )
-}
-kmCall(0x8052D260, GetCapVRLoss);
-
-//Cap VR gain from one defeated opponent between 2 and 12.
-asmFunc GetCapVRGain() {
-    ASM(
-   lwz       r3, 0x14(r1);
-   cmpwi     r3, 2;
-   bge       0f;
-   li        r3, 2;
-   b         1f;
-   0:;
-   cmpwi     r3, 12;
-   ble       1f;
-   li        r3, 12;
-   1:;
-    )
-}
-kmCall(0x8052D1B0, GetCapVRGain);
+//The VR changes (MrBean35000vr's scale and caps, XeR's limit of 30000) were here: Network/Rating/PlayerRating.cpp replaces them
 
 //Anti Lag Start by Ro
 extern "C" void sInstance__8Racedata(void*);
@@ -410,22 +367,6 @@ kmWrite32(0x800E77FC, 0x60000000);
 
 //No Disconnect on Countdown by _tZ
 kmWrite32(0x80655578, 0x60000000);
-
-//Change VR Limit by XeR
-kmWrite16(0x8052D286, 0x00007530);
-kmWrite16(0x8052D28E, 0x00007530);
-kmWrite16(0x8064F6DA, 0x00007530);
-kmWrite16(0x8064F6E6, 0x00007530);
-kmWrite16(0x8085654E, 0x00007530);
-kmWrite16(0x80856556, 0x00007530);
-kmWrite16(0x8085C23E, 0x00007530);
-kmWrite16(0x8085C246, 0x00007530);
-kmWrite16(0x8064F76A, 0x00007530);
-kmWrite16(0x8064F776, 0x00007530);
-kmWrite16(0x808565BA, 0x00007530);
-kmWrite16(0x808565C2, 0x00007530);
-kmWrite16(0x8085C322, 0x00007530);
-kmWrite16(0x8085C32A, 0x00007530);
 
 //Allow WFC on Wiimmfi Patched ISOs
 kmWrite32(0x800EE3A0, 0x2C030000);

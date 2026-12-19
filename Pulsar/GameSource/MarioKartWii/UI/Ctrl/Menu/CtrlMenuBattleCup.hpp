@@ -7,12 +7,17 @@
 
 //_sinit at 807e1260
 class CtrlMenuBattleCupSelectCup : public LayoutUIControl {
+public:
     //no ctor
     ~CtrlMenuBattleCupSelectCup() override; //80629858 vtable 808d2ec4
     void InitSelf() override;  //807e0b50 0x18
     const ut::detail::RuntimeTypeInfo* GetRuntimeTypeInfo() const override; //0x28 807e1254
     const char* GetClassName() const override; //0x2c 807e093c
+    //loads control/BattleCupSelectNULL, then its children: the 2 cup buttons (button/BattleCupSelectCup "Button0"/"Button1", buttonId 0
+    //and 1, the cup's name GetBattleCupBMGId and its icon GetBattleCupIconPaneName), then the cup movie (child 2)
     void Load(u32 localPlayerBitfield, u32 r8); //807e0958 r8 is pushbutton's load r8
+    void OnCupButtonSelect(PushButton& cupButton, u32 hudSlotId); //807e0c90 curCupID, the arena list, the movie's crop
+    void OnCupButtonClick(PushButton& cupButton, u32 hudSlotId); //807e0d60 BattleCupSelect::LoadNextPage
     PushButton cupButtons[2]; //0x174
     PtmfHolder_2A<CtrlMenuBattleCupSelectCup, void, PushButton*, u32> onCupButtonClickHandler; //0x61c 807e0d60
     PtmfHolder_2A<CtrlMenuBattleCupSelectCup, void, PushButton*, u32> onCupButtonSelectHandler; //0x630 807e0c90
@@ -22,6 +27,7 @@ class CtrlMenuBattleCupSelectCup : public LayoutUIControl {
 size_assert(CtrlMenuBattleCupSelectCup, 0x7d4);
 
 class CtrlMenuBattleCupSelectStage : public LayoutUIControl {
+public:
     //no ctor
     ~CtrlMenuBattleCupSelectStage() override; //806298e0 vtable 808d2e88
     void InitSelf() override; //807e0fd0 0x18

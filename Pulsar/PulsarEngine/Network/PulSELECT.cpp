@@ -1,5 +1,6 @@
 #include <kamek.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
+#include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
@@ -8,7 +9,9 @@
 #include <Network/PulSELECT.hpp>
 #include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <Network/GPReport.hpp>
+#include <DirectJoin/LateJoin.hpp>
 
 
 namespace Pulsar {
@@ -35,6 +38,10 @@ void BeforeSELECTSend(RKNet::PacketHolder<PulSELECT>* packetHolder, PulSELECT* s
         src->playersData[1].courseVote = vanillaVote;
     }
     else len = sizeof(PulSELECT);
+    const RKSYS::Mgr* save = RKSYS::Mgr::sInstance;
+    const RKSYS::LicenseMgr& license = save->licenses[save->curLicenseId];
+    src->vr = license.vr.points;
+    src->br = license.br.points;
     packetHolder->Copy(src, len);
 }
 kmCall(0x80661040, BeforeSELECTSend);
@@ -47,11 +54,22 @@ static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
     PulSELECT& dest = handler->receivedPackets[aid];
     register RKNet::PacketHolder<PulSELECT>* holder;
     asm(mr holder, r27);
+    if (holder == nullptr || holder->packetSize != sizeof(PulSELECT)) { //what follows the packet is an older one's
+        src->vr = 0;
+        src->br = 0;
+    }
     if (holder != nullptr && holder->packetSize == sizeof(RKNet::SELECTPacket)) {
         const u16 pulWinning = CupsConfig::ConvertTrack_RealIdToPulsarId(static_cast<CourseId>(src->winningCourse));
         src->pulWinningTrack = pulWinning; //this is safe because src is a ptr to the buffer of holder which is always big enough
         const u16 pulVote = CupsConfig::ConvertTrack_RealIdToPulsarId(static_cast<CourseId>(src->playersData[0].courseVote));
         src->pulVote = pulVote;
+        /*
+            A vanilla sized packet carries none of the Pulsar tail, so everything past the
+            vanilla struct is whatever the holder buffer happened to hold. Left alone, that
+            stale byte becomes this aid's "chosen variant" if they win the vote.
+        */
+        src->voteVariantIdx[0] = 0;
+        src->voteVariantIdx[1] = 0;
         src->blockedTrackCount = 0;
         src->curBlockingArrayIdx = 0;
         for (u32 i = 0; i < MAX_TRACK_BLOCKING; ++i) {
@@ -108,6 +126,15 @@ static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
 }
 kmCall(0x80661130, AfterSELECTReception);
 
+u8 ExpSELECTHandler::GetVoteVariantIdx(u8 aid, u8 hudSlotId) const {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if (controller == nullptr || aid >= 12 || hudSlotId >= 2) return 0;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+
+    if (aid == sub.localAid) return this->toSendPacket.voteVariantIdx[hudSlotId];
+    return this->receivedPackets[aid].voteVariantIdx[hudSlotId];
+}
+
 static u8 GetEngineClass(const ExpSELECTHandler& select) {
     if (select.toSendPacket.phase != 0) return select.toSendPacket.engineClass;
     return 0;
@@ -142,12 +169,16 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
 
     if (mode == RKNet::ONLINEMODE_PRIVATE_VS && system->IsContext(PULSAR_MODE_KO)) system->koMgr->PatchAids(sub);
 
-    if (mode == RKNet::ONLINEMODE_PRIVATE_VS && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS) && !system->IsContext(PULSAR_MODE_KO)) {
+    //Host Always Wins, unless the host's Game Mode is a Mogi or a Battle (Mgr::IsHostAlwaysWins): the host's track, a random one (as below)
+    //for a random vote. From 2026-12-14 to 2026-12-18 a friend room battle had it too (the host's arena); the user then turned it off there
+    const bool isFriendBattle = mode == RKNet::ONLINEMODE_PRIVATE_BATTLE;
+    if ((mode == RKNet::ONLINEMODE_PRIVATE_VS || isFriendBattle) && Settings::Mgr::Get().IsHostAlwaysWins() && !system->IsContext(PULSAR_MODE_KO)) {
         self.toSendPacket.winningVoterAid = hostAid;
         u16 hostVote = self.toSendPacket.pulVote;
-        if (hostVote == 0xFF) hostVote = cupsConfig->RandomizeTrack();
+        if (hostVote == 0xFF) hostVote = isFriendBattle ? DELFINO_PIER + random.NextLimited(BattleArenas::placeCount) : cupsConfig->RandomizeTrack();
         self.toSendPacket.pulWinningTrack = hostVote;
-        self.toSendPacket.variantIdx = cupsConfig->RandomizeVariant(static_cast<PulsarId>(hostVote));
+        if(self.toSendPacket.pulVote == 0xFF) self.toSendPacket.variantIdx = cupsConfig->RandomizeVariant(static_cast<PulsarId>(hostVote));
+        else self.toSendPacket.variantIdx = self.toSendPacket.voteVariantIdx[0];
     }
     else {
         const bool isCT = system->IsContext(PULSAR_CT);
@@ -155,6 +186,8 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
         u8 aids[12];
         u8 newVotesAids[12]; //only used for track blocking
         PulsarId votes[12];
+        bool votedRandom[12];
+        for(u8 i = 0; i < 12; ++i) votedRandom[i] = false;
         int playerCount = 0;
         int newVoters = 0;
         for (u8 aid = 0; aid < 12; ++aid) {
@@ -164,15 +197,15 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
 
             PulsarId aidVote = static_cast<PulsarId>(aid == sub.localAid ? self.toSendPacket.pulVote : self.receivedPackets[aid].pulVote);
             if (aidVote == 0xFF) {
+                votedRandom[aid] = true;
                 if (isCT) aidVote = cupsConfig->RandomizeTrack();
                 else {
                     const bool isVS = (mode == RKNet::ONLINEMODE_PRIVATE_VS || mode == RKNet::ONLINEMODE_PUBLIC_VS);
                     const bool isBattle = (mode == RKNet::ONLINEMODE_PRIVATE_BATTLE || mode == RKNet::ONLINEMODE_PUBLIC_BATTLE);
                     u32 next;
-                    if (isBattle) {
-                        const u32 battleTrackCount = 10;
-                        next = random.NextLimited(battleTrackCount);
-                        next += 0x20;
+                    if (isBattle) { //any of the arenas' places, 0x20 to 0x33 (SlotExpansion/BattleArenas.hpp)
+                        next = random.NextLimited(BattleArenas::placeCount);
+                        next += DELFINO_PIER;
                     } else {
                         const u32 trackCount = isVS ? 32 : 10;
                         next = random.NextLimited(trackCount);
@@ -207,7 +240,11 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
         PulsarId vote = static_cast<PulsarId>(votes[winner]);
         self.toSendPacket.winningVoterAid = winner;
         self.toSendPacket.pulWinningTrack = vote;
-        self.toSendPacket.variantIdx = cupsConfig->RandomizeVariant(vote);
+        u8 winnerVariant;
+        if (votedRandom[winner]) winnerVariant = cupsConfig->RandomizeVariant(vote);
+        else if (winner == sub.localAid) winnerVariant = self.toSendPacket.voteVariantIdx[0];
+        else winnerVariant = self.receivedPackets[winner].voteVariantIdx[0];
+        self.toSendPacket.variantIdx = winnerVariant;
         if (isCT) {
             const u32 blockingCount = system->GetInfo().GetTrackBlocking();
             if (blockingCount != 0 && system->netMgr.lastTracks != nullptr) {
@@ -260,34 +297,20 @@ static void SetCorrectTrack(ArchiveMgr* root, PulsarId winningCourse) {
     }
 
     cupsConfig->SetWinning(winningCourse, select->variantIdx);
-    root->RequestLoadCourseAsync(static_cast<CourseId>(winningCourse));
+    //A battle arena's place can be an id the game has no course for (past 0x29, SlotExpansion/BattleArenas.hpp): this early load asks the
+    //game's course name of the id it's given, so it gets the slot's. The race doesn't reuse it anyway (SlotExpansion.cpp, 0x805407d4)
+    CourseId preload = static_cast<CourseId>(winningCourse);
+    if (BattleArenas::IsArena(winningCourse)) preload = BattleArenas::GetSlot(winningCourse);
+    root->RequestLoadCourseAsync(preload);
 }
 kmCall(0x80644414, SetCorrectTrack);
 
-//Overwrites CC rules -> 10% 100, 65% 150, 25% mirror and/or in frooms, overwritten by host setting
+//Overwrites CC rules: every race in the pack's rooms (CT context: regionals and friend rooms) is 150cc, at the user's request. The host
+//page's CC setting is gone, and the pack's 100cc/150cc odds (Info::GetProb100/GetProb150) are no longer used. Other rooms (battles) keep
+//the game's own rule. The room's host decides, so a host on an older build can still pick another CC
 static void DecideCC(ExpSELECTHandler& handler) {
-    System* system = System::sInstance;
-    if (!system->IsContext(PULSAR_CT)) reinterpret_cast<RKNet::SELECTHandler&>(handler).DecideEngineClass();
-    else {
-        const u8 ccSetting = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_CC);
-        RKNet::Controller* controller = RKNet::Controller::sInstance;
-        const RKNet::RoomType roomType = controller->roomType;
-        u8 ccClass = 1; //1 100, 2 150, 3 mirror
-        if (roomType == RKNet::ROOMTYPE_VS_REGIONAL || roomType == RKNet::ROOMTYPE_JOINING_REGIONAL || 
-        (roomType == RKNet::ROOMTYPE_FROOM_HOST && ccSetting == HOSTSETTING_CC_NORMAL)) {
-            Random random;
-            const u32 result = random.NextLimited(100); //25
-            System* system = System::sInstance;
-            u32 prob100 = system->GetInfo().GetProb100(); //100
-            u32 prob150 = system->GetInfo().GetProb150(); //00
-            if (result < 100 - (prob100 + prob150)) ccClass = 3;
-            else if (result < 100 - prob100) ccClass = 2;
-        }
-        else if (ccSetting == HOSTSETTING_CC_150) ccClass = 2;
-        else if (ccSetting == HOSTSETTING_CC_MIRROR) ccClass = 3;
-        handler.toSendPacket.engineClass = ccClass;
-    }
-
+    if (!System::sInstance->IsContext(PULSAR_CT)) reinterpret_cast<RKNet::SELECTHandler&>(handler).DecideEngineClass();
+    else handler.toSendPacket.engineClass = 2; //1 100, 2 150, 3 mirror
 }
 kmCall(0x80661404, DecideCC);
 
@@ -393,20 +416,32 @@ void InitPatch() {
     asm(mr select, r31;);
     select->toSendPacket.pulVote = 0x43;
     select->toSendPacket.pulWinningTrack = 0xff;
+    select->toSendPacket.voteVariantIdx[0] = 0;
+    select->toSendPacket.voteVariantIdx[1] = 0;
     const Settings::Mgr& settings = Settings::Mgr::Get();
     bool allowChangeCombo;
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     if (controller->roomType == RKNet::ROOMTYPE_VS_REGIONAL || controller->roomType == RKNet::ROOMTYPE_JOINING_REGIONAL) allowChangeCombo = true;
-    else allowChangeCombo = settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ALLOWCHANGECOMBO);
+    else allowChangeCombo = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO);
     select->toSendPacket.allowChangeComboStatus = allowChangeCombo;
-    select->toSendPacket.koPerRace = settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_KOPERRACE) + 1;
-    select->toSendPacket.racesPerKO = settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_RACESPERKO) + 1;
+    select->toSendPacket.koPerRace = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_KOPERRACE) + 1;
+    select->toSendPacket.racesPerKO = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_RACESPERKO) + 1;
     for (int aid = 0; aid < 12; ++aid) {
         PulSELECT& cur = select->receivedPackets[aid];
         cur.pulVote = 0x43;
         cur.pulWinningTrack = 0xff;
+        cur.voteVariantIdx[0] = 0;
+        cur.voteVariantIdx[1] = 0;
+        cur.vr = 0;
+        cur.br = 0;
         reinterpret_cast<RKNet::SELECTHandler*>(select)->ResetPacket(select->receivedPackets[aid]);
     }
+    //The late join (DirectJoin/LateJoin.hpp): at the first vote of a console that came into the room's races halfway, the points it
+    //had when it left them before, if it did. The game has just set these from the last race, which this console wasn't in
+    u16 points[2] = { select->toSendPacket.playersData[0].sumPoints, select->toSendPacket.playersData[1].sumPoints };
+    DirectJoin::LateJoin::RestorePoints(points[0], points[1]);
+    select->toSendPacket.playersData[0].sumPoints = points[0];
+    select->toSendPacket.playersData[1].sumPoints = points[1];
 }
 kmCall(0x806600ec, InitPatch);
 kmPatchExitPoint(InitPatch, 0x806601bc);

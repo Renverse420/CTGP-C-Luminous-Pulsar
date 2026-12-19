@@ -1,4 +1,5 @@
 #include <UI/DisplayFC.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -27,6 +28,20 @@ void ExpGPVSLeaderboardUpdate::BeforeEntranceAnimations() {
     }
 
     fillLeaderboardResults(GetRowCount(), this->results);
+}
+
+/*
+    The only way into the extended team total pages: without this override they are created
+    but nothing reaches them, and the end of a GP shows the ordinary total board instead.
+    The regular board when the teams fit it (2 to 6, not too many players in one), else the irregular one
+*/
+PageId ExpGPVSLeaderboardUpdate::GetNextPage() const {
+    if(ExtendedTeamManager::IsActivated()) {
+        return static_cast<PageId>(ExtendedTeamManager::AreTeamsRegular() ? PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL
+            : PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR);
+    }
+
+    return Pages::GPVSLeaderboardUpdate::GetNextPage();
 }
 
 void ExpWWLeaderboardUpdate::OnUpdate() {

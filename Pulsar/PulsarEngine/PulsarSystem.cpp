@@ -4,6 +4,7 @@
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <PulsarSystem.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <Extensions/LECODE/LECODEMgr.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KOHost.hpp>
@@ -11,17 +12,32 @@
 #include <Settings/Settings.hpp>
 #include <Config.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/CustomLayout.hpp>
 #include <core/egg/DVD/DvdRipper.hpp>
 #include <core/System/SystemManager.hpp>
+#include <core/rvl/os/OS.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <Network/Rating/VRating.hpp>
+#include <IO/SZSFile.hpp>
 
 namespace Pulsar {
 
 System* System::sInstance = nullptr;
 System::Inherit* System::inherit = nullptr;
 
+//The loader has just given the memory of its copy of the code file back to this heap, with the file still in it. The game's task threads (their current
+//task) and several classes of the mod never set every field and count on memory nobody used before, all zeros
+static void ClearFreeMemory(EGG::ExpHeap& heap) {
+    const u32 size = heap.getAllocatableSize(0x20);
+    void* block = heap.alloc(size, 0x20);
+    if(block == nullptr) return;
+    memset(block, 0, size);
+    heap.free(block);
+}
+
 void System::CreateSystem() {
     if(sInstance != nullptr) return;
+    ClearFreeMemory(*RKSystem::mInstance.EGGSystem);
     EGG::Heap* heap = RKSystem::mInstance.EGGSystem;
     const EGG::Heap* prev = heap->BecomeCurrentHeap();
     System* system;
@@ -30,6 +46,7 @@ void System::CreateSystem() {
     }
     else system = new System();
     System::sInstance = system;
+    UI::ExtendedTeamManager::CreateInstance(new UI::ExtendedTeamManager());
     ConfigFile& conf = ConfigFile::LoadConfig();
     system->Init(conf);
     prev->BecomeCurrentHeap();
@@ -41,7 +58,7 @@ BootHook CreateSystem(System::CreateSystem, 0);
 System::System() :
     heap(RKSystem::mInstance.EGGSystem), taskThread(EGG::TaskThread::Create(8, 0, 0x4000, this->heap)),
     //Modes
-    koMgr(nullptr), ottHideNames(false) {
+    koMgr(nullptr), ottHideNames(false), rawAssetBmg(nullptr) {
 }
 
 void System::Init(const ConfigFile& conf) {
@@ -71,17 +88,7 @@ void System::Init(const ConfigFile& conf) {
     this->InitSettings(&conf.GetSection<CupsHolder>().trophyCount[0]);
 
 
-    //Initialize last selected cup and courses
-    const PulsarCupId last = Settings::Mgr::sInstance->GetSavedSelectedCup();
-    CupsConfig* cupsConfig = CupsConfig::sInstance;
-    cupsConfig->SetLayout();
-    if(last != -1 && cupsConfig->IsValidCup(last) && cupsConfig->GetTotalCupCount() > 8) {
-        cupsConfig->lastSelectedCup = last;
-        cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(last, 0));
-        cupsConfig->lastSelectedCupButtonIdx = last & 1;
-    }
-
-    //Track blocking 
+    //Track blocking
     u32 trackBlocking = 32;
     this->netMgr.lastTracks = new PulsarId[trackBlocking];
     for(int i = 0; i < trackBlocking; ++i) this->netMgr.lastTracks[i] = PULSARID_NONE;
@@ -89,7 +96,74 @@ void System::Init(const ConfigFile& conf) {
     this->rawBmg = EGG::Heap::alloc<BMGHeader>(confBMG->fileLength, 0x4, RootScene::sInstance->expHeapGroup.heaps[1]);
     memcpy(this->rawBmg, confBMG, confBMG->fileLength);
     this->customBmgs.Init(*this->rawBmg);
+    this->InitAssetBMG();
+
+    //Initialize last selected cup and courses, after the text: the Retros Only layout picks its tracks by their names
+    const PulsarCupId last = Settings::Mgr::sInstance->GetSavedSelectedCup();
+    CupsConfig* cupsConfig = CupsConfig::sInstance;
+    cupsConfig->FindRetros();
+    CustomLayout::Load(); //it can look for its tracks by their names too
+    cupsConfig->SetLayout();
+    if(last != -1 && cupsConfig->IsValidCup(last) && cupsConfig->GetTotalCupCount() > CupsConfig::cupButtonCount) {
+        cupsConfig->lastSelectedCup = last;
+        cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(last, 0));
+        cupsConfig->lastSelectedCupButtonIdx = last & 1;
+    }
     this->AfterInit();
+}
+
+//BMG
+static const char assetBMGArchive[] = "/RaceAssets.szs";
+static const char assetBMGPath[] = "message/Config.bmg";
+static const u32 bmgHeaderSize = 0x20;
+
+//The asset BMG is edited by hand: check everything the text lookups (UI.cpp) and BMGHolder::Init read before they read it
+static bool IsValidBMG(const BMGHeader& bmg, u32 size) {
+    if(size < bmgHeaderSize || bmg.magic != 0x4D455347626D6731 || bmg.fileLength < bmgHeaderSize || bmg.fileLength > size) return false; //MESGbmg1
+    if(bmg.encodingFormat != 2) return false; //UTF-16, all the game reads
+    const u8* const file = reinterpret_cast<const u8*>(&bmg);
+    const BMGInfo* info = nullptr;
+    const BMGMessageIds* ids = nullptr;
+    u32 infoSize = 0, dataSize = 0, idsSize = 0;
+    u32 offset = bmgHeaderSize;
+    for(u32 i = 0; i < bmg.dataBlocksNum; ++i) {
+        if(bmg.fileLength - offset < sizeof(DataBlockHeader)) return false;
+        const DataBlockHeader& block = *reinterpret_cast<const DataBlockHeader*>(file + offset);
+        if(block.size < sizeof(DataBlockHeader) || block.size > bmg.fileLength - offset || (block.size & 3) != 0) return false;
+        const void* body = file + offset + sizeof(DataBlockHeader);
+        const u32 bodySize = block.size - sizeof(DataBlockHeader);
+        switch(*reinterpret_cast<const u32*>(block.magic)) {
+            case 'INF1': info = static_cast<const BMGInfo*>(body); infoSize = bodySize; break;
+            case 'DAT1': dataSize = bodySize; break;
+            case 'MID1': ids = static_cast<const BMGMessageIds*>(body); idsSize = bodySize; break;
+        }
+        offset += block.size;
+    }
+    if(info == nullptr || ids == nullptr || dataSize == 0) return false;
+    const u32 count = info->msgCount;
+    if(infoSize < 8 || info->entrySize != sizeof(MessageEntry) || (infoSize - 8) / sizeof(MessageEntry) < count) return false;
+    if(idsSize < 8 || ids->msgCount != count || (idsSize - 8) / sizeof(u32) < count) return false;
+    for(u32 i = 0; i < count; ++i) {
+        if(info->entries[i].dat1Offset >= dataSize) return false;
+        if(i > 0 && ids->messageIds[i] <= ids->messageIds[i - 1]) return false; //the lookups need the ids in increasing order
+    }
+    return true;
+}
+
+//Text in message/Config.bmg inside RaceAssets.szs replaces Config.pul's, so it can be edited with a BMG tool without rebuilding Config.pul
+void System::InitAssetBMG() {
+    EGG::Heap* bmgHeap = RootScene::sInstance->expHeapGroup.heaps[1];
+    u32 size = 0;
+    BMGHeader* bmg = static_cast<BMGHeader*>(LoadFileFromDiscSZS(assetBMGArchive, assetBMGPath, bmgHeap,
+        RKSystem::mInstance.sceneManager->currentScene->mainMEMHeap, &size));
+    if(bmg == nullptr) return; //no archive or no BMG in it: Config.pul's text only
+    if(!IsValidBMG(*bmg, size)) {
+        OS::Report("Pulsar: %s in %s is not a valid BMG, using Config.pul's text\n", assetBMGPath, assetBMGArchive);
+        EGG::Heap::free(bmg, bmgHeap);
+        return;
+    }
+    this->rawAssetBmg = bmg;
+    this->assetBmgs.Init(*bmg);
 }
 
 //IO
@@ -109,6 +183,8 @@ void System::InitIO(IOType type) const {
     char ghostPath[IOS::ipcMaxPath];
     snprintf(ghostPath, IOS::ipcMaxPath, "%s%s", modFolder, "/ghosts");
     io->CreateFolder(ghostPath);
+    Network::VRating::Init(*IO::CreateSeparate(type, this->heap, this->taskThread), modFolder); //before the settings file is made and the game reads the licenses
+    CustomLayout::Init(*IO::CreateSeparate(type, this->heap, this->taskThread), modFolder);
 }
 #pragma suppress_warnings reset
 
@@ -148,6 +224,7 @@ void System::UpdateContext() {
 
     bool isStartOPTWW = false;
     bool isStartOTWW = false;
+    bool isExtendedTeams = false;
 
 
     u32 newContext = 0;
@@ -169,6 +246,7 @@ void System::UpdateContext() {
                 //isRegsOnly = newContext & (1 << PULSAR_REGSONLY);
                 isStartOPTWW = newContext & (1 << PULSAR_STARTOPTWW);
                 isStartOTWW = newContext & (1 << PULSAR_STARTOTTWW);
+                isExtendedTeams = newContext & (1 << PULSAR_EXTENDEDTEAMS);
                 if(isOTT) {
                     isUMTs &= newContext & (1 << PULSAR_UMTS);
                     isFeather &= newContext & (1 << PULSAR_FEATHER);
@@ -189,7 +267,8 @@ void System::UpdateContext() {
 
     u32 preserved = this->context & ((1 << PULSAR_MODE_OTT));
     
-    u32 newContextValue = (isCT << PULSAR_CT) | (isHAW << PULSAR_HAW) | (isMiiHeads << PULSAR_MIIHEADS);
+    //Extended Teams also in a friend room's battles, where CTs are off (UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp)
+    u32 newContextValue = (isCT << PULSAR_CT) | (isHAW << PULSAR_HAW) | (isMiiHeads << PULSAR_MIIHEADS) | (isExtendedTeams << PULSAR_EXTENDEDTEAMS);
     if(isCT) { //contexts that should only exist when CTs are on
         newContextValue |= (is200 << PULSAR_200) | (isFeather << PULSAR_FEATHER) | (isUMTs << PULSAR_UMTS) | (isMegaTC << PULSAR_MEGATC) | (isOTT << PULSAR_MODE_OTT) | (isKO << PULSAR_MODE_KO) |
         (isStartOPTWW) << PULSAR_STARTOPTWW | (isStartOTWW) << PULSAR_STARTOTTWW;
@@ -270,8 +349,8 @@ kmRegionWrite32(0x80604094, 0x4800001c, 'E');
 //Luminous Pack ID
 kmWrite32(0x800017D0, 0x29A);
 
-//Luminous Pack Version 258
-kmWrite32(0x800017D4, 0x00000102);
+//Luminous Pack Version 259
+kmWrite32(0x800017D4, 0x00000103);
 
 const char System::pulsarString[] = "/Pulsar";
 const char System::CommonAssets[] = "/CommonAssets.szs";

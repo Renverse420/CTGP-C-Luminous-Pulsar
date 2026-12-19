@@ -3,6 +3,8 @@
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 #include <Settings/Settings.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <Settings/UI/ExpFroomPage.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
 
@@ -59,14 +61,29 @@ static void WriteBlockedTracksToPacket(PulROOM* packet) {
     }
 }
 
+static void HandleExtendedTeamUpdates(const PulROOM& packet) {
+    SectionMgr* sectionMgr = SectionMgr::sInstance;
+    if(sectionMgr == nullptr || sectionMgr->curSection == nullptr) return;
+    UI::ExtendedTeamSelect* ets = sectionMgr->curSection->Get<UI::ExtendedTeamSelect>();
+    if(ets == nullptr) return;
+    for(int id = 0; id < 12; ++id) {
+        const u8 byte = id / 2;
+        const u8 shift = (id % 2) * 4;
+        UI::ExtendedTeamID team = static_cast<UI::ExtendedTeamID>(packet.extendedTeams[byte] >> shift & 0x0F);
+        if(team < UI::TEAM_COUNT) ets->UpdatePlayerTeam(id, team);
+    }
+}
+
 static bool ApplyHostContextLocally(u32 hostContext) {
     System* system = System::sInstance;
 
     const bool isStartOPTWW = hostContext & (1 << PULSAR_STARTOPTWW);
     const bool isStartOTWW  = hostContext & (1 << PULSAR_STARTOTTWW);
+    const bool isExtendedTeams = hostContext & (1 << PULSAR_EXTENDEDTEAMS);
 
     u32 context = (isStartOPTWW << PULSAR_STARTOPTWW) |
-                  (isStartOTWW  << PULSAR_STARTOTTWW);
+                  (isStartOTWW  << PULSAR_STARTOTTWW) |
+                  (isExtendedTeams << PULSAR_EXTENDEDTEAMS);
 
     system->context = context;
     return (isStartOPTWW || isStartOTWW);
@@ -88,27 +105,35 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
  
         const Settings::Mgr& settings = Settings::Mgr::Get();
 
-        const u8 koSetting = settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_ENABLED) && destPacket->message == 0;
+        //Game Mode: Normal, Online TT, KO or Mogi (HostGameMode), one at a time
+        const u8 gameMode = settings.GetHostGameMode();
+        const u8 koSetting = gameMode == HOSTGAMEMODE_KO && destPacket->message == 0;
 
         bool isFroomStart = destPacket->message == 0;
 
-        const u8 ottOnline = settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ONLINE);
-        const u8 regOnly = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_REGS);
+        const u8 isHostOTT = gameMode == HOSTGAMEMODE_OTT;
+        //the old Tracks setting (allow regs) is gone: its byte is Force 1v1 Final's now, and the context bits below never used it
 
 
         const u8 isStartOPTWW = (originalMessage == 4);
         const u8 isStartOTWW = (originalMessage == 5);
 
-        destPacket->hostSystemContext = (ottOnline != OTTSETTING_OFFLINE_DISABLED) << PULSAR_MODE_OTT //ott
-            | (ottOnline == OTTSETTING_ONLINE_FEATHER) << PULSAR_FEATHER //ott feather
+        //no PULSAR_FEATHER: Game Mode's Online TT is with mushrooms, the settings never offered feathers
+        destPacket->hostSystemContext = isHostOTT << PULSAR_MODE_OTT //ott
             | (settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ALLOWUMTS) ^ true) << PULSAR_UMTS //ott umts
             | koSetting << PULSAR_MODE_KO
-            | (settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_MIIHEADS) ^ false) << PULSAR_MIIHEADS
-            | settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS) << PULSAR_HAW
-            //| settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_REGS) << PULSAR_REGS
-            //| (regOnly == HOSTSETTING_ALLOW_REGONLY_ENABLED) << PULSAR_REGSONLY
+            | settings.AreHostMiiHeadsAllowed() << PULSAR_MIIHEADS //off in a Mogi
+            | settings.IsHostAlwaysWins() << PULSAR_HAW //off in a Mogi
             | isStartOPTWW << PULSAR_STARTOPTWW
-            | isStartOTWW << PULSAR_STARTOTTWW;
+            | isStartOTWW << PULSAR_STARTOTTWW
+            | (gameMode == HOSTGAMEMODE_MOGI) << PULSAR_MOGI //for the start message's "MODE: MOGI" (ExpGlobe)
+            /*
+                The whole room follows the host here: extended teams replaces the vanilla
+                red/blue split, so it cannot be a per-player choice. It is also off for the
+                worldwide starts, which leave the friend room behind entirely.
+            */
+            | ((settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED)
+               && !isStartOPTWW && !isStartOTWW) << PULSAR_EXTENDEDTEAMS;
 
         u8 raceCount;
         if (koSetting == KOSETTING_ENABLED) raceCount = 0xFE;
@@ -162,6 +187,43 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
         WriteBlockedTracksToPacket(destPacket);
         ConvertROOMPacketToData(*destPacket);
         (void)ApplyHostContextLocally(destPacket->hostSystemContext);
+
+        /*
+            Senza questo la pagina squadre non mostra mai il bottone di avvio: e' l'unico
+            punto in cui l'host sa che la stanza e' partita davvero.
+        */
+        if(system->IsContext(PULSAR_EXTENDEDTEAMS) && UI::ExtendedTeamManager::sInstance != nullptr) {
+            UI::ExtendedTeamManager::sInstance->hasFriendRoomStarted = true;
+        }
+    }
+
+    const bool isExtendedTeams = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED;
+    const bool isUpdateTeamMessage = destPacket->messageType == UI::ExtendedTeamManager::MSG_TYPE_UPDATE_TEAMS;
+    const bool isStartVSRaceMessage = destPacket->messageType == 1 && (destPacket->message == 0 || destPacket->message == 2 || destPacket->message == 3);
+    if((isUpdateTeamMessage || (isStartVSRaceMessage && isExtendedTeams)) && sub.localAid == sub.hostAid
+       && UI::ExtendedTeamManager::sInstance != nullptr) {
+        packetHolder->packetSize = sizeof(PulROOM);
+        const UI::ExtendedTeamPlayer* playerInfo = UI::ExtendedTeamManager::sInstance->GetPlayerInfo();
+
+        memset(destPacket->extendedTeams, 0xff, sizeof(destPacket->extendedTeams));
+        for(int i = 0; i < 12; ++i) {
+            if(playerInfo[i].playerIdx >= 12) continue;
+            const u8 byte = i / 2;
+            const u8 shift = (i % 2) * 4;
+            destPacket->extendedTeams[byte] &= ~(0x0F << shift);
+            destPacket->extendedTeams[byte] |= (playerInfo[i].team & 0x0F) << shift;
+        }
+    }
+
+    /*
+        Every ROOM packet the host sends carries its Game Mode as it is now, for the guests' mode bubble in the friend room (UI::ExpFroom).
+        The handler hands each guest its packet again every 170 ms or more, one guest at a time (ROOMHandler::ExportROOMandUSER), and the
+        Game Mode scroller takes effect at once, so a change reaches the guests within a second or two. Only the start packet's other data
+        counts (AfterROOMReception), so the rest of a longer packet can be anything
+    */
+    if(sub.localAid == sub.hostAid) {
+        if(packetHolder->packetSize < sizeof(PulROOM)) packetHolder->packetSize = sizeof(PulROOM);
+        destPacket->liveGameMode = liveGameModeMark | Settings::Mgr::Get().GetHostLiveMode(); //Worldwide's type too, for the bubble
     }
 }
 kmCall(0x8065b15c, BeforeROOMSend);
@@ -169,12 +231,16 @@ kmCall(0x8065b15c, BeforeROOMSend);
 kmWrite32(0x8065add0, 0x60000000);
 static void AfterROOMReception(const RKNet::PacketHolder<PulROOM>* packetHolder, const PulROOM& src, u32 len) {
     register RKNet::ROOMPacket* packet;
+    register u32 aid;
     asm(mr packet, r28;);
+    asm(mr aid, r29;);
 
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
 
-    if (src.messageType == 1 && sub.localAid != sub.hostAid && packetHolder->packetSize == sizeof(PulROOM)) {
+    //Only the host ever sends an expanded START packet, so only the host may set the room's rules
+    if (src.messageType == 1 && sub.localAid != sub.hostAid && aid == sub.hostAid
+        && packetHolder->packetSize == sizeof(PulROOM)) {
         ConvertROOMPacketToData(src);
         (void)ApplyHostContextLocally(src.hostSystemContext);
 
@@ -184,7 +250,38 @@ static void AfterROOMReception(const RKNet::PacketHolder<PulROOM>* packetHolder,
             UI::SettingsPanel* panel = static_cast<UI::SettingsPanel*>(topPage);
             panel->OnBackPress(0);
         }
+
+        if(Pulsar::System::sInstance->IsContext(PULSAR_EXTENDEDTEAMS)) {
+            HandleExtendedTeamUpdates(src);
+            if(UI::ExtendedTeamManager::sInstance != nullptr) {
+                UI::ExtendedTeamManager::sInstance->hasFriendRoomStarted = true;
+            }
+        }
     }
+
+    const bool isHost = sub.localAid == sub.hostAid;
+    const bool isFromHost = aid < 12 && aid == sub.hostAid;
+    const bool isFromConnectedPeer = aid < 12 && ((sub.availableAids >> aid) & 1) != 0;
+
+    if(src.messageType == UI::ExtendedTeamManager::MSG_TYPE_UPDATE_TEAMS && !isHost && isFromHost
+       && packetHolder->packetSize == sizeof(PulROOM)) {
+        HandleExtendedTeamUpdates(src);
+    }
+
+    //the host's Game Mode as it is now, in every packet from the host (BeforeROOMSend), for the friend room's mode bubble
+    if(!isHost && isFromHost && packetHolder->packetSize >= sizeof(PulROOM)) {
+        const u8 liveGameMode = src.liveGameMode;
+        if((liveGameMode & 0xF0) == liveGameModeMark && (liveGameMode & 0x0F) < HOSTLIVEMODE_COUNT) { //Battle and Worldwide's two too
+            UI::ExpFroom::hostGameMode = liveGameMode & 0x0F;
+        }
+    }
+
+    UI::ExtendedTeamManager* extendedTeamManager = UI::ExtendedTeamManager::sInstance;
+    if(extendedTeamManager != nullptr && isHost && isFromConnectedPeer) {
+        if(src.messageType == UI::ExtendedTeamManager::MSG_TYPE_PING) extendedTeamManager->SetActiveStatusForAID(aid);
+        else if(src.messageType == UI::ExtendedTeamManager::MSG_TYPE_ACK_START_RACE) extendedTeamManager->SetDoneStatusForAID(aid);
+    }
+
     memcpy(packet, &src, sizeof(RKNet::ROOMPacket));
 }
 kmCall(0x8065add8, AfterROOMReception);

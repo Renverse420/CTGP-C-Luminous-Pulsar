@@ -4,6 +4,7 @@
 #include <GameModes/KO/KOMgr.hpp>
 #include <Network/PacketExpansion.hpp>
 #include <Gamemodes/KO/KORaceEndPage.hpp>
+#include <DirectJoin/LateJoin.hpp>
 
 namespace Pulsar {
 namespace KO {
@@ -56,7 +57,8 @@ void Mgr::CalcWouldBeKnockedOut() {
     for(int curPlayerId = 0; curPlayerId < playerCount; ++curPlayerId) { //init players struct
         this->wouldBeOut[curPlayerId] = false;
         const u8 aid = controller->aidsBelongingToPlayerIds[curPlayerId];
-        if((1 << aid & sub.availableAids) == 0) ++disconnectedKOs;
+        //(or its place is another console's since: the late join, DirectJoin/LateJoin.cpp)
+        if((1 << aid & sub.availableAids) == 0 || DirectJoin::LateJoin::HasLeftRace(aid)) ++disconnectedKOs;
         Pages::GPVSLeaderboardUpdate::Player& cur = players[curPlayerId];
         const u8 wouldBePoints = pointsArray[raceInfo->players[curPlayerId]->position - 1];
         cur.lastRaceScore = wouldBePoints;
@@ -104,7 +106,7 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
         for(int playerId = 0; playerId < playerCount; ++playerId) { //eliminate disconnected players
 
             const u8 aid = controller->aidsBelongingToPlayerIds[playerId];
-            if((1 << aid & sub.availableAids) == 0) {
+            if((1 << aid & sub.availableAids) == 0 || DirectJoin::LateJoin::HasLeftRace(aid)) {
                 self->SetKOd(playerId);
                 ++disconnectedKOs;
             }

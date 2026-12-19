@@ -98,11 +98,12 @@ public:
     float GetAnimationDelay() const; //8063d288
     void SetParentControlGroup(ControlGroup* controlGroup, u32 curZIdx); //8063d398
     void SetSoundIds(u32 onEntranceSoundId, u32 onExitSoundId); //8063d3a4
+    void CalcPositions(); //8063d3cc rebuilds positionAndscale[1] and [3] from [0] and the parent, then does the children; ControlLoader calls it after reading the brctr
 
     PositionAndScale positionAndscale[4]; //0x4
     ControlGroup* parentGroup; //0x64 
     ControlGroup childrenGroup; //0x68
-    float drawPriority; //0x7c setting this to anything but 0 removes the element
+    float drawPriority; //0x7c ControlGroup::Draw draws a group's controls from the lowest value up (0 by default; CtrlMenuInstructionText keeps itself at -10)
     bool isHidden; //0x80
     u8 padding[3];
     u32 zIdx; //since Section sets ZMode to GXCompare::LEQUAL, higher values mean overwriting lower values

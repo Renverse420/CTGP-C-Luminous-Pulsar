@@ -36,9 +36,7 @@ void CtrlRaceTrackInfoDisplay::Load() {
     const u32 bmgId = GetCurTrackBMG();
     Text::Info info;
     info.bmgToPass[0] = bmgId;
-    u32 authorId = BMG_NINTENDO;
-    if(bmgId >= BMG_TRACKS) authorId = bmgId + BMG_AUTHORS - BMG_TRACKS;
-    info.bmgToPass[1] = authorId;
+    info.bmgToPass[1] = GetTrackAuthorBMGId(bmgId); //BMG_NINTENDO for the game's tracks; a variant's author has its own block
     this->SetMessage(BMG_INFO_DISPLAY, &info);
 }
 

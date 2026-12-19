@@ -84,6 +84,10 @@ public:
     }
     bool GetWouldBeKnockedOut(u8 playerId) const { return this->wouldBeOut[playerId]; }
 
+    //The late join (DirectJoin/LateJoin.cpp): a console that comes into the room during a knockout is out, as one that left is; and
+    //a newcomer's own manager gets everyone's status from the host
+    void SetAidStatus(u8 aid, u8 hudslotId, Status status) { this->status[aid][hudslotId] = status; }
+
     bool GetIsSwapped() const { return this->hasSwapped; }
     void PatchAids(RKNet::ControllerSub& sub) const;
     PageId KickPlayersOut(PageId defaultId);

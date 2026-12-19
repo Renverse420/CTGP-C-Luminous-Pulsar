@@ -9,8 +9,24 @@
 
 namespace Pulsar {
 namespace UI {
+
+/*
+    Base of the per-variant track name block written by the pack creator, relative to
+    BMG_TRACKS: the first variant of track 0 ends up at 0x420000 in the built BMG.
+*/
+static const u32 VARIANT_TRACKS_BASE = 0x400000;
+
+/*
+    The authors the pack creator writes with those names: a variant's (1 and up) at VARIANT_AUTHORS + (trackIdx << 4) + variantIdx,
+    an absolute id (0x520000 for the first variant of track 0). A track's main version keeps its author at BMG_AUTHORS + trackIdx, as a
+    track without variants does.
+*/
+static const u32 VARIANT_AUTHORS = 0x520000;
+
+int GetTrackAuthorBMGId(u32 trackBmgId); //the author of a name GetTrackBMGId and the like give; BMG_NINTENDO for the game's tracks
 int GetTrackBMGId(PulsarId pulsarId, bool useCommonName);
 int GetTrackVariantBMGId(PulsarId pulsarId, u8 variantIdx);
+int GetTrackBMGIdForVariant(PulsarId pulsarId, u8 variantIdx);
 bool IsTrackBlocked(PulsarId id);
 void SetCourseButtonMessage(PushButton& button, u32 bmgId, PulsarId trackId, u32 buttonIdx);
 void SetVoteControlMessage(VoteControl& vote, u32 bmgId, PulsarId courseVote, u32 playerId);

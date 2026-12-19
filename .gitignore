@@ -1,0 +1,34 @@
+# Only Pulsar/ (the sources) is versioned. Everything below is local build tooling and
+# build output, brought over from vk-Pulsar so the tree can be compiled here.
+
+# Build tooling
+/KamekLinker/
+/Loader/
+/compile_and_link.py
+/demangler.py
+/kamek_whitelist.inc
+/BuildPulsar.bat
+
+# Build output
+/build/
+*.o
+*.pul
+*.map
+build_log.txt
+
+# Private sources: kept off GitHub on purpose (each build needs its own copies)
+/Pulsar/PulsarEngine/AntiCheat.cpp
+/Pulsar/PulsarEngine/AntiCheat.hpp
+/Pulsar/PulsarEngine/Network/MatchCommand.cpp
+/Pulsar/PulsarEngine/Network/RoomKey.cpp
+
+# Python caches (Pulsar/DirectJoinServer)
+__pycache__/
+*.pyc
+
+# Editor / OS
+.vs/
+.vscode/
+*.user
+desktop.ini
+Thumbs.db

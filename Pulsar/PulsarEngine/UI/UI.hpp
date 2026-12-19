@@ -5,8 +5,29 @@
 #include <UI/DisplayFC.hpp>
 #include <MarioKartWii/File/BMG.hpp>
 
+extern "C" u16 pulTextBoxBytes; //MiscUI.cpp: the text memory the next text boxes built get (the BMG size patch)
+
 namespace Pulsar {
 namespace UI {
+
+/*
+Every text box the game builds gets room for 147 characters, whatever its layout says (the BMG size patch in MiscUI.cpp), so that the
+pack's longer texts fit. Each then costs about 3.8 KB of the menu's memory: 24 bytes a character for the game's glyphs
+(Text::PaneHandler::Init) and the text itself. A page of the pack whose controls only ever show short texts asks for less while it loads
+them, with one of these in the scope of the Load:
+    TextBoxChars chars(24); //names and numbers
+    loader.Load(...);
+A longer text is cut at that length, as at 147 (nw4r::lyt::TextBox::SetString). Only around the pack's own controls: a page's title, bottom
+text and Back button are the game's and stay as they are
+*/
+class TextBoxChars {
+public:
+    static const u32 usual = 147;
+    explicit TextBoxChars(u32 chars) : previous(pulTextBoxBytes) { pulTextBoxBytes = static_cast<u16>((chars + 1) * 2); }
+    ~TextBoxChars() { pulTextBoxBytes = previous; }
+private:
+    u16 previous;
+};
 
 void ChangeImage(LayoutUIControl& control, const char* paneName, const char* tplName);
 const wchar_t* GetCustomMsg(s32 bmgId);
@@ -36,9 +57,17 @@ enum PulPageId {
     PULPAGE_KORACEEND,
     PULPAGE_KOWINNER,
     PULPAGE_SETTINGS,
+    PULPAGE_NUMBERPAD,
+    PULPAGE_VARIANTSELECT,
+    PULPAGE_EXTENDEDTEAMSELECT,
+    PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL,
+    PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR,
+    PULPAGE_CTORDER, //popup over the cup select (SlotExpansion/UI/CTOrderPopup)
+    PULPAGE_EVENTTABLE, //the friend room GP's points, over the VR page (UI/EventTable)
+    PULPAGE_CUPORGANIZER, //the player's own cups, from the cup select (SlotExpansion/UI/CupOrganizer)
+    PULPAGE_UPDATE, //over the main menu or the license page: a newer beta, and its download (Update/UpdatePage)
 
-
-    PULPAGE_MAX = PULPAGE_SETTINGS - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_UPDATE - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -52,6 +81,7 @@ public:
     static void DisposePulPages(SectionPad& pad, bool enablePointer);
     static void AddPageLayer(ExpSection& self, u32 id);
     static Page* AddPageLayerAnimatedReturnTopLayer(ExpSection& self, u32 id, u32 animDirection);
+    static bool IsTopLayer(const Page& page); //no other page is over it
 
 
     template<class T>
@@ -77,6 +107,8 @@ enum BMG {
     BMG_PLEASE_WAIT_A_MOMENT = 0x401,
     BMG_SAVED_GHOST = 0x45b,
     BMG_FINISH = 0x4b5,
+    BMG_SCORE_PTS = 0x521,
+    BMG_SCORE_POINTS = 0x523,
     BMG_DISPLAY_TIME = 0x578,
     BMG_YES = 0x7d2,
     BMG_NO = 0x7d3,
@@ -98,6 +130,8 @@ enum BMG {
     BMG_GP_BLANK = 0xd36,
 
     BMG_CHOOSE_GHOST_DATA = 0xd4f,
+    BMG_DISCONNECTED_FROM_OTHER_PLAYERS = 0xfb2,
+    BMG_DIGIT = 0x13f1, //one digit: the game's number box (NumericEditBox) writes its digits with it, the pack's asset BMG has it too
     BMG_PLAY_GP = 0x100e,
     BMG_PLAY_TEAM_GP = 0x100f,
     BMG_RATING = 0x106a, //vr/br value + "rating" under
@@ -111,8 +145,9 @@ enum BMG {
     BMG_KICK_BOTTOM = 0x2179,
     BMG_KICK_CONFIRM = 0x217A,
     BMG_REGCUPS = 0x23f0,
+    BMG_BATTLE_CUPS = 0x2489, //+ cup: the battle cup select's cup names, the game's 2 and the assets' 2 more (ExpBattleCupSelect)
     BMG_REGS = 0x2454,
-    BMG_BATTLE = 0x2498,
+    BMG_BATTLE = 0x2498, //+ course id: the arenas' names (getArenaBmgId), for the 20 places of SlotExpansion/BattleArenas.hpp too
     BMG_MII_NAME = 0x251d,
     BMG_TIMER_DIFF_MINUS = 0x25b3,
     BMG_TIMER_DIFF_PLUS = 0x25b4,
@@ -156,6 +191,8 @@ enum BMG {
     BMG_ROOM_DENY = 0x284b,
     BMG_TOO_MANY_DENIES = 0x284c,
     BMG_RESULT_INFO = 0x284d,
+    BMG_CT_ORDER_HINT = 0x284e, //cup select, under the character: "Press L+R for CT Layout", which opens the CT order popup (pack asset BMG)
+    BMG_CT_ORDER_HINT_WIIMOTE = 0x284f, //the same with -, for a Wii Remote
 
     //OTT
     BMG_OTT_WW_BOTTOM = 0x2850,
@@ -181,6 +218,24 @@ enum BMG {
     BMG_KO_RACEEND_QUIT = 0x286b,
     BMG_KO_TIE = 0x286c,
 
+    //Event Table (UI/EventTable), in the pack's asset BMG; {0} and {1} are intToPass[0] and [1]
+    BMG_EVENT_TABLE_TITLE = 0x2870, //"Event Table"
+    BMG_EVENT_TABLE_HINT = 0x2871, //"Press Z for Event Table": the VR page, a GameCube controller
+    BMG_EVENT_TABLE_HINT_MINUS = 0x2872, //"Press - for Event Table": a Wii Remote or a Classic Controller
+    BMG_EVENT_TABLE_AFTER_RACE = 0x2873, //"After race {0} of {1}"
+    BMG_EVENT_TABLE_AFTER_RACE_ENDLESS = 0x2874, //"After race {0}": no set number of races (a KO room)
+    BMG_EVENT_TABLE_NO_RACE = 0x2875, //"Before race 1 of {1}"
+    BMG_EVENT_TABLE_NO_RACE_ENDLESS = 0x2876, //"Before race 1"
+    BMG_EVENT_TABLE_TOTAL = 0x2877, //"Total": the header
+    BMG_EVENT_TABLE_RACES = 0x2878, //"{0}-{1}": a column's races, in the header
+    BMG_EVENT_TABLE_UNKNOWN = 0x2879, //"-": points this console didn't see
+    BMG_EVENT_TABLE_RANK = 0x2880, //+0 to +11: "1st" to "12th"
+    BMG_EVENT_TABLE_GP = 0x288c, //"GP {0}": the room table's columns (RoomTable)
+    BMG_EVENT_TABLE_AFTER_GP = 0x288d, //"After GP {0} of {1}"
+    BMG_EVENT_TABLE_AFTER_GP_PLUS = 0x288e, //"After GP {0} of {1}. Press + for the QR code": a Wii Remote or a Classic Controller
+    BMG_EVENT_TABLE_AFTER_GP_Y = 0x288f, //"After GP {0} of {1}. Press Y for the QR code": a GameCube controller
+    BMG_EVENT_TABLE_QR_CAPTION = 0x2890, //over the room table's QR code
+
     BMG_SETTINGSBUTTON_BOTTOM = 0x2901,
     BMG_TEAMS_BOTTOM = 0x2910,
     BMG_TEAMS_ENABLED = 0x2912,
@@ -194,18 +249,147 @@ enum BMG {
     BMG_PLAY_TEAM_KO = 0x2918,
     BMG_PLAY_TEAM_OTTKO = 0x2919,
 
+    //the host's Game Mode, in a red bubble (ModeBubble) in the friend room's corner (ExpFroom), and under its start message (ExpGlobe, not
+    //for Normal): "MODE: ONLINE TT", "MODE: KO", "MODE: MOGI", "MODE: NORMAL"
+    BMG_ROOM_MODE_OTT = 0x2920,
+    BMG_ROOM_MODE_KO = 0x2921,
+    BMG_ROOM_MODE_MOGI = 0x2922,
+    BMG_ROOM_MODE_NORMAL = 0x2923,
+    BMG_ROOM_SERVER_CONNECTED = 0x2924, //a Direct Join room's room server bubble (ExpFroom), one per DirectJoin::TraversalStatus
+    BMG_ROOM_SERVER_NO_ANSWER = 0x2925,
+    BMG_ROOM_SERVER_NOT_FOUND = 0x2926,
+    BMG_ROOM_SERVER_CODE_IN_USE = 0x2927,
+    BMG_ROOM_SERVER_OFF = 0x2928,
+    BMG_ROOM_MODE_BATTLE = 0x2929, //2026-12-14, Game Mode's new options: "MODE: BATTLE", "MODE: WORLDWIDE", "MODE: OTT WORLDWIDE"
+    BMG_ROOM_MODE_WORLDWIDE = 0x292a,
+    BMG_ROOM_MODE_OTTWORLDWIDE = 0x292b,
+
+    //the custom battle arenas' authors (SlotExpansion/BattleArenas.hpp): 10, by place from the game's first arena id (0x20)
+    BMG_ARENA_AUTHORS = 0x2940,
+
+    //Direct Join (DirectJoin/DirectJoinUI.cpp)
+    BMG_DJ_ASK_ROLE = 0x2a00,
+    BMG_DJ_HOST = 0x2a01,
+    BMG_DJ_JOIN = 0x2a02,
+    BMG_DJ_HOST_PREP = 0x2a03,
+    //BMG_DJ_TYPO = 0x2a04,
+    BMG_DJ_INVALID_CODE = 0x2a05,
+    BMG_DJ_LOOKING = 0x2a06,
+    BMG_DJ_COULDNT_OPEN = 0x2a07,
+    //BMG_DJ_NEEDS_LICENSE = 0x2a08,
+    //BMG_DJ_SHARE_CODE = 0x2a09,
+    BMG_DJ_HOST_FAILED = 0x2a0a,
+    BMG_DJ_HOST_CLOSED = 0x2a0b,
+    BMG_DJ_HOST_UNREACHABLE = 0x2a0c,
+    BMG_DJ_WAITING_HOST = 0x2a0d,
+    BMG_DJ_DISCLAIMER_1 = 0x2a0e,
+    BMG_DJ_DISCLAIMER_2 = 0x2a0f,
+    //late join (DirectJoin/LateJoin.hpp)
+    BMG_DJ_ROOM_RACING = 0x2a10, //the code's search: the room's races have started, waiting for a race to get into
+    BMG_DJ_ROOM_BUSY = 0x2a11, //same, with races that can't be joined halfway: waiting for the room to be back in its lobby
+    BMG_DJ_JOINING_RACE = 0x2a12, //the room's waiting page, while the race's settings come in
+    BMG_DJ_WATCHING_KO = 0x2a13, //the live view of a console that came into a knockout: it plays the next one, not the next race
+
+    BMG_ONLINE_MODE_QUESTION = 0x2b20, //the main menu's question (OnlineModePopup)
+    BMG_ONLINE_MODE_RWFC = 0x2b21,
+    BMG_ONLINE_MODE_DIRECTJOIN = 0x2b22,
+    BMG_ONLINE_MODE_FAILED = 0x2b23, //the mode picked couldn't be set: the game stays on the main menu
+
+    //save states and the item wheel in time trials (Extensions/SP): the pause menu's buttons (RaceAssets' PauseMenuTimeAttackSP) and the
+    //time trial's end when the run used them
+    BMG_SAVESTATE_SAVE = 0x2c00,
+    BMG_SAVESTATE_LOAD = 0x2c01,
+    BMG_SAVESTATES_OFF = 0x2c02, //the pause menu's Save States & Item Wheel switch
+    BMG_SAVESTATES_ON = 0x2c03,
+    BMG_SAVESTATE_NO_GHOST = 0x2c04,
+    BMG_ITEMWHEEL_HELP_GCN = 0x2c05, //the pause menu's line under the buttons while Save States & Item Wheel is selected: the button on that controller
+    BMG_ITEMWHEEL_HELP_CLASSIC = 0x2c06,
+    BMG_ITEMWHEEL_HELP_NUNCHUCK = 0x2c07,
+    BMG_ITEMWHEEL_HELP_WHEEL = 0x2c08,
+
+    //the cup organizer (SlotExpansion/UI/CupOrganizer), and what the CT Layout popup has for it
+    BMG_ORGANIZER_TITLE = 0x2d00,
+    BMG_ORGANIZER_COUNT = 0x2d01, //the tracks (intToPass[0]) and the cups ([1]) in use
+    BMG_ORGANIZER_EMPTY = 0x2d02, //a place without a track
+    BMG_ORGANIZER_EDIT = 0x2d03, //the popup's button that opens it, and its bottom text
+    BMG_ORGANIZER_EDIT_BOTTOM = 0x2d04,
+    BMG_ORGANIZER_NONE_BOTTOM = 0x2d05, //Custom's bottom text while the player has no cups, in the menus that have the organizer
+    BMG_ORGANIZER_NONE_ONLINE_BOTTOM = 0x2d06, //and in the others
+    BMG_ORGANIZER_COPY_TITLE = 0x2d07, //the popup in the organizer: the pack's layouts to start from, with one bottom text
+    BMG_ORGANIZER_COPY_BOTTOM = 0x2d08,
+    BMG_ORGANIZER_CLOSEGAPS = 0x2d09, //and its 2 other buttons
+    BMG_ORGANIZER_CLOSEGAPS_BOTTOM = 0x2d0a,
+    BMG_ORGANIZER_CLEAR = 0x2d0b,
+    BMG_ORGANIZER_CLEAR_BOTTOM = 0x2d0c,
+    //the buttons' help, 4 lines, with the cursor on the cup or in the list: A, X (a GameCube controller) or - (the others), left and right,
+    //then START (a GameCube controller) or + (the others) on the cup, L and R or + (a Wii Remote) in the list
+    BMG_ORGANIZER_HELP_CUP = 0x2d10,
+    BMG_ORGANIZER_HELP_LIST = 0x2d18,
+    BMG_ORGANIZER_UP = 0x2d1e, //the list's arrows, on buttons like its tracks': a triangle up and down
+    BMG_ORGANIZER_DOWN = 0x2d1f,
+
+    //the window about a newer beta, over the main menu or the license page (Update/UpdatePage). Its texts get the newer beta's name, this one's, what changed and the
+    //download's size
+    BMG_UPDATE_NEWS = 0x2e00,
+    BMG_UPDATE_PROGRESS = 0x2e01, //its own: the percent, how much is there, how much it is
+    BMG_UPDATE_DONE = 0x2e02,
+    BMG_UPDATE_NOANSWER = 0x2e03,
+    BMG_UPDATE_NOSPACE = 0x2e04,
+    BMG_UPDATE_NOSTART = 0x2e05,
+    BMG_UPDATE_CHECKING = 0x2e06,
+    BMG_UPDATE_NEWEST = 0x2e07,
+    BMG_UPDATE_NOCHECK = 0x2e08,
+    BMG_UPDATE_RESTARTIN = 0x2e09, //after a download: the game restarts by itself, in intToPass[0] seconds
+    BMG_UPDATE_RESTARTING = 0x2e0b,
+    BMG_UPDATE_RESTARTING_CONSOLE = 0x2e0c, //with what to do if the screen stays black
+    BMG_UPDATE_DOWNLOAD = 0x2e10, //its buttons
+    BMG_UPDATE_NOTNOW = 0x2e11,
+    BMG_UPDATE_CANCEL = 0x2e12,
+    BMG_UPDATE_OK = 0x2e13,
+    BMG_UPDATE_TRYAGAIN = 0x2e14,
+    BMG_UPDATE_CLOSE = 0x2e15,
+    BMG_UPDATE_RESTARTNOW = 0x2e16,
+    BMG_UPDATE_BUTTON = 0x2e18, //the license page's round button (Update/LicensePage), with this beta's name
+    BMG_UPDATE_NEWS_PAGE = 0x2e19, //the news of a player who missed several betas: as BMG_UPDATE_NEWS, with the beta of the page (strings[4]), its number and how many (intToPass)
+    BMG_UPDATE_MYSTUFF_NOTE = 0x2e1a, //My Stuff changed what the game loads only at its start: what a change does at once, and that the font and the brsar need a restart
+    BMG_UPDATE_RESTARTLATER = 0x2e1b, //that window's second button
+    //Beta 112: going back to the pack's beta (strings[4]) from an update in use, and the QR code of a beta's link (strings[5]) where it can't be downloaded in the game
+    BMG_UPDATE_USEPACK = 0x2e1c, //a button: "Use Beta 97"
+    BMG_UPDATE_GOBACK = 0x2e1d, //the question before it
+    BMG_UPDATE_GOBACK_BUTTON = 0x2e1e,
+    BMG_UPDATE_GOINGBACK = 0x2e1f, //the countdown to the restart, intToPass[0] seconds
+    BMG_UPDATE_NEWEST_UPDATED = 0x2e20, //BMG_UPDATE_NEWEST under an update: and the pack's own beta
+    BMG_UPDATE_QR_BUTTON = 0x2e21,
+    BMG_UPDATE_QR = 0x2e22, //above and under the code
+    BMG_UPDATE_BACK = 0x2e23,
+
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
     BMG_OTTWW_START_MESSAGE = 0x6921,
+
+    //Extended teams (in the pack's asset BMG, message/Config.bmg in RaceAssets.szs)
+    BMG_EXTENDEDTEAMS_EXPLANATION = 0x83337,
+    BMG_EXTENDEDTEAMS_NONHOST_TITLE = 0x83338,
+    BMG_EXTENDEDTEAMS_IRREGULAR_WARNING = 0x8333A,
+    BMG_EXTENDEDTEAMS_TEAM_NAME = 0x83340,
+    BMG_EXTENDEDTEAMS_WINNER = 0x83350,
+    BMG_EXTENDEDTEAMS_PLAY = 0x83352,
+    BMG_EXTENDEDTEAMS_START = 0x83353,
 
     BMG_CUPS = 0x10000,
     BMG_TRACKS = 0x20000,
     BMG_AUTHORS = 0x30000,
 
     //ADD 0x50000 to all of these for YOUR settings, 0x52f01 = the button text etc...
+    BMG_SETTINGS_SAVE = 0x2f00, //the OK button ("Save"), its brctr's text
     BMG_SETTINGS_PAGE = 0x2f01,
     BMG_SETTINGS_BOTTOM = 0x2f10,
     BMG_SETTINGS_TITLE = 0x2f20,
+    BMG_NUMBERPAD_BOTTOM = 0x2f30, //takes the highest value; 0x2f31-0x2f33 are the pad's OK and Delete keys and its box's hidden dashes (UIAssets' NumberPad brctrs)
+    //the host settings check before a friend room start (SettingsPanel::BeginStartCheck): its title, its OK button, the button's bottom text
+    BMG_START_CHECK_TITLE = 0x2f40,
+    BMG_START_CHECK_BUTTON = 0x2f41,
+    BMG_START_CHECK_BOTTOM = 0x2f42,
     BMG_RADIO_SETTINGS = 0x3000,
     BMG_SCROLLER_SETTINGS = 0x3700,
     BMG_USERSETTINGSOFFSET = 0x60000, //user settings therefore start at 0x53000 for radi osettings, 0x53700 for scrollers
