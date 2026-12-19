@@ -15,6 +15,7 @@ and then moves the shown kart there by 10% of what is missing per frame. Two thi
 -it moved the packet's place on by the frames since the packet before, whatever the packet's age: with packets every few frames the kart was
  pushed ahead and back with each of them, with one every 20 frames (the game's sending in a full room) not at all. Now by the packet's age:
  the frames a packet usually needs from that console to this one, and those this one came later than usual (or fewer, if it came earlier).
+ With high pings that is far: in a turn, straight on would end beside the track, so the kart goes on turning meanwhile (TurnOn).
 
 A packet's age can't be told from its timer alone, as no two consoles' race timers start at the same moment. But each console can say how far the
 other's timer is behind its own when its packets come in: in the sum of both, what the timers differ by cancels out, and what stays is the way
@@ -31,8 +32,10 @@ namespace Pulsar {
 namespace Network {
 
 static const s32 unknownAge = 4; //frames: the two consoles' own and some 45 ms of internet between them (the game: 3 at best)
-static const s32 mostAge = 8; //130 ms: a kart is not moved on further than that, it may have turned since
-static const s32 mostFrames = 10; //with what a late packet adds
+static const s32 mostAge = 18; //300 ms: a kart is not moved on further than that (8 until Beta 119: with a ping of 500 ms everybody was shown 150 ms late)
+static const s32 mostFrames = 20; //with what a late packet adds; the game's own limit
+static const float mostTurn = 0.06f; //per frame, in radians (200 degrees a second): what changes its way faster than that was hit
+static const float straightFrames = 7.0f, turnFrames = 12.0f; //it counts from the first on, fully from the second (TurnOn)
 static const float memoryFrames = 45.0f; //how long what is usual remembers
 static const float mostChange = 5.0f; //units
 
@@ -49,6 +52,8 @@ struct Arrival { //of one player's packets: our frame counter minus the packet's
     u8 told; //the same number for our packets there, as that console said last
     bool isKnown;
     bool isTold;
+    bool hasDirection;
+    Vec3 direction; //of its movement, as its last packet said
 };
 static Arrival arrivals[12]; //by player id
 struct Step { //what a player's kart was last moved by towards where it should be
@@ -159,7 +164,31 @@ static s32 GetUsualAge(const Arrival& arrival) {
     return age < mostAge ? age : mostAge;
 }
 
+//A kart that turns goes on turning while it is moved on: its way is an arc. Where that ends lies straight ahead along the movement when that is turned by
+//half of what the kart still turns. How fast it turns comes from the directions of this packet's movement and of the one's before. Only for long ways:
+//measured in rooms of 12, with a ping of 400 ms it brings karts a sixth closer, with 160 ms straight on is a little better (the game's own driving
+//between the packets turns the kart as well)
+static void TurnOn(Vec3& direction, const Vec3& before, s32 interval, s32 age) {
+    const float ahead = static_cast<float>(age);
+    if(interval > 12 || ahead <= straightFrames) return; //an older beta's few packets: too long ago
+    const float along = before.x * direction.x + before.z * direction.z;
+    const float across = before.x * direction.z - before.z * direction.x;
+    if(along <= 0.0f || across > along || across < -along) return;
+    const float tangent = across / along;
+    const float turn = (tangent - tangent * tangent * tangent * (1.0f / 3.0f)) / static_cast<float>(interval); //per frame
+    if(turn > mostTurn || turn < -mostTurn) return;
+    float angle = turn * ahead * (0.5f - ahead * (1.0f / 120.0f)); //the longer ago, the less it can be counted on
+    if(ahead < turnFrames) angle *= (ahead - straightFrames) / (turnFrames - straightFrames);
+    const float square = angle * angle;
+    const float sine = angle * (1.0f - square * (1.0f / 6.0f)), cosine = 1.0f - square * (0.5f - square * (1.0f / 24.0f));
+    const float x = direction.x * cosine - direction.z * sine;
+    direction.z = direction.x * sine + direction.z * cosine;
+    direction.x = x;
+}
+
 static void OnPacketTaken(void* remoteKart, s32 interval) {
+    Vec3& direction = *reinterpret_cast<Vec3*>(static_cast<u8*>(remoteKart) + 0x74); //which way the packet says the kart moves, 1 long
+    const Vec3 told = direction;
     s32 age = unknownAge;
     const u8 playerId = reinterpret_cast<const Kart::Link*>(remoteKart)->GetPlayerIdx();
     if(playerId < 12 && interval > 0) {
@@ -170,8 +199,12 @@ static void OnPacketTaken(void* remoteKart, s32 interval) {
         age = GetUsualAge(arrival) + lateness;
         if(age < 0) age = 0;
         if(age > mostFrames) age = mostFrames;
+        if(arrival.hasDirection) TurnOn(direction, arrival.direction, interval, age);
+        arrival.direction = told;
+        arrival.hasDirection = true;
     }
     SetRemoteKartTarget(remoteKart, age);
+    direction = told;
 }
 kmCall(0x80589b9c, OnPacketTaken);
 
