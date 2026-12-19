@@ -4,6 +4,7 @@
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <MarioKartWii/UI/Ctrl/PushButton.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/CustomLayout.hpp>
 #include <Settings/Settings.hpp>
 #include <PulsarSystem.hpp>
 #include <UI/UI.hpp>
@@ -41,7 +42,8 @@ CupsConfig::CupsConfig(const CupsHolder& rawCups) : regsMode(rawCups.regsMode),
 //Cup actions initialization
 winningCourse(PULSARID_NONE), selectedCourse(PULSARID_FIRSTREG), lastSelectedCup(PULSARCUPID_FIRSTREG), lastSelectedCupButtonIdx(0), isAlphabeticalLayout(false),
 curVariantIdx(0), lastVariantIdxByTrack(nullptr), pendingVariantIdx(0), hasPendingVariant(false),
-trackCount(0), packCupCount(0), alphabeticalCount(0), retroTracks(nullptr), retroCount(0), ctOnlyTracks(nullptr), ctOnlyCount(0)
+trackCount(0), packCupCount(0), alphabeticalCount(0), retroTracks(nullptr), retroCount(0), ctOnlyTracks(nullptr), ctOnlyCount(0),
+customTracks(nullptr), customCupCount(0), customCount(0), customDifferentCount(0)
 {
     memset(&this->cur, 0, sizeof(this->cur));
     lastVariantIdxByTrack = new u8[0x2000];
@@ -202,12 +204,59 @@ void CupsConfig::ToggleCTs(bool enabled) {
     ctsCupCount = count;
 }
 
-//The CT order setting: Alphabetical, the pack's order, Retros Only or CTs Only; a pack without any of the last two's tracks shows them
-//all, like Alphabetical
+//The player's own cups as the menus show them; the organizer's can have gaps anywhere. False if there is no track in them
+bool CupsConfig::ReadCustomLayout() {
+    const u32 placeCount = CustomLayout::GetPlaceCount();
+    this->customCupCount = 0;
+    this->customCount = 0;
+    this->customDifferentCount = 0;
+    if(placeCount == 0) return false;
+    if(this->customTracks == nullptr) this->customTracks = new (System::sInstance->heap) u16[placeCount];
+    for(u32 cup = 0; cup < placeCount / 4; ++cup) {
+        u16* const places = &this->customTracks[this->customCupCount * 4];
+        u32 row = 0;
+        for(u32 place = cup * 4; place < cup * 4 + 4; ++place) {
+            const u16 track = CustomLayout::GetTrack(place);
+            if(track == emptyPlace) continue;
+            bool isRepeat = false;
+            for(u32 i = 0; i < place && !isRepeat; ++i) isRepeat = CustomLayout::GetTrack(i) == track;
+            if(!isRepeat) ++this->customDifferentCount;
+            places[row++] = track;
+        }
+        if(row == 0) continue;
+        this->customCount += row;
+        ++this->customCupCount;
+        for(; row < 4; ++row) places[row] = emptyPlace;
+    }
+    return this->customCount > 0;
+}
+
+u32 CupsConfig::GetLayoutPlaces(u8 layout, const u16*& places) const {
+    u32 count = this->alphabeticalCount;
+    places = this->alphabeticalTracks;
+    switch(layout) {
+        case MENUSETTING_LAYOUT_DEFAULT:
+            places = this->packTracks;
+            return this->packCupCount * 4;
+        case MENUSETTING_LAYOUT_RETROS:
+            places = this->retroTracks;
+            count = this->retroCount;
+            break;
+        case MENUSETTING_LAYOUT_CTS:
+            places = this->ctOnlyTracks;
+            count = this->ctOnlyCount;
+    }
+    return GetLayoutCupCount(count) * 4;
+}
+
+//The CT order setting: Alphabetical, the pack's order, Retros Only, CTs Only or Custom; a pack without any of the middle two's tracks, or
+//cups of the player's own without any, shows them all, like Alphabetical
 void CupsConfig::SetLayout() {
     CupsConfig* self = CupsConfig::sInstance;
     const u8 layout = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT);
-    self->isAlphabeticalLayout = layout == MENUSETTING_LAYOUT_ALPHABETICAL || layout == MENUSETTING_LAYOUT_RETROS || layout == MENUSETTING_LAYOUT_CTS;
+    const bool isCustom = layout == MENUSETTING_LAYOUT_CUSTOM && self->ReadCustomLayout();
+    self->isAlphabeticalLayout = layout == MENUSETTING_LAYOUT_ALPHABETICAL || layout == MENUSETTING_LAYOUT_RETROS || layout == MENUSETTING_LAYOUT_CTS
+        || (layout == MENUSETTING_LAYOUT_CUSTOM && !isCustom);
     self->layoutTracks = self->packTracks;
     self->layoutTrackCount = self->trackCount;
     self->layoutCupCount = self->packCupCount;
@@ -224,9 +273,14 @@ void CupsConfig::SetLayout() {
         }
         self->layoutCupCount = GetLayoutCupCount(self->layoutTrackCount);
     }
+    else if(isCustom) {
+        self->layoutTracks = self->customTracks;
+        self->layoutTrackCount = self->customCount;
+        self->layoutCupCount = self->customCupCount;
+    }
     if(self->layoutCupCount == 0) self->layoutTracks = nullptr; //no CTs
 
-    //a cup the layout doesn't have (Retros Only and CTs Only have fewer): its first one
+    //a cup the layout doesn't have (Retros Only, CTs Only and Custom can have fewer): its first one
     const PulsarCupId last = self->lastSelectedCup;
     if(!IsRegCup(last) && self->layoutCupCount > 0 && static_cast<u32>(last - PULSARCUPID_FIRSTCT) >= self->layoutCupCount) {
         self->lastSelectedCup = PULSARCUPID_FIRSTCT;
@@ -320,6 +374,11 @@ u32 CupsConfig::GetShownTrackCount() const {
     return this->HasRegs() * 32 + (this->ctsCupCount == 0 ? 0 : this->layoutTrackCount);
 }
 
+u32 CupsConfig::GetShownDifferentTrackCount() const {
+    const bool isCustom = this->layoutTracks != nullptr && this->layoutTracks == this->customTracks;
+    return isCustom && this->ctsCupCount != 0 ? this->HasRegs() * 32 + this->customDifferentCount : this->GetShownTrackCount();
+}
+
 /*
 PulsarCupId CupsDef::GetNextCupId(PulsarCupId pulsarId, s32 direction) const {
     const u32 idx = ConvertCup_PulsarIdToIdx(pulsarId); //40 -> 8
@@ -334,6 +393,13 @@ PulsarCupId CupsDef::GetNextCupId(PulsarCupId pulsarId, s32 direction) const {
 */
 
 PulsarCupId CupsConfig::GetNextCupId(PulsarCupId pulsarId, s32 direction) const {
+    if (!this->hasRegs && !IsRegCup(pulsarId) && this->layoutCupCount > 0) {
+        //CT cups only: round and round them. The formula below is off with 3, 5, 6 or 7 cups, which Custom can have
+        const s32 cupCount = this->layoutCupCount;
+        s32 cup = (static_cast<s32>(pulsarId - PULSARCUPID_FIRSTCT) + direction) % cupCount;
+        if (cup < 0) cup += cupCount;
+        return static_cast<PulsarCupId>(cup + PULSARCUPID_FIRSTCT);
+    }
     const u32 idx = ConvertCup_PulsarIdToIdx(pulsarId);
     const u32 count = this->GetTotalCupCount();
     const u32 min = count < 8 ? 8 : 0;

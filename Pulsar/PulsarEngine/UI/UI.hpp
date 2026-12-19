@@ -64,8 +64,9 @@ enum PulPageId {
     PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR,
     PULPAGE_CTORDER, //popup over the cup select (SlotExpansion/UI/CTOrderPopup)
     PULPAGE_EVENTTABLE, //the friend room GP's points, over the VR page (UI/EventTable)
+    PULPAGE_CUPORGANIZER, //the player's own cups, from the cup select (SlotExpansion/UI/CupOrganizer)
 
-    PULPAGE_MAX = PULPAGE_EVENTTABLE - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_CUPORGANIZER - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -79,6 +80,7 @@ public:
     static void DisposePulPages(SectionPad& pad, bool enablePointer);
     static void AddPageLayer(ExpSection& self, u32 id);
     static Page* AddPageLayerAnimatedReturnTopLayer(ExpSection& self, u32 id, u32 animDirection);
+    static bool IsTopLayer(const Page& page); //no other page is over it
 
 
     template<class T>
@@ -298,6 +300,25 @@ enum BMG {
     BMG_ITEMWHEEL_HELP_CLASSIC = 0x2c06,
     BMG_ITEMWHEEL_HELP_NUNCHUCK = 0x2c07,
     BMG_ITEMWHEEL_HELP_WHEEL = 0x2c08,
+
+    //the cup organizer (SlotExpansion/UI/CupOrganizer), and what the CT Layout popup has for it
+    BMG_ORGANIZER_TITLE = 0x2d00,
+    BMG_ORGANIZER_COUNT = 0x2d01, //the tracks (intToPass[0]) and the cups ([1]) in use
+    BMG_ORGANIZER_EMPTY = 0x2d02, //a place without a track
+    BMG_ORGANIZER_EDIT = 0x2d03, //the popup's button that opens it, and its bottom text
+    BMG_ORGANIZER_EDIT_BOTTOM = 0x2d04,
+    BMG_ORGANIZER_NONE_BOTTOM = 0x2d05, //Custom's bottom text while the player has no cups, in the menus that have the organizer
+    BMG_ORGANIZER_NONE_ONLINE_BOTTOM = 0x2d06, //and in the others
+    BMG_ORGANIZER_COPY_TITLE = 0x2d07, //the popup in the organizer: the pack's layouts to start from, with one bottom text
+    BMG_ORGANIZER_COPY_BOTTOM = 0x2d08,
+    BMG_ORGANIZER_CLOSEGAPS = 0x2d09, //and its 2 other buttons
+    BMG_ORGANIZER_CLOSEGAPS_BOTTOM = 0x2d0a,
+    BMG_ORGANIZER_CLEAR = 0x2d0b,
+    BMG_ORGANIZER_CLEAR_BOTTOM = 0x2d0c,
+    //the buttons' help, 4 lines, with the cursor on the cup or in the list: A, X (a GameCube controller) or - (the others), left and right,
+    //then START (a GameCube controller) or + (the others) on the cup, L and R or + (a Wii Remote) in the list
+    BMG_ORGANIZER_HELP_CUP = 0x2d10,
+    BMG_ORGANIZER_HELP_LIST = 0x2d18,
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,

@@ -24,6 +24,7 @@
 #include <Settings/UI/SettingsPanel.hpp>
 #include <Settings/UI/NumberPadPage.hpp>
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
+#include <SlotExpansion/UI/CupOrganizer.hpp>
 #include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
 #include <UI/EventTable/EventTable.hpp>
@@ -196,6 +197,8 @@ void ExpSection::CreatePulPages() {
     //the CT order popup opens over the cup select (ExpCupSelect)
     if(this->Get<Pages::CupSelect>() != nullptr) {
         this->CreateAndInitPage(*this, CTOrderPopup::id);
+        //the cup organizer, which the popup opens. Not online: the vote's time is too short for it, and its menu has less memory left
+        if(CupOrganizer::IsSection(this->sectionId)) this->CreateAndInitPage(*this, CupOrganizer::id);
     }
     //the game's two-button box over the main menu, for its Retro WFC buttons' question: Retro WFC or Direct Join (OnlineModePopup). The
     //main menu's sections don't have it; their archive (Title.szs) has its controls
@@ -298,6 +301,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
         case CTOrderPopup::id: //made after the game's pages: it shows the menus' top bar again if the section has it
             page = new CTOrderPopup(self.pages[PAGE_TOP_MENU_OVERLAY] != nullptr);
             break;
+        case CupOrganizer::id:
+            page = new CupOrganizer;
+            break;
         case EventTablePage::id:
             page = new EventTablePage;
             break;
@@ -358,6 +364,13 @@ Page* ExpSection::AddPageLayerAnimatedReturnTopLayer(ExpSection& self, u32 id, u
     return page;
 }
 kmBranch(0x80622e00, ExpSection::AddPageLayerAnimatedReturnTopLayer);
+
+//The game keeps its top layer 4 bytes past this header's activePages: Section::GetTopLayerPage reads 0x354 + (layerCount - 1) * 4, which
+//is activePages[layerCount] here (activePages starts at 0x350), where AddPageLayerAnimatedReturnTopLayer stores it too
+bool ExpSection::IsTopLayer(const Page& page) {
+    const Section* section = SectionMgr::sInstance->curSection;
+    return section->layerCount > 0 && section->activePages[section->layerCount] == &page;
+}
 
 
 kmWrite32(0x80623128, 0x48000020); //skip the usual activate

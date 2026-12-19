@@ -1,6 +1,8 @@
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
+#include <SlotExpansion/UI/CupOrganizer.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/CustomLayout.hpp>
 #include <Settings/Settings.hpp>
 #include <MarioKartWii/UI/Page/Menu/CupSelect.hpp>
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
@@ -13,25 +15,31 @@ namespace UI {
 //page uses its value, its button order (Params::GetRadioOption) and its texts (label, option names, descriptions)
 static const u32 orderPage = Settings::SETTINGSTYPE_MENU;
 static const u32 orderRow = SETTINGMENU_RADIO_LAYOUT;
-static const float orderButtonY[CTOrderPopup::orderCount] ={ 105.0f, 35.0f, -35.0f, -105.0f }; //70 apart, as the game's popup buttons
+static const int orderCount = 5;
+static const int copyOrderCount = 4; //the orders but Custom, the last one
+static const float buttonAreaTop = 140.0f; //between the top and bottom bars
+static const float buttonAreaBottom = -146.0f;
+static const float buttonHeight = 56.0f; //the game's popup button's
 static const float closeBeforeVoteEnd = 1.5f; //seconds: online, the vote timer has to end with the cup select up (BeforeControlUpdate)
 
-static u32 GetOrderNameBmg(u8 order) { return BMG_RADIO_SETTINGS + ((orderRow + 1) << 4) + order; }
-static u32 GetOrderDescriptionBmg(u8 order) { return BMG_RADIO_SETTINGS + ((orderRow + 1) << 8) + order; }
 static u8 GetCurrentOrder() { return Settings::Mgr::Get().GetSettingValue(static_cast<Settings::Type>(orderPage), orderRow); }
 
 static ExpCupSelect* GetCupSelect() {
     return static_cast<ExpCupSelect*>(SectionMgr::sInstance->curSection->Get<Pages::CupSelect>());
 }
 
-CTOrderPopup::CTOrderPopup(bool hasMenuObiTop) : isClosing(false), hasObiTop(hasMenuObiTop) {
+static CupOrganizer* GetOrganizer() { //nullptr in the online menus
+    return ExpSection::GetSection()->GetPulPage<CupOrganizer>();
+}
+
+CTOrderPopup::CTOrderPopup(bool hasMenuObiTop) : purpose(PURPOSE_PICK), isClosing(false), hasObiTop(hasMenuObiTop) {
     hasBackButton = true;
     externControlCount = 0;
-    internControlCount = 1 + orderCount + hasMenuObiTop; //the backdrop, the orders, the top bar; Menu::OnInit adds its own after them
+    internControlCount = 1 + buttonCount + hasMenuObiTop; //the backdrop, the buttons, the top bar; Menu::OnInit adds its own after them
     extraControlNumber = 0;
     controlSources = 2; //the title and the bottom bar
-    titleBmg = BMG_RADIO_SETTINGS + orderRow; //"CT Layout"
-    nextPageId = PAGE_NONE; //a layer that ends without a next page is taken off, and the cup select below resumes (Section::UpdateLayers)
+    titleBmg = BMG_RADIO_SETTINGS + orderRow; //"CT Layout"; OnActivate sets it
+    nextPageId = PAGE_NONE; //a layer that ends without a next page is taken off, and the page below resumes (Section::UpdateLayers)
     prevPageId = PAGE_NONE;
     nextSection = SECTION_NONE;
     movieStartFrame = -1;
@@ -77,19 +85,18 @@ UIControl* CTOrderPopup::CreateControl(u32 id) {
         this->backdrop.drawPriority = -1000.0f;
         return &this->backdrop;
     }
-    if(id <= orderCount) {
-        PushButton& button = this->orders[id - 1];
+    if(id <= buttonCount) {
+        TextBoxChars chars(32); //the layouts' names, not the usual 147 characters a text box (UI.hpp)
+        PushButton& button = this->buttons[id - 1];
         this->AddControl(this->controlCount++, button, 0);
-        button.Load("message_window", "YesNoButton", "Option0Popup", this->activePlayerBitfield, 0, false);
+        button.Load("message_window", "YesNoButton", "Option0Popup", this->activePlayerBitfield, 0, false); //OnActivate places it
         button.buttonId = id - 1;
         button.SetOnClickHandler(this->onButtonClickHandler, 0);
         button.SetOnSelectHandler(this->onButtonSelectHandler);
         button.SetOnDeselectHandler(this->onButtonDeselectHandler);
-        button.positionAndscale[0].position.y = orderButtonY[id - 1];
-        button.CalcPositions();
         return &button;
     }
-    if(id == orderCount + 1) { //only counted when the section has the menus' top bar (hasObiTop), so its archive has the brctr
+    if(id == buttonCount + 1) { //only counted when the section has the menus' top bar (hasObiTop), so its archive has the brctr
         this->AddControl(this->controlCount++, this->obiTop, 0);
         ControlLoader loader(&this->obiTop);
         loader.Load("bg", "MenuObiTop", "MenuObiTop", nullptr); //as TopMenuOverlay (page 0x5e) loads it, over the overlay's own
@@ -116,15 +123,77 @@ void CTOrderPopup::SetButtonHandlers(PushButton& button) {
     button.SetOnDeselectHandler(this->onButtonDeselectHandler);
 }
 
+//---------------- the buttons, from the top ----------------
+
+u32 CTOrderPopup::GetChoice(int button) const {
+    if(this->purpose == PURPOSE_COPY) {
+        if(button < copyOrderCount) return Settings::Params::GetRadioOption(orderPage, orderRow, button);
+        return button == copyOrderCount ? CHOICE_CLOSEGAPS : CHOICE_CLEAR;
+    }
+    if(button < orderCount) return Settings::Params::GetRadioOption(orderPage, orderRow, button);
+    return GetOrganizer() != nullptr ? CHOICE_EDIT : CHOICE_NONE;
+}
+
+u32 CTOrderPopup::GetNameBmg(u32 choice) {
+    switch(choice) {
+        case CHOICE_EDIT: return BMG_ORGANIZER_EDIT;
+        case CHOICE_CLOSEGAPS: return BMG_ORGANIZER_CLOSEGAPS;
+        case CHOICE_CLEAR: return BMG_ORGANIZER_CLEAR;
+        default: return BMG_RADIO_SETTINGS + ((orderRow + 1) << 4) + choice;
+    }
+}
+
+u32 CTOrderPopup::GetDescriptionBmg(u32 choice) const {
+    switch(choice) {
+        case CHOICE_EDIT: return BMG_ORGANIZER_EDIT_BOTTOM;
+        case CHOICE_CLOSEGAPS: return BMG_ORGANIZER_CLOSEGAPS_BOTTOM;
+        case CHOICE_CLEAR: return BMG_ORGANIZER_CLEAR_BOTTOM;
+    }
+    if(this->purpose == PURPOSE_COPY) return BMG_ORGANIZER_COPY_BOTTOM;
+    if(choice == MENUSETTING_LAYOUT_CUSTOM && CustomLayout::GetTrackCount() == 0) {
+        return GetOrganizer() != nullptr ? BMG_ORGANIZER_NONE_BOTTOM : BMG_ORGANIZER_NONE_ONLINE_BOTTOM;
+    }
+    return BMG_RADIO_SETTINGS + ((orderRow + 1) << 8) + choice;
+}
+
+//Spread over the place between the bars, smaller than the game's popup buttons so that they all fit
+void CTOrderPopup::PlaceButtons() {
+    int shownCount = 0;
+    while(shownCount < buttonCount && this->GetChoice(shownCount) != CHOICE_NONE) ++shownCount;
+    const float scale = shownCount > orderCount ? 0.75f : 0.87f;
+    const float spacing = (buttonAreaTop - buttonAreaBottom - buttonHeight * scale) / static_cast<float>(shownCount - 1);
+    for(int i = 0; i < buttonCount; ++i) {
+        PushButton& button = this->buttons[i];
+        const bool isShown = i < shownCount;
+        button.isHidden = !isShown;
+        button.manipulator.inaccessible = !isShown;
+        button.SetPlayerBitfield(isShown ? this->activePlayerBitfield : 0); //the pointer only skips a button no player may use
+        if(!isShown) continue;
+        button.SetMessage(GetNameBmg(this->GetChoice(i)));
+        PositionAndScale& place = button.positionAndscale[0];
+        place.position.y = buttonAreaTop - buttonHeight * scale / 2.0f - spacing * static_cast<float>(i);
+        place.scale.x = scale;
+        place.scale.z = scale;
+        button.CalcPositions();
+    }
+}
+
+void CTOrderPopup::SetUp(bool isUp) {
+    ExpCupSelect* cupSelect = GetCupSelect();
+    CupOrganizer* organizer = GetOrganizer();
+    if(this->purpose == PURPOSE_COPY) {
+        if(organizer != nullptr) organizer->SetPopupUp(isUp);
+    }
+    else if(cupSelect != nullptr) cupSelect->SetCTOrderPopupUp(isUp);
+}
+
 void CTOrderPopup::OnActivate() {
     this->isClosing = false;
     this->nextPageId = PAGE_NONE;
     this->prevPageId = PAGE_NONE;
-    for(int i = 0; i < orderCount; ++i) {
-        this->orders[i].SetMessage(GetOrderNameBmg(Settings::Params::GetRadioOption(orderPage, orderRow, i)));
-    }
-    ExpCupSelect* cupSelect = GetCupSelect();
-    if(cupSelect != nullptr) cupSelect->SetCTOrderPopupUp(true);
+    this->titleBmg = this->purpose == PURPOSE_COPY ? BMG_ORGANIZER_COPY_TITLE : BMG_RADIO_SETTINGS + orderRow;
+    this->PlaceButtons();
+    this->SetUp(true);
     if(this->hasObiTop) { //only while the overlay shows its own
         const Page* overlay = SectionMgr::sInstance->curSection->pages[PAGE_TOP_MENU_OVERLAY];
         this->obiTop.isHidden = overlay == nullptr || overlay->currentState != STATE_ACTIVE;
@@ -132,13 +201,12 @@ void CTOrderPopup::OnActivate() {
     //Menu::OnActivate calls OnControlsInitialized when the page opens, which puts the cursor on the back button (a page without extern
     //controls: SelectExternObject(-100)), so the cursor is set after it
     MenuInteractable::OnActivate();
-    this->orders[0].SelectInitial(0); //the cursor starts on the top order
-    this->bottomText->SetMessage(GetOrderDescriptionBmg(Settings::Params::GetRadioOption(orderPage, orderRow, 0)));
+    this->buttons[0].SelectInitial(0); //the cursor starts on the top one
+    this->bottomText->SetMessage(this->GetDescriptionBmg(this->GetChoice(0)));
 }
 
 void CTOrderPopup::OnDeactivate() {
-    ExpCupSelect* cupSelect = GetCupSelect();
-    if(cupSelect != nullptr) cupSelect->SetCTOrderPopupUp(false);
+    this->SetUp(false);
     MenuInteractable::OnDeactivate();
 }
 
@@ -162,26 +230,48 @@ ManipulatorManager& CTOrderPopup::GetManipulatorManager() {
     return this->controlsManipulatorManager;
 }
 
-//the description of the order the cursor is on, in the bottom bar (the back button gets these handlers too: Menu::OnInit)
+//the description of the button the cursor is on, in the bottom bar (the back button gets these handlers too: Menu::OnInit)
 void CTOrderPopup::OnOrderSelect(PushButton& button, u32 hudSlotId) {
-    if(&button < &this->orders[0] || &button >= &this->orders[orderCount]) return;
-    this->bottomText->SetMessage(GetOrderDescriptionBmg(Settings::Params::GetRadioOption(orderPage, orderRow, button.buttonId)));
+    if(&button < &this->buttons[0] || &button >= &this->buttons[buttonCount]) return;
+    this->bottomText->SetMessage(this->GetDescriptionBmg(this->GetChoice(button.buttonId)));
+}
+
+void CTOrderPopup::OnOrderClick(PushButton& button, u32 hudSlotId) {
+    if(this->isClosing || &button < &this->buttons[0] || &button >= &this->buttons[buttonCount]) return;
+    const u32 choice = this->GetChoice(button.buttonId);
+    if(this->purpose == PURPOSE_COPY) this->ChangeCustomLayout(choice);
+    else if(choice == CHOICE_EDIT || (choice == MENUSETTING_LAYOUT_CUSTOM && CustomLayout::GetTrackCount() == 0)) {
+        if(GetOrganizer() == nullptr) return; //no cups of the player's own and no way to make them here: the bottom bar says so
+        ExpCupSelect* cupSelect = GetCupSelect();
+        if(cupSelect != nullptr) cupSelect->OpenCupOrganizer();
+    }
+    else this->Pick(choice);
+    this->Close(0, button.GetAnimationFrameSize());
 }
 
 //A new order is saved, and the cups behind show it from its first cup (ExpCupSelect::ShowNewLayout)
-void CTOrderPopup::OnOrderClick(PushButton& button, u32 hudSlotId) {
-    if(this->isClosing || &button < &this->orders[0] || &button >= &this->orders[orderCount]) return;
-    const u8 order = Settings::Params::GetRadioOption(orderPage, orderRow, button.buttonId);
-    if(order != GetCurrentOrder()) {
-        Settings::Mgr::ChangeSetting(static_cast<Settings::Type>(orderPage), orderRow, order); //runs CupsConfig::SetLayout and saves
-        CupsConfig* cupsConfig = CupsConfig::sInstance;
-        cupsConfig->lastSelectedCup = PULSARCUPID_FIRSTCT;
-        cupsConfig->lastSelectedCupButtonIdx = 0;
-        cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(PULSARCUPID_FIRSTCT, 0));
-        ExpCupSelect* cupSelect = GetCupSelect();
-        if(cupSelect != nullptr) cupSelect->ShowNewLayout();
+void CTOrderPopup::Pick(u32 order) {
+    if(order == GetCurrentOrder()) return;
+    Settings::Mgr::ChangeSetting(static_cast<Settings::Type>(orderPage), orderRow, order); //runs CupsConfig::SetLayout and saves
+    CupsConfig* cupsConfig = CupsConfig::sInstance;
+    cupsConfig->lastSelectedCup = PULSARCUPID_FIRSTCT;
+    cupsConfig->lastSelectedCupButtonIdx = 0;
+    cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(PULSARCUPID_FIRSTCT, 0));
+    ExpCupSelect* cupSelect = GetCupSelect();
+    if(cupSelect != nullptr) cupSelect->ShowNewLayout();
+}
+
+//The player's own cups, which the organizer behind shows at once
+void CTOrderPopup::ChangeCustomLayout(u32 choice) {
+    if(choice == CHOICE_CLOSEGAPS) CustomLayout::CloseGaps();
+    else if(choice == CHOICE_CLEAR) CustomLayout::Clear();
+    else {
+        const u16* places = nullptr;
+        const u32 count = CupsConfig::sInstance->GetLayoutPlaces(choice, places);
+        CustomLayout::Copy(places, count);
     }
-    this->Close(0, button.GetAnimationFrameSize());
+    CupOrganizer* organizer = GetOrganizer();
+    if(organizer != nullptr) organizer->OnLayoutChanged();
 }
 
 void CTOrderPopup::OnBackPress(u32 hudSlotId) {

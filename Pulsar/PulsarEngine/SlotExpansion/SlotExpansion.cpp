@@ -142,9 +142,9 @@ static void VSRaceRandomFix(SectionParams* params) { //properly randomizes track
     Random random;
     PulsarId id;
     bool isRepeat;
-    //the tracks the layout shows (Retros Only, CTs Only: theirs). No repeat among the last picks, as many as there are other tracks: with
+    //the tracks the layout shows (Retros Only, CTs Only, Custom: theirs). No repeat among the last picks, as many as there are other tracks: with
     //fewer than 32 tracks, checking all 32 would never end
-    const s32 noRepeatCount = static_cast<s32>(cupsConfig->GetShownTrackCount()) - 1;
+    const s32 noRepeatCount = static_cast<s32>(cupsConfig->GetShownDifferentTrackCount()) - 1;
     for (int i = 0; i < 32; ++i) {
         do {
             id = cupsConfig->RandomizeShownTrack();

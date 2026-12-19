@@ -26,8 +26,8 @@ u8 Params::scrollerCount[Params::pageCount] ={ 0, 1, 4, 0, 0, 2, 8, 0 }; //menu,
 
 u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (6)
 {
-    //Menu, not shown: only the CT order is still used here, by its popup (Alphabetical, the pack's, Retros Only, CTs Only)
-    { 0, 4, 0, 0, 0, 0, 0, 0 },
+    //Menu, not shown: only the CT order is still used here, by its popup (Alphabetical, the pack's, Retros Only, CTs Only, Custom)
+    { 0, 5, 0, 0, 0, 0, 0, 0 },
     //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer (6 since 2026-12-16: MKW-SP), Input Display (Disabled,
     //Enabled, Standard Only), Fast Menus, Disable Music
     { 2, 2, 2, 0, 6, 3, 2, 2 },
@@ -52,9 +52,9 @@ static const RadioOrder radioOrders[] ={
     { SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM,
       { RACESETTING_SOM_DISABLED, RACESETTING_SOM_CLASSIC_LEFT, RACESETTING_SOM_CLASSIC_RIGHT, RACESETTING_SOM_LEFT, RACESETTING_SOM_RIGHT,
         RACESETTING_SOM_SP } },
-    //CT Order: the pack's own order ("Random") last
+    //CT Order: the pack's own order ("Random") after the sorted ones, then the player's
     { SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT,
-      { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT } },
+      { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT, MENUSETTING_LAYOUT_CUSTOM } },
     //Battle Type: Balloon and Coin keep the values Beta 53's Battle row gave them (0, its Disabled, shows as Balloon)
     { SETTINGSTYPE_HOST, SETTINGHOST_RADIO_BATTLE, { HOSTBATTLE_BALLOON, HOSTBATTLE_COIN } },
 };
