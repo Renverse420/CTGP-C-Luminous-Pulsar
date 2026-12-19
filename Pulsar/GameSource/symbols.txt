@@ -208,6 +208,7 @@ CreateFriendKey__3DWCFPCQ23DWC11AccUserData = 0x800ec6bc
 gt2Listen = 0x8010a9b0
 UpdateSubsAndVR__Q25RKNet10ControllerFv = 0x80658de0
 TrySendNextRACEPacket__Q25RKNet10ControllerFv = 0x80657e30
+SendAidNextRACEPacket__Q25RKNet10ControllerCFUi = 0x80657fe4
 
 #MatchControl
 sInstance__Q23DWC19FriendsMatchControl = 0x803862F0
@@ -1024,6 +1025,7 @@ GetWheelPhysicsHolder__Q24Kart4LinkFUi = 0x80590704
 GetStats__Q24Kart4LinkCFv = 0x80590874
 GetType__Q24Kart4LinkCFv = 0x80590a10
 GetPlayerIdx__Q24Kart4LinkCFv = 0x80590a5c
+SetRemoteKartTarget = 0x8058b494
 GetPosition__Q24Kart4LinkCFv = 0x8059020c
 GetMovement__Q24Kart4LinkFv = 0x8059077c
 IsLocal__Q24Kart4LinkCFv = 0x80590650
@@ -2602,6 +2604,7 @@ ConnectToAnybodyAsync__Q25RKNet10ControllerFv = 0x80659170
 DWC_RequestSuspendMatchAsync = 0x800d49b0
 FriendStatusHook = 0x8065a110
 VIWaitForRetrace = 0x801b99ec
+VIGetRetraceCount = 0x801baba4
 OSDisableInterrupts = 0x801a65ac
 OSRestoreInterrupts = 0x801a65d4
 reset__14RaceInputStateFv = 0x8051e85c
