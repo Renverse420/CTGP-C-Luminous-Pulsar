@@ -191,6 +191,9 @@ How it works:
 - For another pack with its own server: `announce.ps1 -NewKey` makes a key, `-ShowKey` writes its public half for both files.
 - The server keeps the announcement and the files in `/var/lib/djserver` (the `StateDirectory` line in `djserver.service`): those of the newest beta and of the one before, for downloads
   that are still running. Without that line it works too, but forgets them when it restarts; `announce.ps1` says so.
+- It also keeps what every beta's announcement said, the last 40 (`news.bin.past`, since the server of Beta 103): a player who missed several betas sees what
+  changed in each of them, page by page, with arrows next to the window (from Beta 103's game on). Nothing to do for that: each announcement is kept as it comes.
+  A server from before it answers no such question, and the window shows only the newest beta's text, as before.
 - A download takes about as many bytes as its files have, 0.7 MB for new code and texts, 20 MB if `LumMenus.pul` changed. The server sends one address at most 2 MB a second.
 
 ## Good to know

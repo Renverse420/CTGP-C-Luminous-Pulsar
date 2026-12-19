@@ -113,7 +113,10 @@ Types:
                the server stops
   6 REFUSED    server -> maker: a byte follows: 1 = damaged, or not signed with the pack's key, 2 = not newer than what
                the server has, whose serial then follows too (u32)
-ASK and PUBLISH are always exactly 1024 bytes, filled up with zeros. So an answer is never longer than its question, and the
+ 16 PAST       game -> server: u32 a beta's number. The answer is NEWS with the announcement that beta had, if the server still has it
+               (the last 40 betas announced, in a file next to the newest one), else NONE. For the window of a player who missed several
+               betas: what changed in each of them (since Beta 103)
+ASK, PUBLISH and PAST are always exactly 1024 bytes, filled up with zeros. So an answer is never longer than its question, and the
 server is of no use to somebody who wants to flood another address with it.
 The announcement:
    0  u32 magic     'LUPD' (0x4C555044)
@@ -191,6 +194,8 @@ NEWS_HEADER = struct.Struct(">IBBHII")
 assert NEWS_HEADER.size == 16
 NEWS_QUESTION = 1024  # the size of an ASK or a PUBLISH
 NEWS_ASK, NEWS_NEWS, NEWS_NONE, NEWS_PUBLISH, NEWS_PUBLISHED, NEWS_REFUSED = range(1, 7)
+NEWS_PAST = 16
+PAST_MAX = 40  # betas whose announcement is kept for PAST
 NEWS_NOT_VALID, NEWS_NOT_NEWER = 1, 2  # why a PUBLISH is refused
 
 ROOT, ROOTIS, GET, PART, GONE, OFFER, WANTED, PUT, HAVE = range(7, 16)
@@ -300,11 +305,13 @@ class Announcement:
 
 
 class News:
-    """The newest announcement, kept in a file so that it survives a restart of the server."""
+    """The newest announcement and those of the betas before it (PAST), kept in files (the path, and the path + ".past": u16 size and the
+    announcement, one after the other) so that they survive a restart of the server."""
 
     def __init__(self, path):
         self.path = path  # None: in memory only
         self.current = None
+        self.past = {}  # a beta's number -> its announcement (the newest one of it)
         if path is None:
             return
         try:
@@ -314,6 +321,25 @@ class News:
             pass
         except (OSError, ValueError) as error:
             log.warning("news: the kept announcement can't be used: %s", error)
+        try:
+            with open(path + ".past", "rb") as file:
+                data = file.read()
+            at = 0
+            while at + 2 <= len(data):
+                size = struct.unpack_from(">H", data, at)[0]
+                try:
+                    old = Announcement(data[at + 2:at + 2 + size])
+                    if old.number:
+                        self.past[old.number] = old
+                except ValueError as error:
+                    log.warning("news: a kept past announcement can't be used: %s", error)
+                at += 2 + size
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            log.warning("news: the past announcements can't be read: %s", error)
+        if self.current is not None and self.current.number and self.current.number not in self.past:
+            self.past[self.current.number] = self.current  # announced before the server kept them
 
     def take(self, blob):
         """A new announcement: 0, or why it is refused."""
@@ -329,6 +355,12 @@ class News:
                 log.info("news: an announcement was refused: not newer than the one here")
                 return NEWS_NOT_NEWER
         self.current = new
+        if new.number:  # what changed in it, for the players who miss it (PAST); taking the message away leaves them
+            old = self.past.get(new.number)
+            if old is None or new.serial > old.serial:
+                self.past[new.number] = new
+            for number in sorted(self.past)[:-PAST_MAX]:
+                del self.past[number]
         log.info("news: %s", "%s is announced" % new.name if new.number else "nothing is announced any more")
         self.keep()
         return 0
@@ -340,6 +372,11 @@ class News:
             with open(self.path + ".new", "wb") as file:
                 file.write(self.current.blob)
             os.replace(self.path + ".new", self.path)
+            with open(self.path + ".past.new", "wb") as file:
+                for number in sorted(self.past):
+                    blob = self.past[number].blob
+                    file.write(struct.pack(">H", len(blob)) + blob)
+            os.replace(self.path + ".past.new", self.path + ".past")
         except OSError as error:
             log.warning("news: the announcement is only kept until the server stops: %s", error)
             self.path = None
@@ -834,6 +871,13 @@ class RoomServer(asyncio.DatagramProtocol):
                 self.news_send(addr, NEWS_NONE, nonce)
             else:
                 self.news_send(addr, NEWS_NEWS, nonce, current.blob)
+        elif ptype == NEWS_PAST and length >= 4:
+            self.counts["news"] += 1
+            old = self.news.past.get(struct.unpack_from(">I", data, NEWS_HEADER.size)[0])
+            if old is None:
+                self.news_send(addr, NEWS_NONE, nonce)
+            else:
+                self.news_send(addr, NEWS_NEWS, nonce, old.blob)
         elif ptype == NEWS_PUBLISH and self.publish_limiter.allow("all", now):
             why = self.news.take(data[NEWS_HEADER.size:NEWS_HEADER.size + length])
             if why == NEWS_NOT_NEWER:
