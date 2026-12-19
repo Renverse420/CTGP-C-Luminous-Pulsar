@@ -166,8 +166,13 @@ powershell -ExecutionPolicy Bypass -File announce.ps1 -NoFiles      the message 
 
 **On the player's side:** the files don't go into the pack's folder, which the game can't write to in Dolphin, but next to its saved data: `LumRedux/Update` on the SD card with
 Riivolution, `Wii/shared2/Pulsar/LumRedux/Update` in Dolphin's user folder. The pack itself stays as it was. At its next start the game uses the new files in place of the pack's.
+From Beta 96 on that start comes by itself: after the download the game counts down from 5 and starts again, with the pack in it. The player can also choose Restart Now or Later. (What
+counts is the beta that does the download: Beta 95 and older ones ask the player to close the game and start it again.) If a console's screen should stay black then, the player turns it off and
+starts the game as usual: the new beta is there. From then on the game no longer restarts itself on that console, and asks the player to do it. It remembers that in the file `Restart.pul` in that folder;
+without the file it tries again.
 If the new beta fails to start three times, or one of its files is damaged, the pack starts as it is, and says so. When the player puts a newer pack in place by hand, the downloaded
-files are no longer used. To get rid of them by hand, delete that folder.
+files are no longer used. To get rid of them by hand, delete that folder. From Beta 95 on it also holds a `Log.txt`: a line per start of the game, with which beta ran and what the
+start made of the downloaded one, and since Beta 96 "(restarted)" when the game came back by itself, "(restart failed)" when it once didn't. Ask a player for that file when an update doesn't stay.
 
 How it works:
 

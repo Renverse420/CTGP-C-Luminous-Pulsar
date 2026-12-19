@@ -4,6 +4,7 @@
 #include <PulsarSystem.hpp>
 #include <Update/UpdateClient.hpp>
 #include <Update/UpdateStorage.hpp>
+#include <Update/Restart.hpp>
 #include <Update/UpdatePage.hpp>
 
 namespace Pulsar {
@@ -19,6 +20,7 @@ static const float windowY = 18.0f;
 static const float buttonScale = 0.52f; //of the game's popup button, which takes the whole width
 static const float buttonY = -118.0f;
 static const float buttonX = 128.0f; //from the middle, when there are two: next to each other, also the chosen one, which is a little larger
+static const u32 restartSeconds = 5;
 
 static void Widen(wchar_t* to, const char* from) {
     do *to++ = static_cast<u8>(*from); while(*from++ != '\0');
@@ -31,6 +33,8 @@ static void WidenSize(wchar_t* to, u32 bytes) { //"687 KB", "1.4 MB"
     else snprintf(text, sizeof(text), "%d.%d MB", kilobytes / 1024, kilobytes % 1024 * 10 / 1024);
     Widen(to, text);
 }
+
+static bool IsConsole() { return Storage::GetHandoff()->device == DEVICE_RIIVOLUTION; }
 
 static bool HasFailedStart() {
     const Handoff* handoff = Storage::GetHandoff();
@@ -52,7 +56,7 @@ void UpdatePage::OpenCheck(Page& page) {
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), shownDone(0), viewFrames(0), isClosing(false), isCheck(false) {
+UpdatePage::UpdatePage() : view(VIEW_NEWS), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isCounting(false), isRestartWanted(false), isLeaving(false) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -60,6 +64,10 @@ UpdatePage::UpdatePage() : view(VIEW_NEWS), shownDone(0), viewFrames(0), isClosi
 }
 
 void UpdatePage::OnInit() {
+    EGG::Heap* heap = System::sInstance->heap->BecomeCurrentHeap(); //(gives the current heap: the section's)
+    heap->BecomeCurrentHeap();
+    if(heap->getHeapKind() == EGG::HEAP_TYPE_EXP) Restart::SetHeap(static_cast<EGG::ExpHeap*>(heap));
+
     this->manipulatorManager.Init(1, false);
     this->SetManipulatorManager(this->manipulatorManager);
     this->manipulatorManager.SetDistanceFunc(2);
@@ -93,6 +101,8 @@ void UpdatePage::OnInit() {
     }
 }
 
+void UpdatePage::OnDispose() { Restart::End(); }
+
 void UpdatePage::OnActivate() {
     this->isClosing = false;
     this->isCheck = isCheckWanted;
@@ -114,7 +124,7 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
     const float spread = SystemManager::sInstance->isWideScreen == 1 ? 832.0f / 608.0f : 1.0f; //16:9 spreads the places, the buttons keep their size
     for(int i = 0; i < 2; ++i) {
         PushButton& button = this->buttons[i];
-        const bool isShown = i == 0 || areTwo;
+        const bool isShown = i == 0 ? firstBmg != 0 : areTwo;
         button.isHidden = !isShown;
         button.manipulator.inaccessible = !isShown;
         button.SetPlayerBitfield(isShown ? 1 : 0); //the pointer only skips a button no player may use
@@ -127,9 +137,12 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
         place.scale.z = buttonScale;
         button.CalcPositions();
     }
+    if(firstBmg == 0) return;
     if(this->currentState == STATE_ACTIVE) this->buttons[0].Select(0);
     else this->buttons[0].SelectInitial(0);
 }
+
+static Client::News shown; //what the window was opened with: GetNews only has it until it is marked as shown
 
 void UpdatePage::Show(View view) {
     this->view = view;
@@ -141,8 +154,7 @@ void UpdatePage::Show(View view) {
     info.strings[2] = text;
     info.strings[3] = size;
     const Client::News* news = Client::GetNews();
-    static Client::News shown; //what the window was opened with: GetNews only has it until it is marked as shown
-    if((view == VIEW_NEWS || view == VIEW_DONE) && news != nullptr) {
+    if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr) {
         shown = *news;
         Client::SetNewsShown();
     }
@@ -195,7 +207,49 @@ void UpdatePage::Show(View view) {
             this->SetText(BMG_UPDATE_NOCHECK, info);
             this->SetButtons(BMG_UPDATE_TRYAGAIN, BMG_UPDATE_CLOSE, &info);
             break;
+        case VIEW_RESTART:
+            info.intToPass[0] = restartSeconds;
+            this->SetText(this->isCounting ? BMG_UPDATE_RESTARTIN : BMG_UPDATE_RESTART, info);
+            this->SetButtons(BMG_UPDATE_RESTARTNOW, BMG_UPDATE_LATER, &info);
+            break;
+        case VIEW_RESTARTING:
+            this->SetText(IsConsole() ? BMG_UPDATE_RESTARTING_CONSOLE : BMG_UPDATE_RESTARTING, info);
+            this->SetButtons(0, 0, &info);
+            break;
     }
+}
+
+//The new beta is there, and only has to be started: the game can do that itself, usually
+void UpdatePage::ShowReady(bool isCounting) {
+    this->isCounting = isCounting;
+    this->isRestartWanted = false;
+    this->isLeaving = false;
+    Restart::Prepare();
+    this->Show(Restart::GetState() == Restart::STATE_FAILED ? VIEW_DONE : VIEW_RESTART);
+}
+
+void UpdatePage::UpdateRestart() {
+    const Restart::State state = Restart::GetState();
+    if(state == Restart::STATE_READING && this->isLeaving) return;
+    if(this->isLeaving || (state != Restart::STATE_READING && state != Restart::STATE_READY)) {
+        Restart::Release();
+        if(this->isLeaving) this->Close();
+        else this->Show(VIEW_DONE);
+        return;
+    }
+    const u32 seconds = this->viewFrames / 60;
+    if(this->isCounting && seconds >= restartSeconds) this->isRestartWanted = true;
+    if(this->isRestartWanted) {
+        if(state == Restart::STATE_READY) this->Show(VIEW_RESTARTING);
+        return;
+    }
+    if(!this->isCounting || this->viewFrames % 60 != 0) return;
+    wchar_t name[Client::nameMax + 1];
+    Widen(name, shown.name);
+    Text::Info info;
+    info.strings[0] = name;
+    info.intToPass[0] = restartSeconds - seconds;
+    this->SetText(BMG_UPDATE_RESTARTIN, info);
 }
 
 void UpdatePage::ShowProgress() {
@@ -221,12 +275,17 @@ void UpdatePage::AfterControlUpdate() {
     if(this->view == VIEW_CHECKING) {
         if(Client::IsBusy() || this->viewFrames < 45) return; //long enough to read: the answer is usually there at once
         switch(Client::GetAnswer()) {
-            case Client::ANSWER_NEWER: this->Show(Client::IsDownloaded() ? VIEW_DONE : VIEW_NEWS); break;
+            case Client::ANSWER_NEWER:
+                if(Client::IsDownloaded()) this->ShowReady(false);
+                else this->Show(VIEW_NEWS);
+                break;
             case Client::ANSWER_NEWEST: this->Show(VIEW_NEWEST); break;
             default: this->Show(VIEW_NOCHECK); break;
         }
         return;
     }
+    if(this->view == VIEW_RESTART) this->UpdateRestart();
+    if(this->view == VIEW_RESTARTING && this->viewFrames == (IsConsole() ? 200 : 30)) Restart::Go(); //there is more to read on a console
     if(this->view != VIEW_PROGRESS) return;
     u32 done, total;
     const Client::DownloadState state = Client::GetDownload(done, total);
@@ -235,7 +294,7 @@ void UpdatePage::AfterControlUpdate() {
         return;
     }
     switch(state) {
-        case Client::DOWNLOAD_DONE: this->Show(VIEW_DONE); break;
+        case Client::DOWNLOAD_DONE: this->ShowReady(true); break;
         case Client::DOWNLOAD_NOSPACE: this->Show(VIEW_NOSPACE); break;
         case Client::DOWNLOAD_STOPPED: this->Close(); break;
         default: this->Show(VIEW_NOANSWER); break;
@@ -256,6 +315,12 @@ void UpdatePage::Choose(bool isFirst) {
             if(this->isCheck) this->StartCheck();
             else if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
             else this->Close();
+            return;
+        case VIEW_RESTART:
+            if(isFirst) this->isRestartWanted = true;
+            else this->isLeaving = true;
+            return;
+        case VIEW_RESTARTING:
             return;
         case VIEW_NOCHECK:
             if(isFirst) this->StartCheck();
