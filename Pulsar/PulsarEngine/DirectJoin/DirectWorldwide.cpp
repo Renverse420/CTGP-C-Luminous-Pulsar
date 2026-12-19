@@ -31,6 +31,7 @@ thread, where DWC runs: WorldwideTick is called from RKNet's loop, and the packe
 */
 
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <Network/RoomKey.hpp>
 #include <runtimeWrite.hpp>
@@ -237,6 +238,7 @@ void Mgr::DropWorldwidePeer(const char* why, u32 avoidMs) {
 static void ProcessFriendsMatchAndWorldwide() {
     DWC_ProcessFriendsMatch();
     Mgr::sInstance.WorldwideTick();
+    LateJoin::NetworkTick();  // a friend room's late join, on Retro WFC as well (LateJoin.cpp)
 }
 kmCall(0x80657688, ProcessFriendsMatchAndWorldwide);
 

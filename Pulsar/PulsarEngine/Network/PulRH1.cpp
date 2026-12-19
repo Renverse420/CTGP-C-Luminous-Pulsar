@@ -7,6 +7,7 @@
 #include <PulsarSystem.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <DirectJoin/LateJoin.hpp>
 
 namespace Pulsar {
 namespace Network {
@@ -26,7 +27,16 @@ void BeforeRH1Send(RKNet::PacketHolder<PulRH1>& packetHolder, PulRH1* packet, u3
     if(place != COURSEID_NONE) packetHolder.packet->trackId = static_cast<u8>(place);
 }
 kmCall(0x80655458, BeforeRH1Send);
-kmCall(0x806550e4, BeforeRH1Send);
+
+//A racer's own send (RKNet::PacketMgr::CreateRH1AndExportRH1andUSERandRACEDATA), once per console of the room: r17 is that console's
+//aid in its loop. The late join's state goes into the packet's spare bytes (DirectJoin/LateJoin.hpp)
+static void BeforeRH1SendRacer(RKNet::PacketHolder<PulRH1>& packetHolder, PulRH1* packet, u32 len) {
+    register u32 aid;
+    asm(mr aid, r17;);
+    BeforeRH1Send(packetHolder, packet, len);
+    DirectJoin::LateJoin::FillRaceHeader(*packetHolder.packet, packetHolder.packetSize == sizeof(Network::PulRH1), static_cast<u8>(aid));
+}
+kmCall(0x806550e4, BeforeRH1SendRacer);
 
 static void AfterRH1Reception(register u8* aidArrDest, const RKNet::PacketHolder<PulRH1>& holder, u32 len) {
 
@@ -56,22 +66,30 @@ CourseId ReturnCorrectId(const RKNet::RH1Handler& rh1Handler) {
             const RKNet::Controller* controller = RKNet::Controller::sInstance;
             const RKNet::RoomType roomType = controller->roomType; //only ever called when joining (this is used to correct liveview), therefore simply checkings roomtype is enough
 
-            if(roomType != RKNet::ROOMTYPE_VS_REGIONAL && roomType != RKNet::ROOMTYPE_JOINING_REGIONAL) id = CupsConfig::ConvertTrack_RealIdToPulsarId(curTrack);
-            else {
-                id = static_cast<PulsarId>(curTrack);
-                /*
-                    Every step here can legitimately be missing while joining: the buffer index
-                    is whatever the controller last used, the split pointer is null until a RACE
-                    packet arrives, and a vanilla sized RH1 has no variant byte at all.
-                */
-                const u32 lastBufferUsed = controller->lastReceivedBufferUsed[aid][RKNet::PACKET_RACEHEADER1];
-                if(lastBufferUsed < 2 && controller->splitReceivedRACEPackets[lastBufferUsed][aid] != nullptr) {
-                    const RKNet::PacketHolder<Network::PulRH1>* holder = controller->splitReceivedRACEPackets[lastBufferUsed][aid]->GetPacketHolder<Network::PulRH1>();
-                    if(holder != nullptr && holder->packet != nullptr && holder->packetSize == sizeof(Network::PulRH1)) {
-                        variantIdx = holder->packet->variantIdx;
-                    }
+            /*
+                Every step here can legitimately be missing while joining: the buffer index
+                is whatever the controller last used, the split pointer is null until a RACE
+                packet arrives, and a vanilla sized RH1 has no variant byte at all.
+            */
+            bool isExpanded = false; //the racer sent Pulsar's RH1: its track is a PulsarId (AfterRH1Reception), with a variant
+            u8 packetVariantIdx = 0;
+            const u32 lastBufferUsed = controller->lastReceivedBufferUsed[aid][RKNet::PACKET_RACEHEADER1];
+            if(lastBufferUsed < 2 && controller->splitReceivedRACEPackets[lastBufferUsed][aid] != nullptr) {
+                const RKNet::PacketHolder<Network::PulRH1>* holder = controller->splitReceivedRACEPackets[lastBufferUsed][aid]->GetPacketHolder<Network::PulRH1>();
+                if(holder != nullptr && holder->packet != nullptr && holder->packetSize == sizeof(Network::PulRH1)) {
+                    isExpanded = true;
+                    packetVariantIdx = holder->packet->variantIdx;
                 }
             }
+            const bool isRegional = roomType == RKNet::ROOMTYPE_VS_REGIONAL || roomType == RKNet::ROOMTYPE_JOINING_REGIONAL;
+            //A friend room joined while it races (the late join, DirectJoin/LateJoin.hpp): its racers send Pulsar's RH1 in CT races,
+            //a PulsarId, which converting as a game id would turn into another track for the game's own 32
+            const bool isFroom = roomType == RKNet::ROOMTYPE_FROOM_HOST || roomType == RKNet::ROOMTYPE_FROOM_NONHOST;
+            if(isRegional || (isFroom && isExpanded)) {
+                id = static_cast<PulsarId>(curTrack);
+                if(isExpanded) variantIdx = packetVariantIdx;
+            }
+            else id = CupsConfig::ConvertTrack_RealIdToPulsarId(curTrack);
             cupsConfig->SetWinning(id, variantIdx);
             return cupsConfig->GetCorrectTrackSlot();
         }

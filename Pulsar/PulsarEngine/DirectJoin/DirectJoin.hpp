@@ -71,6 +71,9 @@ to join. See DirectWorldwide.cpp's notes.
 Not in the pack this comes from either (2026-12-13): who is believed. The room server knows a host by a random number that only the two
 of them have (Mgr::ServerToken), not by its profile id, which everybody it plays with can read. And a guest takes the host's answer only
 from where the host can be (Mgr::IsHostAddress): the address its code stands for, the one the room server gave, or the guest's own home.
+
+Not in that pack either: late join (LateJoin.hpp; 2026-12-11, back since 2026-12-18). A room whose races have started takes a newcomer
+while a race is under way; it watches that race and plays from the next one.
 */
 
 namespace Pulsar {
@@ -139,6 +142,13 @@ static const u8 CONTROL_VERSION = 2;
 // ControlPacket::flags, worldwide rooms only (0 in a friend room's packets, as before them)
 static const u16 CONTROL_FLAG_CANT_TAKE = 1;  // HELLO_ACK: the sender can't take a newcomer now (it is no room's host, or busy with another one)
 static const u16 CONTROL_FLAG_WORLDWIDE = 2;  // HELLO, HELLO_ACK: about a worldwide room; a friend room's host doesn't answer such a HELLO
+// ControlPacket::flags, a friend room's late join (LateJoin.hpp). The version stays 2: a build without late join sets none of these and
+// looks at none, so it can still be in a room with one that has it, and join one in its lobby
+static const u16 CONTROL_FLAG_LATEJOIN = 4;  // HELLO: the sender knows late join. A racing room's host answers anybody else as before its room was open
+static const u16 CONTROL_FLAG_IN_GP = 8;  // HELLO_ACK: the room's races have started
+static const u16 CONTROL_FLAG_JOINABLE = 16;  // HELLO_ACK, with IN_GP: a race is under way, and a newcomer gets in now, to watch it. The group id comes with this alone
+static const u16 CONTROL_FLAG_NO_LATE_JOIN = 32;  // HELLO_ACK, with IN_GP: these races can't be joined halfway (teams, battles, KO, Online TT)
+static const u16 CONTROL_FLAGS_ROOM_PHASE = CONTROL_FLAG_IN_GP | CONTROL_FLAG_JOINABLE | CONTROL_FLAG_NO_LATE_JOIN;
 
 // DirectTransport.cpp: true for one that came from a connected player, which is none of the game's packets (Network/PacketExpansion.cpp)
 bool IsControlPacket(const void* data, u32 size);
@@ -146,6 +156,7 @@ bool IsControlPacket(const void* data, u32 size);
 static const u32 HELLO_INTERVAL_FRAMES = 20;  // ~3/s
 static const u32 HELLO_TIMEOUT_FRAMES = 20 * 60;  // ~20s -> FAIL_HOST_UNREACHABLE
 static const u32 HELLO_ROOM_TIMEOUT_FRAMES = 120 * 60;  // host answered but hasn't opened its room yet
+static const u32 HELLO_GP_TIMEOUT_FRAMES = 45 * 60 * 60;  // host answered, its room is racing (late join): until a race can be joined, or the races end
 
 // The room server's datagram (DirectJoinServer/djserver.py has the same layout and the types' meaning).
 // Its size (32) differs from ControlPacket's (28), and only the configured server is listened to.
@@ -369,6 +380,11 @@ class Mgr {
     u16 pad_traversal;
     volatile u32 traversalAnswerMs;  // OS time in ms of the server's last answer (network thread), 0: none yet this session
 
+    // late join (LateJoin.hpp), guest side; reset by Reset() and SetJoinTarget()
+    volatile u16 hostFlags;  // the host's last HELLO_ACK's CONTROL_FLAGS_ROOM_PHASE (network thread), for the search's text and time limit
+    volatile bool lateJoin;  // this join goes into a race under way: watch it, play from the next
+    u8 pad_lateJoin;
+
     // worldwide rooms (DirectWorldwide.cpp), all reset by Reset(). The first block is written on the network thread and read on the menu
     // thread; the rest belongs to the network thread
     volatile u32 wwSelfIp;  // where the room server sees us, 0 until it answers: our public address for the room's list
@@ -399,6 +415,9 @@ class Mgr {
     s32 wwLastPlayers;
     s32 wwLastFlags;
 };
+
+// DirectMatch.cpp: DWC_RequestSuspendMatchAsync, also for a Direct Join guest that is busy connecting to another guest (LateJoin.cpp calls it too)
+BOOL RequestSuspendMatchWhileBusy(BOOL suspend);
 
 // Called every menu frame from the WFCConnect per-frame hook (Network/CancelConnection.cpp).
 void DirectJoinPump();

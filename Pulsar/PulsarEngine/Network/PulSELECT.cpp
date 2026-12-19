@@ -11,6 +11,7 @@
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/BattleArenas.hpp>
 #include <Network/GPReport.hpp>
+#include <DirectJoin/LateJoin.hpp>
 
 
 namespace Pulsar {
@@ -435,6 +436,12 @@ void InitPatch() {
         cur.br = 0;
         reinterpret_cast<RKNet::SELECTHandler*>(select)->ResetPacket(select->receivedPackets[aid]);
     }
+    //The late join (DirectJoin/LateJoin.hpp): at the first vote of a console that came into the room's races halfway, the points it
+    //had when it left them before, if it did. The game has just set these from the last race, which this console wasn't in
+    u16 points[2] = { select->toSendPacket.playersData[0].sumPoints, select->toSendPacket.playersData[1].sumPoints };
+    DirectJoin::LateJoin::RestorePoints(points[0], points[1]);
+    select->toSendPacket.playersData[0].sumPoints = points[0];
+    select->toSendPacket.playersData[1].sumPoints = points[1];
 }
 kmCall(0x806600ec, InitPatch);
 kmPatchExitPoint(InitPatch, 0x806601bc);

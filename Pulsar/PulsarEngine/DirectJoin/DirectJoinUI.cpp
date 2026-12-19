@@ -80,7 +80,8 @@ static u32 s_enterWatchdog = 0;  // frames spent in UISTEP_ENTERING
 static PageId s_pendingLayer = PAGE_NONE;  // pushed once the section's layer stack is settled
 static Page* s_pendingLayerFrom = nullptr;
 static u32 s_pendingLayerFrames = 0;
-static bool s_sawHostWait = false;  // guest: the "waiting for the host" text was shown
+static u32 s_hostWaitBmg = 0;  // guest: the text shown since the host answered (waiting for its room, or for one of its races), 0 if none yet
+static u32 s_hostWaitFrames = 0;  // frames the host's answers have asked for another text than the one shown
 static Pages::MessageBox* s_statusBox = nullptr;
 static bool s_sawStatusActive = false;  // status box reached ACTIVE at least once
 static Pages::RegisterFriend* s_numpad = nullptr;
@@ -115,7 +116,8 @@ void ResetDirectJoinUIState() {
     s_pendingLayer = PAGE_NONE;
     s_pendingLayerFrom = nullptr;
     s_pendingLayerFrames = 0;
-    s_sawHostWait = false;
+    s_hostWaitBmg = 0;
+    s_hostWaitFrames = 0;
     s_roleBackReleased = false;
     s_backTrackedStep = UISTEP_NONE;
     s_messageFromWorldwide = false;
@@ -422,6 +424,8 @@ void Controller::OnCodeOk(PushButton& button, u32 hudSlotId) {
     Mgr::sInstance.SetJoinTarget(ip, variant);
     s_step = UISTEP_GUEST_SEARCH;
     s_prepFrames = 0; // Reset frame counter for the 60-second timeout
+    s_hostWaitBmg = 0;  // this search's box starts with "looking": whatever the host says first is shown
+    s_hostWaitFrames = 0;
     
     // Close the numpad
     s_numpad->EndStateAnimated(1, 0.0f);
@@ -778,18 +782,22 @@ static void PollUI() {
         }
         case UISTEP_GUEST_SEARCH: {
             ++s_prepFrames;
-            
+            // Not in the pack this comes from: late join (LateJoin.hpp). A room whose races have started is waited for (a race to get
+            // into, or the races' end) for as long as Mgr::Update allows, not this screen's own minute
+            const u16 hostFlags = mgr.hostSeen ? mgr.hostFlags : 0;
+            const bool isHostRacing = (hostFlags & CONTROL_FLAG_IN_GP) != 0;
+
             if (mgr.stage == STAGE_GUEST_READY && mgr.GuestEndpointSettled()) {
                 if (s_actionLessBox != nullptr) {
                     s_actionLessBox->EndStateAnimated(0, 0.0f);
                 }
                 EnterFriendRoom();
-            } else if (mgr.stage == STAGE_FAILED || s_prepFrames > 3600) {
+            } else if (mgr.stage == STAGE_FAILED || (s_prepFrames > 3600 && !isHostRacing)) {
                 if (s_actionLessBox != nullptr) {
                     s_actionLessBox->EndStateAnimated(0, 0.0f);
                 }
                 
-                if (s_prepFrames > 3600) {
+                if (mgr.stage != STAGE_FAILED) {
                     ShowMessage(UI::BMG_DJ_HOST_UNREACHABLE); // Or a specific timeout BMG if you add one
                 } else if (mgr.failReason == FAIL_HOST_ROOM_CLOSED) {
                     ShowMessage(UI::BMG_DJ_HOST_CLOSED);
@@ -797,10 +805,19 @@ static void PollUI() {
                     ShowMessage(UI::BMG_DJ_HOST_UNREACHABLE);
                 }
                 s_step = UISTEP_MESSAGE;
-            } else if (mgr.hostSeen && !s_sawHostWait) {
-                s_sawHostWait = true;
-                if (s_actionLessBox != nullptr) {
-                    s_actionLessBox->SetMessageWindowText(UI::BMG_DJ_WAITING_HOST, nullptr);
+            } else if (mgr.hostSeen) {
+                u32 bmgId = UI::BMG_DJ_WAITING_HOST;  // the host hasn't opened its room yet
+                if ((hostFlags & CONTROL_FLAG_NO_LATE_JOIN) != 0) bmgId = UI::BMG_DJ_ROOM_BUSY;
+                else if (isHostRacing) bmgId = UI::BMG_DJ_ROOM_RACING;
+                // (another text only once the host has said so for a second and a half: a room on its way back to its lobby says
+                // "racing" for a moment, between its last race and its lobby's opening)
+                if (bmgId == s_hostWaitBmg) s_hostWaitFrames = 0;
+                else if (s_hostWaitBmg == 0 || ++s_hostWaitFrames >= 90) {
+                    s_hostWaitBmg = bmgId;
+                    s_hostWaitFrames = 0;
+                    if (s_actionLessBox != nullptr) {
+                        s_actionLessBox->SetMessageWindowText(bmgId, nullptr);
+                    }
                 }
             }
             break;

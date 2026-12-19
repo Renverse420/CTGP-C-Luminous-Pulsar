@@ -284,6 +284,10 @@ enum BMG {
     BMG_DJ_WAITING_HOST = 0x2a0d,
     BMG_DJ_DISCLAIMER_1 = 0x2a0e,
     BMG_DJ_DISCLAIMER_2 = 0x2a0f,
+    //late join (DirectJoin/LateJoin.hpp)
+    BMG_DJ_ROOM_RACING = 0x2a10, //the code's search: the room's races have started, waiting for a race to get into
+    BMG_DJ_ROOM_BUSY = 0x2a11, //same, with races that can't be joined halfway: waiting for the room to be back in its lobby
+    BMG_DJ_JOINING_RACE = 0x2a12, //the room's waiting page, while the race's settings come in
 
     BMG_ONLINE_MODE_QUESTION = 0x2b20, //the main menu's question (OnlineModePopup)
     BMG_ONLINE_MODE_RWFC = 0x2b21,

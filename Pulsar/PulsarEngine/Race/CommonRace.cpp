@@ -3,6 +3,7 @@
 #include <Gamemodes/OnlineTT/OnlineTT.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <UI/EventTable/EventTable.hpp>
+#include <DirectJoin/LateJoin.hpp>
 
 namespace Pulsar {
 //For hooks which are shared by different things
@@ -26,6 +27,7 @@ void UpdatePoints(RacedataScenario& scenario) {
     scenario.UpdatePoints();
     racedata->menusScenario.settings.gametype = oldType;
     UI::EventTablePage::RecordRace(scenario);
+    DirectJoin::LateJoin::RecordRaceEnd(scenario); //the host keeps everyone's points for a player who leaves and comes back
 }
 kmCall(0x8085c878, UpdatePoints);
 

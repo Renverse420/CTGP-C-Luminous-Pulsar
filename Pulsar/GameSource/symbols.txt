@@ -1393,6 +1393,7 @@ SelectInitialButton__18RadioButtonControlFUc = 0x80605d74
 
 #MatchingMessageWindow
 SetMessage__Q25Pages21MatchingMessageWindowFUiPCQ24Text4Info = 0x80607ef8
+SetMessage__21MatchingMessageWindowFUiPCQ24Text4Info = 0x80607ef8
 
 #MiiName
 __dt__7MiiNameFv = 0x80626640
@@ -1647,6 +1648,9 @@ OnModeButtonClick__Q25Pages18FriendRoomMessagesFR10PushButtonUi = 0x805dcd78
 
 #FriendRoomWaiting
 StartRoom__Q25Pages17FriendRoomWaitingFv = 0x805de090
+
+#GlobeSearch (the late join, DirectJoin/LateJoin.cpp)
+PrepareLiveView__Q25Pages11GlobeSearchFv = 0x80609e84
 
 #Direct Join: the main menu's question (UI/OnlineModePopup, Network/OnlineMode)
 OSSleepTicks = 0x801aaca8
@@ -2131,6 +2135,7 @@ GetOwnPlayerIdToAid__Q25RKNet13SELECTHandlerCFv = 0x806604cc
 sInstance__Q25RKNet11ROOMHandler = 0x809c20e0
 SetAllToSendPackets__Q25RKNet11ROOMHandlerFQ25RKNet10ROOMPacket = 0x8065ae70
 Reset__Q25RKNet11ROOMHandlerFv = 0x8065ac94
+Init__Q25RKNet11ROOMHandlerFQ25RKNet8ROOMRole = 0x8065ab8c
 GetTimer__Q25RKNet11ITEMHandlerCFUc = 0x8065d4ac
 IsPlayerIdConnected__Q25RKNet11ITEMHandlerCFUc = 0x8065d55c
 GetDraggedItemMode__Q25RKNet11ITEMHandlerCFUc = 0x8065d3f8
@@ -2141,6 +2146,7 @@ GetLocalPlayerId__Q25RKNet10ControllerCFi = 0x80659d58
 
 #RH1
 sInstance__Q25RKNet10RH1Handler = 0x809c2118
+HasValidCourse__Q25RKNet10RH1HandlerFv = 0x806641b0
 GetPlayerRH1Timer__Q25RKNet9PacketMgrCFUi = 0x806544a8
 GetPlayerLagFrames__Q25RKNet9PacketMgrCFUi = 0x80654568
 
