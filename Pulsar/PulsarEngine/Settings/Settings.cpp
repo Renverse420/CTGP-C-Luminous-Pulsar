@@ -288,6 +288,15 @@ void Mgr::MoveSettings() {
         oldGameMode = 0;
         moved |= SETTINGSMOVE_GAMEMODESCROLLER;
     }
+    //Speedometer from its radio to a scroller, where the options have other values. The radio keeps its own, for an older build (the pack's, when a
+    //downloaded beta doesn't start)
+    if((moved & SETTINGSMOVE_SPEEDOMETER) == 0) {
+        static const u8 fromRadio[] ={ RACESETTING_SOM_CLASSIC_RIGHT, RACESETTING_SOM_LEFT, RACESETTING_SOM_RIGHT, RACESETTING_SOM_DISABLED,
+            RACESETTING_SOM_CLASSIC_LEFT, RACESETTING_SOM_SP };
+        const u8 radio = this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_OLDSOM);
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER) = radio < sizeof(fromRadio) ? fromRadio[radio] : RACESETTING_SOM_CLASSIC_RIGHT;
+        moved |= SETTINGSMOVE_SPEEDOMETER;
+    }
 }
 
 void Mgr::AdjustSections() {

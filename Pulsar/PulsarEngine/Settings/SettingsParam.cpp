@@ -22,15 +22,15 @@ u8 Params::radioCount[Params::pageCount] ={
     0, 8, 8, 0, 0, 6, 0, //menu (not shown), race (Battle Glitch hidden), host, OTT (not shown), KO (not shown), menu 2, HUD colors
     0 //user pages: Extended Teams' old page
 };
-u8 Params::scrollerCount[Params::pageCount] ={ 0, 1, 4, 0, 0, 2, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
+u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 0, 2, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
 
-u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (6)
+u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (5)
 {
     //Menu, not shown: only the CT order is still used here, by its popup (Alphabetical, the pack's, Retros Only, CTs Only, Custom)
     { 0, 5, 0, 0, 0, 0, 0, 0 },
-    //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer (6 since 2026-12-16: MKW-SP), Input Display (Disabled,
-    //Enabled, Standard Only), Fast Menus, Disable Music
-    { 2, 2, 2, 0, 6, 3, 2, 2 },
+    //Race: Mii Heads, Music SpeedUp, Pack Music, Battle Glitch (gone), Speedometer (a scroller now), Input Display (Disabled, Enabled,
+    //Standard Only), Fast Menus, Disable Music
+    { 2, 2, 2, 0, 0, 3, 2, 2 },
     //Host: Host Always Wins, Battle Type (Balloon, Coin; in Host KO's old place), Mii Heads, Force 1v1 Final (in the old Tracks setting's
     //byte), Extended Teams, Worldwide Type (Normal, Online TT; in Game Mode's old radio), and the Online TT page's Combo Change After Vote
     //and Player and Position Sounds
@@ -49,9 +49,6 @@ struct RadioOrder {
     u8 options[Params::maxButtonsPerRow];
 };
 static const RadioOrder radioOrders[] ={
-    { SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM,
-      { RACESETTING_SOM_DISABLED, RACESETTING_SOM_CLASSIC_LEFT, RACESETTING_SOM_CLASSIC_RIGHT, RACESETTING_SOM_LEFT, RACESETTING_SOM_RIGHT,
-        RACESETTING_SOM_SP } },
     //CT Order: the pack's own order ("Random") after the sorted ones, then the player's
     { SETTINGSTYPE_MENU, SETTINGMENU_RADIO_LAYOUT,
       { MENUSETTING_LAYOUT_ALPHABETICAL, MENUSETTING_LAYOUT_RETROS, MENUSETTING_LAYOUT_CTS, MENUSETTING_LAYOUT_DEFAULT, MENUSETTING_LAYOUT_CUSTOM } },
@@ -74,7 +71,7 @@ u8 Params::GetRadioOption(u32 page, u32 row, u32 button) {
 
 bool Params::IsRadioHidden(u32 page, u32 row) {
     return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT || page == SETTINGSTYPE_KO
-        || (page == SETTINGSTYPE_RACE && row == SETTINGRACE_RADIO_OLDBATTLE);
+        || (page == SETTINGSTYPE_RACE && (row == SETTINGRACE_RADIO_OLDBATTLE || row == SETTINGRACE_RADIO_OLDSOM));
 }
 
 //pages whose rows show in another order than the usual one (see Params::GetRowOrderCount): every row the page shows, from the top, by
@@ -85,10 +82,9 @@ struct RowOrder {
     u8 settings[Params::maxRadioCount + Params::maxScrollerCount];
 };
 static const RowOrder rowOrders[] ={
-    //Menu & Race: the menu settings first, then the race ones. Input Display, saved after the speedometer, shows above it, so Speedometer
-    //Decimals stays right under the speedometer
+    //Menu & Race: the menu settings first, then the race ones, the speedometer's two scrollers last
     { SETTINGSTYPE_RACE, 8, { SETTINGRACE_RADIO_FASTMENUS, SETTINGRACE_RADIO_DISABLEMUSIC, SETTINGRACE_RADIO_MII, SETTINGRACE_RADIO_SPEEDUP,
-      SETTINGRACE_RADIO_BRSTM, SETTINGRACE_RADIO_INPUT, SETTINGRACE_RADIO_SOM, SETTINGRACE_SCROLL_SOM } },
+      SETTINGRACE_RADIO_BRSTM, SETTINGRACE_RADIO_INPUT, SETTINGRACE_SCROLL_SPEEDOMETER, SETTINGRACE_SCROLL_SOM } },
     //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
     //for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide Type for Worldwide), then
     //the others, Combo Change After Vote last but Races Per GP
@@ -212,7 +208,7 @@ u8 Params::GetRadioButton(u32 page, u32 row, u32 option) {
 u16 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCount] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //Menu, not shown (Boot To Retro WFC moved to menu 2)
-    { 4, 0, 0, 0, 0, 0, 0, 0 }, //Race: Speedometer Decimals
+    { 4, RACESETTING_SOM_COUNT, 0, 0, 0, 0, 0, 0 }, //Race: Speedometer Decimals, Speedometer
     //Host: Races Per GP, KO per Race (1-4), Races between KOs (1-4), Game Mode (Normal, Online TT, KO, Mogi, Battle, Worldwide; a Direct
     //Join room's page stops at Battle, SettingsPanel::OnActivate)
     { 15, 4, 4, HOSTGAMEMODE_COUNT, 0, 0, 0, 0 },

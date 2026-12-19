@@ -17,26 +17,32 @@ u32 CtrlRaceSpeedo::Count() {
     if(localPlayerCount == 0 && (scenario.settings.gametype & GAMETYPE_ONLINE_SPECTATOR)) localPlayerCount = 1;
     return localPlayerCount;
 }
+//the Speedometer setting: a RaceSettingSOM
+static u8 GetSpeedoSetting() {
+    return Settings::Params::GetValidScrollerValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER - Settings::Params::maxRadioCount,
+        Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER));
+}
 void CtrlRaceSpeedo::Create(Page& page, u32 index, u32 count) {
+    const u8 setting = GetSpeedoSetting();
     u8 speedoType = (count == 3) ? 4 : count;
     for(int i = 0; i < count; ++i) {
         CtrlRaceSpeedo* som = new(CtrlRaceSpeedo);
         page.AddControl(index + i, *som, 0);
         char variant[0x20];
         int pos = i;
-        if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC_RIGHT) {
+        if(count == 1 && setting == RACESETTING_SOM_CLASSIC_RIGHT) {
             pos = 1;
             snprintf(variant, 0x20, "Speedo_%1d_%1d", 1, 0);
-        } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_LEFT) {
+        } else if(count == 1 && setting == RACESETTING_SOM_LEFT) {
             pos = 1;
             snprintf(variant, 0x20, "Speedo2_%1d_%1d", 1, 0);
-        } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_RIGHT) {
+        } else if(count == 1 && setting == RACESETTING_SOM_RIGHT) {
             pos = 1; 
             snprintf(variant, 0x20, "Speedo4_%1d_%1d", 4, 3);
-        } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_SP) {
+        } else if(count == 1 && setting == RACESETTING_SOM_SP) {
             pos = 1;
             snprintf(variant, 0x20, "SpeedoSP_%1d_%1d", 1, 0); //PULSpeedoSP.brctr, on mkw-sp's line under the timer
-        } else if(count == 1 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_DISABLED){
+        } else if(count == 1 && setting == RACESETTING_SOM_DISABLED){
             snprintf(variant, 0x20, "Speedo3_%1d_%1d", 4, 2);
         } else { //also the left classic speedometer, which Init mirrors
             pos = 1;
@@ -62,24 +68,25 @@ void CtrlRaceSpeedo::Load(const char* variant, u8 id) {
         "Thousandths", "Thousandths", nullptr,
         nullptr
     };
-    if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC_RIGHT) {
+    const u8 setting = GetSpeedoSetting();
+    if(id == 0 && setting == RACESETTING_SOM_CLASSIC_RIGHT) {
         loader.Load(UI::raceFolder, "PULSpeedo", variant, anims);
         this->somLayout = SOM_LAYOUT_CLASSIC; //set up in Init
-    } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_CLASSIC_LEFT) {
+    } else if(id == 0 && setting == RACESETTING_SOM_CLASSIC_LEFT) {
         loader.Load(UI::raceFolder, "PULSpeedo", variant, anims);
         this->somLayout = SOM_LAYOUT_CLASSIC_LEFT; //the classic speedometer, mirrored in Init
         const nw4r::lyt::Pane* kmh = this->layout.GetPaneByName("kmh");
         this->layoutKmhX = kmh != nullptr ? kmh->trans.x : 0.0f;
-    } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_LEFT) {
+    } else if(id == 0 && setting == RACESETTING_SOM_LEFT) {
         loader.Load(UI::raceFolder, "PULSpeedo2", variant, anims);
         this->somLayout = SOM_LAYOUT_LEFT; //set up in Init
-    } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_RIGHT) {
+    } else if(id == 0 && setting == RACESETTING_SOM_RIGHT) {
         loader.Load(UI::raceFolder, "PULSpeedo4", variant, anims);
         this->somLayout = SOM_LAYOUT_RIGHT; //set up in Init
-    } else if(id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_SP) {
+    } else if(id == 0 && setting == RACESETTING_SOM_SP) {
         loader.Load(UI::raceFolder, "PULSpeedoSP", variant, anims); //the right speedometer's layout with mkw-sp's SPEED label in km/h's pane
         this->somLayout = SOM_LAYOUT_SP; //set up in Init
-    } else if (id == 0 && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_RADIO_SOM) == RACESETTING_SOM_DISABLED) {
+    } else if (id == 0 && setting == RACESETTING_SOM_DISABLED) {
         loader.Load(UI::raceFolder, "PULSpeedo3", variant, anims);
     } else {
       loader.Load(UI::raceFolder, "PULSpeedo", variant, anims);
