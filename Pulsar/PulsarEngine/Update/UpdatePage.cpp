@@ -7,7 +7,10 @@
 #include <PulsarSystem.hpp>
 #include <UI/EventTable/RoomTable.hpp>
 #include <Update/UpdateClient.hpp>
+#include <core/nw4r/lyt/Picture.hpp>
+#include <core/egg/mem/Heap.hpp>
 #include <Update/UpdateStorage.hpp>
+#include <Update/UpdateInstall.hpp>
 #include <Update/Restart.hpp>
 #include <Update/UpdatePage.hpp>
 
@@ -21,6 +24,7 @@ namespace Update {
 using namespace UI;
 
 bool UpdatePage::isNoStartTold = false;
+bool UpdatePage::isInstallNoteTold = false;
 bool UpdatePage::isCheckWanted = false;
 bool UpdatePage::isChangelogWanted = false;
 bool UpdatePage::isMyStuffWanted = false;
@@ -46,6 +50,15 @@ static const float listArrowWidth = 0.4f; //the arrows', turned: their long side
 static const float listArrowHeight = 0.58f;
 static const float listArrowX[2] = { 164.0f, 212.0f }; //up, down
 static const u32 restartSeconds = 5;
+//The download's bar, on the empty line between the percent and the sizes: TeamMii's picture (75 units) stretched to a frame, and the same again inside it
+static const float barUnit = 75.0f;
+static const float barWidth = 280.0f;
+static const float barHeight = 14.0f;
+static const float barInnerWidth = 272.0f;
+static const float barInnerHeight = 8.0f;
+static const float barY = 24.0f;
+static const u32 barTextureWidth = 128; //the frame's: a line of white around a dark inside
+static const u32 barTextureHeight = 8;
 
 static void Widen(wchar_t* to, const char* from) {
     do *to++ = static_cast<u8>(*from); while(*from++ != '\0');
@@ -96,11 +109,17 @@ static bool HasFailedStart() {
     return handoff != nullptr && handoff->state != nullptr && (handoff->status == STATUS_NOSTART || handoff->status == STATUS_DAMAGED);
 }
 
+static void FormatKb(char* to, u32 size, u32 kb) { //"687 KB", "1.4 MB", "2.5 GB"
+    if(kb < 1000) snprintf(to, size, "%d KB", kb);
+    else if(kb < 1000 * 1024) snprintf(to, size, "%d.%d MB", kb / 1024, kb % 1024 * 10 / 1024);
+    else snprintf(to, size, "%d.%d GB", kb / (1024 * 1024), kb % (1024 * 1024) / 104858);
+}
+
 //Not while a button's click or another page is already taking the menu away: then it comes when the main menu is back
 void UpdatePage::OnMainMenuUpdate(Page& mainMenu) {
     Storage::SetMainMenuReached();
     Client::CheckOnce();
-    const bool hasToTell = Client::GetNews() != nullptr || (HasFailedStart() && !isNoStartTold);
+    const bool hasToTell = Client::GetNews() != nullptr || (HasFailedStart() && !isNoStartTold) || (Storage::GetInstallResult(nullptr, 0) != INSTALL_RESULT_NONE && !isInstallNoteTold);
     if(!hasToTell || mainMenu.currentState != STATE_ACTIVE || mainMenu.updateState || mainMenu.curStateDuration < 30 || !ExpSection::IsTopLayer(mainMenu)) return;
     if(ExpSection::GetSection()->GetPulPage<UpdatePage>() != nullptr) mainMenu.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
@@ -136,7 +155,7 @@ void UpdatePage::OpenChangelog(Page& page) {
 }
 
 UpdatePage::UpdatePage() : view(VIEW_NEWS), changelogFrom(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false),
-    isChangelog(false), hasChangelog(false), isRestartWanted(false), isLeaving(false), hasQRPane(false), qrTexture(nullptr), qrTextureSize(0), windowY(0.0f) {
+    isChangelog(false), hasChangelog(false), isRestartWanted(false), isLeaving(false), hasQRPane(false), hasBar(false), qrTexture(nullptr), qrTextureSize(0), windowY(0.0f) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -155,7 +174,7 @@ void UpdatePage::OnInit() {
     this->SetTransitionSound(0, 0);
 
     this->hasChangelog = ExpSection::GetSection()->pages[PAGE_LICENSE_SELECT] != nullptr && Changelog::IsAvailable(); //only that page opens it
-    this->InitControlGroup(8 + (this->hasChangelog ? Changelog::controlCount : 0));
+    this->InitControlGroup(10 + (this->hasChangelog ? Changelog::controlCount : 0));
     for(int i = 0; i < 2; ++i) { //twice as dark as behind the game's own windows: the buttons are see-through, and the menu has text where they are
         this->AddControl(i, this->backdrops[i], 0);
         this->backdrops[i].Load("message_window", "BlackBack", "BlackBack");
@@ -207,7 +226,139 @@ void UpdatePage::OnInit() {
     qrPlace.scale.z = qrScale;
     this->qr.CalcPositions();
     this->qr.isHidden = true;
-    if(this->hasChangelog) this->changelog.Load(*this, 8, this->window, this->qr.positionAndscale[0].position.z);
+    this->LoadBar(8, heap);
+    if(this->hasChangelog) this->changelog.Load(*this, 10, this->window, this->qr.positionAndscale[0].position.z);
+}
+
+//A texture of one color and one opacity (IA4: 8x4 texel tiles, the opacity in the high half) for a pane that has one
+static void SetPlainTexture(nw4r::lyt::Material* material, u8* image, u32 width, u32 height) {
+    nw4r::lyt::TexMap& map = material->GetTexMapAry()[0];
+    map.image = image;
+    map.palette = nullptr;
+    map.width = width;
+    map.height = height;
+    map.minLOD = 0.0f;
+    map.maxLOD = 0.0f;
+    map.LODBias = 0;
+    map.paletteEntryNum = 0;
+    map.bits.textureFormat = GX::GX_TF_IA4;
+    map.bits.mipmap = 0;
+    map.bits.wrapS = 0; //clamp
+    map.bits.wrapT = 0;
+    map.bits.minFilter = 0; //near: sharp edges
+    map.bits.magFilter = 0;
+    map.bits.biasClampEnable = 0;
+    map.bits.edgeLODEnable = 0;
+    map.bits.anisotropy = 0;
+    map.bits.paletteFormat = 0;
+    for(int i = 0; i < 2; ++i) { //black and white as the material's two colors, should it map the texture between them
+        material->tevColours[i].r = i == 0 ? 0 : 255;
+        material->tevColours[i].g = i == 0 ? 0 : 255;
+        material->tevColours[i].b = i == 0 ? 0 : 255;
+        material->tevColours[i].a = i == 0 ? 0 : 255;
+    }
+}
+
+void UpdatePage::LoadBar(u32 firstControl, EGG::Heap* heap) {
+    static const char* noAnimations[] = { nullptr, nullptr, nullptr, nullptr };
+    static const char* const others[3] = { "bg", "border", "chara_shadow" };
+    u8* frame = static_cast<u8*>(EGG::Heap::alloc(barTextureWidth * barTextureHeight, 0x20, heap));
+    u8* fill = static_cast<u8*>(EGG::Heap::alloc(0x20, 0x20, heap));
+    this->hasBar = frame != nullptr && fill != nullptr;
+    if(this->hasBar) {
+        for(u32 y = 0; y < barTextureHeight; ++y) {
+            for(u32 x = 0; x < barTextureWidth; ++x) {
+                const bool isEdge = x == 0 || y == 0 || x == barTextureWidth - 1 || y == barTextureHeight - 1;
+                frame[((y >> 2) * (barTextureWidth >> 3) + (x >> 3)) * 32 + (y & 3) * 8 + (x & 7)] = isEdge ? 0xFF : 0xC1; //white, or nearly black and a little see-through
+            }
+        }
+        memset(fill, 0xFF, 0x20);
+        OS::DCFlushRange(frame, barTextureWidth * barTextureHeight);
+        OS::DCFlushRange(fill, 0x20);
+    }
+    for(int i = 0; i < 2; ++i) {
+        LayoutUIControl& control = this->bar[i];
+        this->AddControl(firstControl + i, control, 0);
+        {
+            ControlLoader loader(&control);
+            loader.Load(UI::controlFolder, "TeamMii", "Mii0", noAnimations);
+        }
+        control.drawPriority = -400.0f + i; //over the window, the filling over the frame
+        nw4r::lyt::Pane* face = control.layout.GetPaneByName("chara");
+        nw4r::lyt::Material* material = nullptr;
+        if(face != nullptr) material = face->GetMaterial();
+        if(material == nullptr || material->GXMemNum.texMap == 0) this->hasBar = false;
+        else if(this->hasBar) {
+            face->trans.x = 0.0f;
+            SetPlainTexture(material, i == 0 ? frame : fill, i == 0 ? barTextureWidth : 8, i == 0 ? barTextureHeight : 4);
+        }
+        for(int j = 0; j < 3; ++j) {
+            nw4r::lyt::Pane* pane = control.layout.GetPaneByName(others[j]);
+            if(pane != nullptr) pane->flag &= ~1; //not drawn
+        }
+        control.isHidden = true;
+    }
+    if(this->hasBar) GXInvalidateTexAll();
+}
+
+void UpdatePage::HideBar() {
+    this->bar[0].isHidden = true;
+    this->bar[1].isHidden = true;
+}
+
+//The bar's color for how far the download is: from magenta at the start through violet, blue and cyan to green at the end. (One color for the whole
+//filling: between two colors that far apart, a picture's corners would mix grey in the middle)
+static void GetBarColor(float part, u8 rgb[3]) {
+    const float hue = (310.0f - 175.0f * part) / 60.0f; //of six sectors: 5.17 (magenta) down to 2.25 (green)
+    const int sector = static_cast<int>(hue);
+    const float f = hue - static_cast<float>(sector);
+    const float v = 0.96f, s = 0.84f;
+    const float p = v * (1.0f - s), q = v * (1.0f - s * f), u = v * (1.0f - s * (1.0f - f));
+    float r, g, b;
+    switch(sector) {
+        case 2: r = p; g = v; b = u; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = u; g = p; b = v; break;
+        default: r = v; g = p; b = q; break; //5
+    }
+    rgb[0] = static_cast<u8>(r * 255.0f);
+    rgb[1] = static_cast<u8>(g * 255.0f);
+    rgb[2] = static_cast<u8>(b * 255.0f);
+}
+
+void UpdatePage::SetBar(u32 done, u32 total) {
+    if(!this->hasBar) return;
+    float part = total == 0 ? 0.0f : static_cast<float>(done) / static_cast<float>(total);
+    if(part > 1.0f) part = 1.0f;
+    const float spread = SystemManager::sInstance->isWideScreen == 1 ? 832.0f / 608.0f : 1.0f; //16:9 spreads the places, not the sizes
+    PositionAndScale& frame = this->bar[0].positionAndscale[0];
+    frame.position.x = 0.0f;
+    frame.position.y = barY;
+    frame.scale.x = barWidth / barUnit;
+    frame.scale.z = barHeight / barUnit;
+    this->bar[0].CalcPositions();
+    this->bar[0].isHidden = false;
+
+    const float width = barInnerWidth * part;
+    PositionAndScale& fill = this->bar[1].positionAndscale[0];
+    fill.position.x = (width - barInnerWidth) / 2.0f / spread;
+    fill.position.y = barY;
+    fill.scale.x = width / barUnit;
+    fill.scale.z = barInnerHeight / barUnit;
+    this->bar[1].CalcPositions();
+    this->bar[1].isHidden = width < 1.0f;
+    nw4r::lyt::Picture* picture = static_cast<nw4r::lyt::Picture*>(this->bar[1].layout.GetPaneByName("chara"));
+    if(picture == nullptr) return;
+    u8 color[3];
+    GetBarColor(part, color);
+    for(int corner = 0; corner < 4; ++corner) { //left top, right top, left bottom, right bottom: lighter along the top
+        u8 rgb[3];
+        for(int c = 0; c < 3; ++c) rgb[c] = corner < 2 ? static_cast<u8>(color[c] + (255 - color[c]) * 2 / 5) : color[c];
+        picture->vertexColours[corner].r = rgb[0];
+        picture->vertexColours[corner].g = rgb[1];
+        picture->vertexColours[corner].b = rgb[2];
+        picture->vertexColours[corner].a = 255;
+    }
 }
 
 void UpdatePage::OnDispose() {
@@ -228,6 +379,7 @@ void UpdatePage::OnActivate() {
     if(this->isMyStuff) this->ShowReady();
     else if(this->isChangelog) this->Show(VIEW_CHANGELOG);
     else if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
+    else if(Storage::GetInstallResult(nullptr, 0) != INSTALL_RESULT_NONE && !isInstallNoteTold) this->Show(VIEW_INSTALLNOTE);
     else if(this->isCheck) this->StartCheck();
     else this->Show(VIEW_NEWS);
 }
@@ -492,6 +644,7 @@ void UpdatePage::Show(View view) {
     if(this->view == VIEW_QR && view != VIEW_QR) this->FreeQR();
     if(this->view == VIEW_CHANGELOG && view != VIEW_CHANGELOG) this->SetChangelogShown(false);
     if(view == VIEW_CHANGELOG) this->changelogFrom = this->view;
+    if(view != VIEW_PROGRESS) this->HideBar();
     this->view = view;
     this->viewFrames = 0;
     wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[40];
@@ -554,10 +707,34 @@ void UpdatePage::Show(View view) {
             this->SetButtons(BMG_UPDATE_OK, 0, &info);
             break;
         case VIEW_NOANSWER:
-        case VIEW_NOSPACE:
-            this->SetText(view == VIEW_NOSPACE ? BMG_UPDATE_NOSPACE : BMG_UPDATE_NOANSWER, info);
+        case VIEW_NOSPACE: {
+            u32 neededKb, freeKb;
+            wchar_t needed[16], free[16];
+            if(view == VIEW_NOSPACE && Client::GetSpace(neededKb, freeKb)) { //the launcher's card said so before anything was downloaded
+                char number[16];
+                FormatKb(number, sizeof(number), neededKb);
+                Widen(needed, number);
+                FormatKb(number, sizeof(number), freeKb);
+                Widen(free, number);
+                info.strings[0] = needed;
+                info.strings[1] = free;
+                this->SetText(BMG_UPDATE_NOROOM, info);
+            }
+            else this->SetText(view == VIEW_NOSPACE ? BMG_UPDATE_NOSPACE : BMG_UPDATE_NOANSWER, info);
             this->SetButtons(BMG_UPDATE_TRYAGAIN, BMG_UPDATE_CLOSE, &info);
             break;
+        }
+        case VIEW_INSTALLNOTE: {
+            isInstallNoteTold = true;
+            char failed[24];
+            const u32 result = Storage::GetInstallResult(failed, sizeof(failed));
+            failed[Client::nameMax] = '\0';
+            Widen(name, failed);
+            Storage::ForgetInstallResult(); //said once
+            this->SetText(result == INSTALL_RESULT_DAMAGED ? BMG_UPDATE_INSTALL_DAMAGED : result == INSTALL_RESULT_NOSTART ? BMG_UPDATE_INSTALL_NOSTART : BMG_UPDATE_INSTALL_CARD, info);
+            this->SetButtons(BMG_UPDATE_OK, 0, &info);
+            break;
+        }
         case VIEW_CHECKING:
             this->SetText(BMG_UPDATE_CHECKING, info);
             this->SetButtons(BMG_UPDATE_CANCEL, 0, &info);
@@ -577,7 +754,7 @@ void UpdatePage::Show(View view) {
                 this->SetButtons(BMG_UPDATE_RESTARTNOW, BMG_UPDATE_RESTARTLATER, &info);
             }
             else {
-                this->SetText(BMG_UPDATE_RESTARTIN, info);
+                this->SetText(shown.isInstall ? BMG_UPDATE_INSTALLIN : BMG_UPDATE_RESTARTIN, info);
                 this->SetButtons(BMG_UPDATE_RESTARTNOW, 0, &info);
             }
             break;
@@ -627,7 +804,7 @@ void UpdatePage::UpdateRestart() {
     Text::Info info;
     info.strings[0] = name;
     info.intToPass[0] = restartSeconds - seconds;
-    this->SetText(BMG_UPDATE_RESTARTIN, info);
+    this->SetText(shown.isInstall ? BMG_UPDATE_INSTALLIN : BMG_UPDATE_RESTARTIN, info);
 }
 
 void UpdatePage::ShowProgress() {
@@ -653,6 +830,7 @@ void UpdatePage::ShowProgress() {
     info.intToPass[0] = total == 0 ? 0 : done / ((total + 99) / 100);
     if(info.intToPass[0] > 100) info.intToPass[0] = 100;
     this->SetText(BMG_UPDATE_PROGRESS, info);
+    this->SetBar(done, total);
 }
 
 void UpdatePage::AfterControlUpdate() {
@@ -710,6 +888,7 @@ void UpdatePage::Choose(bool isFirst) {
     }
     switch(this->view) {
         case VIEW_NOSTART:
+        case VIEW_INSTALLNOTE:
             if(this->isCheck) this->StartCheck();
             else if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
             else this->Close();
@@ -758,6 +937,7 @@ void UpdatePage::Choose(bool isFirst) {
 void UpdatePage::Close() {
     if(this->isMyStuff) isMyStuffAnswered = true; //the settings under it leave now (SettingsPanel)
     this->FreeQR();
+    this->HideBar();
     this->changelog.Free(); //going online needs all of the network's heap
     this->isClosing = true;
     this->EndStateAnimated(1, 0.0f);

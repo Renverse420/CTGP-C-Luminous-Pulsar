@@ -13,6 +13,7 @@
 #include <Update/CodeVersion.hpp>
 #include <Update/UpdateKey.hpp>
 #include <Update/UpdateStorage.hpp>
+#include <Update/UpdateInstall.hpp>
 #include <Update/UpdateClient.hpp>
 
 //The game's network library ("SO") and what goes with it, as in the Wii's SDK. Errors are negative. All its buffers must be in MEM2: the network
@@ -154,7 +155,8 @@ struct List {
     u16 format; //1
     u16 count;
     u32 number;
-    u32 zero;
+    u32 launcherOldest; //the oldest beta whose pack the launcher can install this release into (UpdateInstall.hpp), 0: the list has no files for that. Zero before
+                        //Beta 129; older games and the server don't look at it
     ListFile files[1];
 };
 static const u32 listHeaderSize = 0x10;
@@ -463,18 +465,38 @@ static bool ReadRoot(Work& work, const Header& answer) {
     return true;
 }
 
-//Whether the release makes the announced beta out of this pack
+//Whether the release is the announced beta's, and newer than this pack
+static bool IsReleaseOfNewest(const Root& root) {
+    return root.magic == 'LUPR' && root.number == newNumber && root.number > Storage::GetPackVersion() && root.listSize > listHeaderSize && root.listSize <= listSizeMax;
+}
+
+//Whether it makes the announced beta out of this pack by running on top of it. (The launcher's way goes by the list: CanInstallFrom)
 static bool IsRightRelease(const Root& root) {
-    return root.magic == 'LUPR' && root.number == newNumber && root.oldest <= Storage::GetPackVersion() && root.number > Storage::GetPackVersion()
-        && root.bytes[GetRegionIndex()] != 0 && root.listSize > listHeaderSize && root.listSize <= listSizeMax;
+    return IsReleaseOfNewest(root) && root.oldest <= Storage::GetPackVersion() && root.bytes[GetRegionIndex()] != 0;
 }
 
 static bool IsList(const List& list, u32 size, u32 number) {
     return list.magic == 'LUPL' && list.format == 1 && list.number == number && size == listHeaderSize + list.count * sizeof(ListFile);
 }
 
-//Whether this pack takes a file of the list: one for its disc, and not one its pack has already
+//The launcher's way (UpdateInstall.hpp): the files that only an install can use have this in place of a disc's letter, so that every older game skips them
+static const char launcherRegion = 'L';
+//The release at hand is taken that way: the launcher is one that installs, and the list has what it takes for a pack as old as this one. Set from the list by
+//the check and by the download, which never run at the same time
+static bool isInstall = false;
+static volatile u32 spaceNeededKb = 0, spaceFreeKb = 0; //when the card turned out too full
+
+static bool CanInstallFrom(const List& list) {
+    return Storage::CanInstall() && list.launcherOldest != 0 && list.launcherOldest <= Storage::GetPackVersion();
+}
+
+//Whether this pack takes a file of the list: one for its disc, and not one its pack has already. For an install: every file that changed, and the launcher's
+//(the whole CodeR.pul among them) in place of this disc's code
 static bool IsTaken(const ListFile& file) {
+    if(isInstall) {
+        if(file.kind != 2 || (file.region != 0 && file.region != launcherRegion)) return false;
+        return file.since == 0 || file.since > Storage::GetPackVersion();
+    }
     if(file.region != 0 && file.region != GetRegion()) return false;
     return file.kind != 2 || file.since == 0 || file.since > Storage::GetPackVersion();
 }
@@ -890,15 +912,237 @@ static Client::DownloadState StoreFiles(DownloadWork& work, const List& list, St
     return Client::DOWNLOAD_DONE;
 }
 
+//---------------- for the launcher to install (UpdateInstall.hpp) ----------------
+
+static const u32 listFilesMax = (listSizeMax - listHeaderSize) / sizeof(ListFile);
+
+//Where a file of the disc lies in the pack's folder on the card: announce.ps1's Get-DiscPath the other way round
+static bool GetCardPath(char* to, u32 size, const char* disc) {
+    static const struct {
+        const char* disc;
+        const char* card;
+    } folders[4] = {
+        { "/Race/Course/", PUL_PACK_FOLDER "/Tracks/" },
+        { "/Binaries/", PUL_PACK_FOLDER "/Binaries/" },
+        { "/Experts/", PUL_PACK_FOLDER "/Ghosts/Experts/" },
+        { "/Sound/strm/", PUL_PACK_FOLDER "/CTBRSTM/" }
+    };
+    for(u32 i = 0; i < 4; ++i) {
+        const u32 length = strlen(folders[i].disc);
+        if(strncmp(disc, folders[i].disc, length) != 0 || disc[length] == '\0') continue;
+        for(const char* rest = disc + length; *rest != '\0'; ++rest) if(*rest == '/') return false; //a file right in the folder, as the XML maps it
+        return snprintf(to, size, "%s%s", folders[i].card, disc + length) < static_cast<int>(size);
+    }
+    if(strcmp(disc, "/CommonAssets.szs") == 0 || strcmp(disc, "/RaceAssets.szs") == 0 || strcmp(disc, "/UIAssets.szs") == 0) {
+        return snprintf(to, size, PUL_PACK_FOLDER "/Assets%s", disc) < static_cast<int>(size);
+    }
+    return false;
+}
+
+static bool IsBundle(const ListFile& file) { return strncmp(file.path, bundleFolder, sizeof(bundleFolder) - 1) == 0; }
+
+//How many files a stored bundle has; 0: it is none
+static u32 CountBundleFiles(const char* stored) {
+    const s32 fd = Storage::Open(stored, false);
+    if(fd < 0) return 0;
+    alignas(0x20) BundleHeader header;
+    u32 count = 0;
+    if(Storage::Read(fd, &header, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) count = header.count;
+    Storage::Close(fd);
+    return count;
+}
+
+//An op for each file of a stored bundle. A bundle of the launcher's files names them as they lie on the card, the others as the disc has them
+static bool AddBundleOps(InstallOp* ops, u32& made, u32 opCount, const char* stored, u16 source, bool isLaunchers) {
+    const s32 fd = Storage::Open(stored, false);
+    if(fd < 0) return false;
+    alignas(0x20) BundleHeader header;
+    bool isRight = Storage::Read(fd, &header, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1;
+    for(u32 i = 0; isRight && i < header.count; ++i) {
+        alignas(0x20) BundleEntry entry;
+        if(made >= opCount || Storage::Read(fd, &entry, sizeof(BundleEntry)) != sizeof(BundleEntry)) {
+            isRight = false;
+            break;
+        }
+        entry.path[sizeof(entry.path) - 1] = '\0';
+        InstallOp& op = ops[made++];
+        if(isLaunchers) isRight = entry.path[0] == '/' && snprintf(op.target, sizeof(op.target), "%s", entry.path) < static_cast<int>(sizeof(op.target));
+        else isRight = GetCardPath(op.target, sizeof(op.target), entry.path);
+        const bool isGone = (entry.flags & 1) != 0;
+        op.source = isGone ? installNoSource : source;
+        op.flags = isGone ? INSTALL_DELETE : 0;
+        op.offset = isGone ? 0 : entry.offset;
+        op.size = isGone ? 0 : entry.size;
+    }
+    Storage::Close(fd);
+    return isRight;
+}
+
+//The op with this target becomes the last one
+static void MoveLast(InstallOp* ops, u32 count, const char* target) {
+    for(u32 i = 0; i + 1 < count; ++i) {
+        if(strcmp(ops[i].target, target) != 0) continue;
+        InstallOp moved;
+        memcpy(&moved, &ops[i], sizeof(InstallOp));
+        for(u32 j = i; j + 1 < count; ++j) memcpy(&ops[j], &ops[j + 1], sizeof(InstallOp));
+        memcpy(&ops[count - 1], &moved, sizeof(InstallOp));
+        return;
+    }
+}
+
+//Whether the card has room for what is still to come and for the files that the launcher takes out of the bundles before it replaces anything. Without
+//an answer about the card: yes
+static bool HasRoom(const List& list) {
+    spaceNeededKb = spaceFreeKb = 0;
+    const s32 freeKb = Storage::GetFreeKb();
+    if(freeKb < 0) return true;
+    u32 kb = GetNeeded(list, true) / 1024 + 2048;
+    for(u32 i = 0; i < list.count; ++i) if(IsTaken(list.files[i]) && IsBundle(list.files[i])) kb += list.files[i].size / 1024;
+    if(static_cast<u32>(freeKb) >= kb) return true;
+    spaceNeededKb = kb;
+    spaceFreeKb = freeKb;
+    OS::Report("Pulsar: update: the card has %d KB free, the update takes %d KB\n", freeKb, kb);
+    return false;
+}
+
+//The download's end the launcher's way: every file stored as always, then no State but the list of what the launcher is to do with them. sources: room for
+//InstallHeader::maxSources of them
+static Client::DownloadState StoreInstall(DownloadWork& work, const List& list, InstallSource* sources) {
+    if(list.count > listFilesMax) return Client::DOWNLOAD_NOANSWER;
+    { //the names of all files, noted before any is made (Storage::Note), a batch a write
+        static const u32 batch = 32;
+        char names[batch][16];
+        const char* noted[batch];
+        u32 count = 0;
+        for(u32 i = 0; i < list.count; ++i) {
+            if(!IsTaken(list.files[i])) continue;
+            GetStoredName(names[count], list.files[i].sha256);
+            noted[count] = names[count];
+            if(++count < batch) continue;
+            Storage::Note(noted, count);
+            count = 0;
+        }
+        if(count != 0) Storage::Note(noted, count);
+    }
+
+    u16 sourceOf[listFilesMax]; //each taken file's stored one
+    u8 uses[InstallHeader::maxSources]; //by how many ops: 1 lets the launcher move the file itself
+    u32 sourceCount = 0, opCount = 0;
+    memset(uses, 0, sizeof(uses));
+    for(u32 i = 0; i < list.count; ++i) {
+        const ListFile& file = list.files[i];
+        sourceOf[i] = installNoSource;
+        if(!IsTaken(file)) continue;
+        StoredFile stored;
+        const Client::DownloadState ret = StoreFile(work, file, stored);
+        if(ret != Client::DOWNLOAD_DONE) return ret;
+        u32 s = 0;
+        while(s < sourceCount && strncmp(sources[s].name, stored.stored, sizeof(stored.stored)) != 0) ++s;
+        if(s == sourceCount) {
+            if(sourceCount == InstallHeader::maxSources) return Client::DOWNLOAD_NOANSWER;
+            memset(&sources[s], 0, sizeof(InstallSource));
+            strncpy(sources[s].name, stored.stored, sizeof(sources[s].name) - 1);
+            sources[s].size = file.size;
+            ++sourceCount;
+        }
+        sourceOf[i] = static_cast<u16>(s);
+        if(IsBundle(file)) {
+            const u32 count = CountBundleFiles(stored.stored);
+            if(count == 0 || count > InstallHeader::maxOps) return Client::DOWNLOAD_NOANSWER;
+            opCount += count;
+            uses[s] = 2;
+        }
+        else {
+            ++opCount;
+            if(uses[s] < 2) ++uses[s];
+        }
+    }
+    if(opCount == 0 || opCount > InstallHeader::maxOps) return Client::DOWNLOAD_NOANSWER;
+
+    const u32 size = sizeof(InstallHeader) + sourceCount * sizeof(InstallSource) + opCount * sizeof(InstallOp);
+    const u32 blockSize = nw4r::ut::RoundUp(size, 0x20);
+    u8* block = static_cast<u8*>(RKNetSOAlloc(0, blockSize));
+    if(block == nullptr) return Client::DOWNLOAD_NOSPACE;
+    memset(block, 0, blockSize);
+    InstallHeader& head = *reinterpret_cast<InstallHeader*>(block);
+    InstallSource* listSources = reinterpret_cast<InstallSource*>(block + sizeof(InstallHeader));
+    InstallOp* ops = reinterpret_cast<InstallOp*>(listSources + sourceCount);
+    memcpy(listSources, sources, sourceCount * sizeof(InstallSource));
+
+    u32 made = 0;
+    bool isRight = true;
+    for(u32 i = 0; isRight && i < list.count; ++i) {
+        if(sourceOf[i] == installNoSource) continue;
+        const ListFile& file = list.files[i];
+        const bool isLaunchers = file.region == launcherRegion;
+        if(IsBundle(file)) isRight = AddBundleOps(ops, made, opCount, sources[sourceOf[i]].name, sourceOf[i], isLaunchers);
+        else if(isLaunchers || made >= opCount) isRight = false; //(the launcher's files only come in bundles: their paths are longer than a list entry's)
+        else {
+            char path[sizeof(file.path) + 1];
+            memcpy(path, file.path, sizeof(file.path));
+            path[sizeof(file.path)] = '\0';
+            InstallOp& op = ops[made++];
+            isRight = GetCardPath(op.target, sizeof(op.target), path);
+            op.source = sourceOf[i];
+            op.flags = uses[sourceOf[i]] == 1 ? INSTALL_WHOLE : 0;
+            op.offset = 0;
+            op.size = file.size;
+        }
+    }
+    Client::DownloadState ret = Client::DOWNLOAD_NOANSWER; //a list that this can't make an install of: announce.ps1 doesn't make such
+    if(isRight && made == opCount) {
+        //the two files that say which beta the pack is change last, right after each other
+        MoveLast(ops, opCount, PUL_PACK_FOLDER "/Binaries/CodeR.pul");
+        MoveLast(ops, opCount, PUL_PACK_FOLDER "/Binaries/Version.txt");
+        head.magic = InstallHeader::goodMagic;
+        head.version = 1;
+        head.number = work.root.number;
+        head.base = Storage::GetPackVersion();
+        memcpy(head.name, work.root.name, sizeof(head.name));
+        head.sourceCount = static_cast<u16>(sourceCount);
+        head.opCount = static_cast<u16>(opCount);
+        head.totalSize = size;
+        SHA256Context sha;
+        SHA256Init(&sha);
+        SHA256Update(&sha, block + installHashStart, size - installHashStart);
+        memcpy(head.hash, SHA256Final(&sha), SHA256_DIGEST_SIZE);
+
+        //written, and read once more: a card can lose what it was given
+        ret = Client::DOWNLOAD_NOSPACE;
+        if(Storage::WriteInstall(block, size)) {
+            const s32 fd = Storage::Open(installFile, false);
+            bool isSame = fd >= 0;
+            for(u32 at = 0; isSame && at < size;) {
+                const u32 chunk = Min(size - at, tcpChunk);
+                isSame = Storage::Read(fd, ring, chunk) == static_cast<s32>(chunk) && memcmp(ring, block + at, chunk) == 0;
+                at += chunk;
+            }
+            if(fd >= 0) Storage::Close(fd);
+            if(isSame) ret = Client::DOWNLOAD_DONE;
+            else Storage::Delete(installFile);
+        }
+    }
+    RKNetSOFree(0, block, blockSize);
+    if(ret != Client::DOWNLOAD_DONE) return ret;
+    Storage::CleanUp();
+    downloadedNumber = work.root.number;
+    OS::Report("Pulsar: update: %s is ready for the launcher to install (%d files from %d stored ones)\n", work.root.name, opCount, sourceCount);
+    return Client::DOWNLOAD_DONE;
+}
+
 static Client::DownloadState Download(DownloadWork& work) {
-    if(!Ask(work, MESSAGE_ROOT, &ReadRoot) || !IsRightRelease(work.root)) return Client::DOWNLOAD_NOANSWER;
+    if(!Ask(work, MESSAGE_ROOT, &ReadRoot) || !IsReleaseOfNewest(work.root)) return Client::DOWNLOAD_NOANSWER;
+    const bool isRight = IsRightRelease(work.root);
+    if(!isRight && !Storage::CanInstall()) return Client::DOWNLOAD_NOANSWER;
     if(!Storage::MakeFolder()) return Client::DOWNLOAD_NOSPACE;
     const u32 listSize = work.root.listSize;
-    const u32 bufferSize = ringParts * partSize + nw4r::ut::RoundUp(listSize, 0x20) + sizeof(State);
+    const u32 sourcesSize = Storage::CanInstall() ? InstallHeader::maxSources * sizeof(InstallSource) : 0;
+    const u32 bufferSize = ringParts * partSize + nw4r::ut::RoundUp(listSize, 0x20) + sizeof(State) + sourcesSize;
     ring = static_cast<u8*>(RKNetSOAlloc(0, bufferSize));
     if(ring == nullptr) return Client::DOWNLOAD_NOSPACE;
     List* list = reinterpret_cast<List*>(ring + ringParts * partSize);
-    State* state = reinterpret_cast<State*>(ring + bufferSize - sizeof(State));
+    State* state = reinterpret_cast<State*>(ring + ringParts * partSize + nw4r::ut::RoundUp(listSize, 0x20));
+    InstallSource* sources = reinterpret_cast<InstallSource*>(reinterpret_cast<u8*>(state) + sizeof(State));
     Transfer transfer;
     SHA256Init(&transfer.sha);
     transfer.done = 0;
@@ -906,10 +1150,12 @@ static Client::DownloadState Download(DownloadWork& work) {
     downloadDone = downloadMoved = movedTcp = movedUdp = 0; //the list doesn't count
     downloadStart = GetMs();
     if(ret == Client::DOWNLOAD_DONE) {
-        if(!IsList(*list, listSize, work.root.number)) ret = Client::DOWNLOAD_NOANSWER;
+        isInstall = IsList(*list, listSize, work.root.number) && CanInstallFrom(*list);
+        if(!IsList(*list, listSize, work.root.number) || (!isInstall && !isRight)) ret = Client::DOWNLOAD_NOANSWER;
         else {
             downloadTotal = GetNeeded(*list, true); //what comes over the network: as the window said before (Measure)
-            ret = StoreFiles(work, *list, *state);
+            if(isInstall && !HasRoom(*list)) ret = Client::DOWNLOAD_NOSPACE;
+            else ret = isInstall ? StoreInstall(work, *list, sources) : StoreFiles(work, *list, *state);
         }
     }
     if(ret == Client::DOWNLOAD_DONE) NoteSpeed();
@@ -919,8 +1165,9 @@ static Client::DownloadState Download(DownloadWork& work) {
     return ret;
 }
 
-//What this pack still needs of the release and about how long that takes, from its list (TCP if it can, which says which way the download goes)
-static void Measure(DownloadWork& work) {
+//What this pack still needs of the release and about how long that takes, from its list (TCP if it can, which says which way the download goes). isRight:
+//the release can run on top of this pack; if not, the launcher's way is the only one, and the list says whether that goes
+static void Measure(DownloadWork& work, bool isRight) {
     const u32 listSize = work.root.listSize;
     const u32 bufferSize = nw4r::ut::RoundUp(listSize, 0x20);
     List* list = static_cast<List*>(RKNetSOAlloc(0, bufferSize));
@@ -929,9 +1176,14 @@ static void Measure(DownloadWork& work) {
     SHA256Init(&transfer.sha);
     transfer.done = 0;
     if(GetFile(work, work.root.listHash, listSize, reinterpret_cast<u8*>(list), -1, transfer) == Client::DOWNLOAD_DONE && IsList(*list, listSize, work.root.number)) {
-        news.neededSize = GetNeeded(*list, true);
-        news.seconds = GuessSeconds(news.neededSize, work.tcp >= 0);
-        OS::Report("Pulsar: update: %d of %d KB to download, about %d s\n", news.neededSize / 1024, news.downloadSize / 1024, news.seconds);
+        isInstall = CanInstallFrom(*list);
+        if(isInstall || isRight) {
+            news.isInstall = isInstall;
+            if(isInstall) news.downloadSize = GetNeeded(*list, false);
+            news.neededSize = GetNeeded(*list, true);
+            news.seconds = GuessSeconds(news.neededSize, work.tcp >= 0);
+            OS::Report("Pulsar: update: %d of %d KB to download, about %d s%s\n", news.neededSize / 1024, news.downloadSize / 1024, news.seconds, isInstall ? ", for the launcher to install" : "");
+        }
     }
     CloseTcp(work);
     RKNetSOFree(0, list, bufferSize);
@@ -942,9 +1194,11 @@ static void Check(DownloadWork& work) {
     hasAnswer = true;
     if(newNumber == 0) return;
     news.downloadSize = news.neededSize = news.seconds = 0;
-    if(Storage::IsPossible() && Ask(work, MESSAGE_ROOT, &ReadRoot) && IsRightRelease(work.root)) {
-        news.downloadSize = news.neededSize = work.root.bytes[GetRegionIndex()];
-        Measure(work);
+    news.isInstall = false;
+    if(Storage::IsPossible() && Ask(work, MESSAGE_ROOT, &ReadRoot) && IsReleaseOfNewest(work.root)) {
+        const bool isRight = IsRightRelease(work.root);
+        if(isRight) news.downloadSize = news.neededSize = work.root.bytes[GetRegionIndex()];
+        if(isRight || Storage::CanInstall()) Measure(work, isRight); //(a beta that can't run on top of this pack: perhaps the launcher can install it)
     }
     //what changed in the betas in between, newest first, 20 questions at most (not every beta is announced). A server from before PAST doesn't answer
     //the first one: then a second (one question, no second try: a lost answer is a page less), and no more. In Dolphin that second is several
@@ -1167,6 +1421,7 @@ Client::OlderNote Client::GetOlder(u32 index) {
 
 bool Client::StartDownload() {
     downloadDone = downloadMoved = 0;
+    spaceNeededKb = spaceFreeKb = 0;
     downloadTotal = news.neededSize != 0 ? news.neededSize : news.downloadSize;
     downloadStart = GetMs();
     downloadState = DOWNLOAD_RUNNING;
@@ -1191,6 +1446,12 @@ u32 Client::GetSecondsLeft() {
     const u32 done = downloadDone, total = downloadTotal;
     if(rate == 0 || total <= done) return 0;
     return 1 + (total - done) / rate / 1000;
+}
+
+bool Client::GetSpace(u32& neededKb, u32& freeKb) {
+    neededKb = spaceNeededKb;
+    freeKb = spaceFreeKb;
+    return neededKb != 0;
 }
 
 bool Client::IsBusy() { return job != JOB_NONE; }

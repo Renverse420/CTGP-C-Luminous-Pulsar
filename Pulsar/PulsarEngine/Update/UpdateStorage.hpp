@@ -17,6 +17,25 @@ have several bundles, any file under /~update/, also with big files: those that 
 */
 namespace Pulsar {
 namespace Update {
+
+//A bundle of files (announce.ps1 makes them): this header, its entries, then each file at its offset, 0x20-aligned, with zeros between them. Big-endian, as
+//the console. From Beta 102 to 111 one, of the small files; since Beta 112 several, also with big ones: those of the files that each beta brought, 64 MB at most (placeSize)
+struct BundleHeader {
+    static const u32 goodMagic = 0x4C555042; //'LUPB'
+    u32 magic;
+    u32 version; //1
+    u32 count;
+    u32 zero[5];
+}; //0x20
+struct BundleEntry {
+    char path[0x50]; //on the disc: "/Experts/380_150.rkg" (in a bundle of the launcher's files, region 'L': on the card, "/LumReduxBETA/Binaries/CodeR.pul")
+    u32 offset; //in the bundle
+    u32 size;
+    u32 flags; //1: gone
+    u32 zero;
+}; //0x60
+static const char bundleFolder[] = "/~update/"; //a bundle's place in a release's list and in the State, no path of a disc: bundle.pul (Beta 102 to 111), b<beta>.pul...
+
 class Storage {
 public:
     static bool IsPossible(); //the loader knows updates, the pack has a version, and there is a place to write to
@@ -45,6 +64,13 @@ public:
     static void Note(const char* const* names, u32 count); //several at once
     static bool Use(const State& state, State& buffer); //its files are all there: the loader takes it from the next start on
     static void CleanUp(); //deletes the files that no update has any more
+
+    //An update that the launcher installs into the pack's folder (UpdateInstall.hpp)
+    static bool CanInstall(); //the launcher is one that does, and this folder is on its card
+    static s32 GetFreeKb(); //the card's free space; -1: nobody can tell (Riivolution, Dolphin, an older launcher)
+    static bool WriteInstall(const void* list, u32 size); //the finished list: the launcher takes it at the next start
+    static u32 GetInstallResult(char* name, u32 nameSize); //what the launcher said about the last install (an InstallResult, 0: nothing) and the beta's name
+    static void ForgetInstallResult(); //said once
 
     static void Forget(); //the update that didn't start
     static void SetMainMenuReached(); //the update in use is good (Reached)

@@ -64,7 +64,8 @@ private:
         VIEW_RESTART,
         VIEW_RESTARTING,
         VIEW_QR,
-        VIEW_CHANGELOG
+        VIEW_CHANGELOG,
+        VIEW_INSTALLNOTE //what the launcher said about an install that didn't happen or was undone (UpdateInstall.hpp)
     };
     void Show(View view);
     void StartCheck();
@@ -82,6 +83,9 @@ private:
     void SetPageButtons(PageButtonPlaces places);
     void TurnPage(bool isOlder);
     void ShowQR(bool isShown); //the QR code of the news' link, made the first time
+    void LoadBar(u32 firstControl, EGG::Heap* heap); //the download's progress bar: two controls
+    void SetBar(u32 done, u32 total);
+    void HideBar();
     void FreeQR();
     bool HasChangelogButton() const; //the second button opens the changelog
     void SetChangelogShown(bool isShown);
@@ -97,6 +101,7 @@ private:
     PushButtonScaleFade buttons[2];
     PushButtonScaleFade pageButtons[2]; //newer, older: buttonId 2 and 3
     LayoutUIControl qr; //TeamMii's: its picture "chara" gets the code's texture
+    LayoutUIControl bar[2]; //the same control twice more, each with a texture made here: the bar's frame, and what fills it
     Changelog changelog;
     PtmfHolder_2A<UpdatePage, void, PushButton&, u32> onButtonClickHandler;
     PtmfHolder_1A<UpdatePage, void, u32> onBackPressHandler;
@@ -113,10 +118,12 @@ private:
     bool isRestartWanted;
     bool isLeaving; //My Stuff's Restart Later: as soon as the reading is over
     bool hasQRPane;
+    bool hasBar;
     u8* qrTexture; //from the network heap, while the QR view is up
     u32 qrTextureSize;
     float windowY; //the window's own place
     static bool isNoStartTold;
+    static bool isInstallNoteTold;
     static bool isCheckWanted; //by the one who opens this page now
     static bool isChangelogWanted; //the same
     static bool isMyStuffWanted; //the same, for My Stuff

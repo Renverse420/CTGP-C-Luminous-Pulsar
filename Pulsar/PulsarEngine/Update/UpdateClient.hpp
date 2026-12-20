@@ -49,6 +49,7 @@ public:
         u32 downloadSize; //0: this pack can't download it; else the release's bytes for this disc
         u32 neededSize; //what this pack still needs of it: without what its disc has and what is stored already
         u32 seconds; //about how long that takes, 0: not known
+        bool isInstall; //the launcher puts it into the pack's folder after the restart (UpdateInstall.hpp); else it runs on top of the pack
     };
 
     //What changed in the betas between this one and the newest, newest first (djserver.py's PAST, since Beta 103): the window shows each on a page of
@@ -91,6 +92,7 @@ public:
     static void StopDownload(); //it takes a moment: then the state is DOWNLOAD_STOPPED
     static DownloadState GetDownload(u32& done, u32& total); //bytes
     static u32 GetSecondsLeft(); //of the download that runs, from its speed so far; 0: not known yet
+    static bool GetSpace(u32& neededKb, u32& freeKb); //after DOWNLOAD_NOSPACE: true if it was the SD card that is too full, with how much it takes and has
     static bool IsBusy(); //a thread of this is running
 
     static void Stop(); //the game's network thread, before it starts the network: waits until this has closed it
