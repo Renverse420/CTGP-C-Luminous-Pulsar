@@ -35,12 +35,13 @@ $packs = @{
         FirstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
         FirstWithNewFiles = 102 # the first beta whose code serves new files and the bundle: only a release of it or a later one may have them
         FirstWithPacks = 112 # the first whose code serves any /~update/ bundle, and whose games skip what their pack has (Get-Packing)
-        Skip = $null }
+        Skip = '^(apps/LuminousLauncher|LuminousLauncher)/' } # the Luminous Launcher, in the beta zips since Beta 128 (make-beta-zip.ps1): no game reads it from the disc
     Classic = @{ Title = 'CTGP Classic'; Id = 0x29C; Folder = 'ctgpclassicB'; Betas = (Join-Path $env:USERPROFILE 'Desktop\CLASSIC\User\Load\Riivolution')
         Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
         FirstWithDownload = 1; FirstWithNewFiles = 1 # every v5 beta has the loader and the code for both
         FirstWithPacks = 14 # v5 Beta 14 has Luminous Beta 112's UpdateStorage.cpp (any /~update/ bundle) and UpdateClient.cpp (Since); Betas 1-13 only knew the one bundle
-        Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$' } # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8
+        # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8. And the CTGP Classic Launcher, in the zips since v5 Beta 30
+        Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$|^(apps/CTGPClassicLauncher|CTGPClassicLauncher)/' }
 }
 if (-not $Pack) {
     ''; 'Which pack?'; '  1 = Luminous Redux'; '  2 = CTGP Classic'
