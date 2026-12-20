@@ -3,6 +3,8 @@
 #include <core/rvl/ipc/ipc.hpp>
 #include <core/rvl/devfs/isfs.hpp>
 #include <core/nw4r/ut/Misc.hpp>
+#include <core/egg/mem/Heap.hpp>
+#include <core/RK/RKSystem.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <PulsarSystem.hpp>
@@ -300,8 +302,11 @@ struct Served {
     u32 place; //where ReadPlace finds it; 0: gone, the game is told that there is no such file
     u32 size;
 }; //0x10
+//From the system heap, one for each file of the update in use: none without an update (until Beta 122 a table of 512, 8 KB of the code's own memory on
+//every console, downloaded beta or not)
 static const u32 maxServed = 512;
-static Served served[maxServed];
+static Served* served = nullptr;
+static u32 servedMax = 0;
 static u32 servedCount = 0;
 static u32 byPathCount = 0; //the new and the gone ones: without them DVD::ConvertPathToEntryNum has nothing to ask
 static const s32 virtualEntry = 0x7FFF0000; //a new file's entry number: virtualEntry + its index in served, far above any disc's (DVD::FastOpen refuses those)
@@ -337,7 +342,7 @@ static u32 Hash(const char* path) {
 }
 
 static void AddServed(const char* path, u32 place, u32 size) {
-    if(servedCount >= maxServed) return;
+    if(servedCount >= servedMax) return;
     Served& file = served[servedCount];
     file.entryNum = MyStuff::GetEntryNumWithout(path); //the disc's own file: one of the player's (My Stuff) takes the place of the update's as of the pack's
     file.pathHash = Hash(path);
@@ -494,11 +499,31 @@ kmRuntimeUse(0x8015e2bc); //DVD::Open
 kmRuntimeUse(0x8015e7fc); //DVD::ReadAsyncPrio's and DVD::ReadPrio's call of DVD::ReadAbsAsyncPrio
 kmRuntimeUse(0x8015e8dc);
 
-//Runs when the loader has put the code in place: before the game opens its first file
+//How many files a bundle has for the game: its header alone
+static u32 CountBundle(const StoredFile& stored) {
+    const s32 fd = Storage::Open(stored.stored, false);
+    if(fd < 0) return 0;
+    alignas(0x20) BundleHeader header;
+    u32 count = 0;
+    if(IOS::Read(fd, &header, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) count = header.count;
+    IOS::Close(fd);
+    return count < maxServed ? count : maxServed;
+}
+
+//Runs when the loader has put the code in place: before the game opens its first file (and before the game's module is linked: the system heap, which the
+//loader has just taken this code's memory from, is main.dol's)
 struct Starter {
     Starter() {
         const State* state = Storage::GetActive();
         if(state == nullptr) return;
+        u32 count = 0;
+        for(u32 i = 0; i < state->fileCount; ++i) {
+            const StoredFile& file = state->files[i];
+            count += strncmp(file.path, bundleFolder, sizeof(bundleFolder) - 1) == 0 ? CountBundle(file) : 1;
+        }
+        if(count > maxServed) count = maxServed;
+        if(count != 0) served = static_cast<Served*>(EGG::Heap::alloc(count * sizeof(Served), 4, RKSystem::mInstance.EGGSystem));
+        if(served != nullptr) servedMax = count;
         for(u32 i = 0; i < state->fileCount; ++i) {
             const StoredFile& file = state->files[i];
             if(strncmp(file.path, bundleFolder, sizeof(bundleFolder) - 1) == 0) AddBundle(file, firstPlace + i * placeSize);

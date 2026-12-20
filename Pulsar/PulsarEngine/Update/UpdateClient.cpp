@@ -4,6 +4,8 @@
 #include <core/rvl/ipc/ipc.hpp>
 #include <core/rvl/NET/NETDigest.hpp>
 #include <core/egg/Thread.hpp>
+#include <core/egg/mem/Heap.hpp>
+#include <core/RK/RKSystem.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <Network/RSA.hpp>
@@ -229,6 +231,14 @@ struct DownloadWork : Work {
         bool isTwice; //then its answer says nothing about how long answers take
     };
     Asked asked[ringParts];
+    //A check's: what changed in the betas between this one and the newest (ReadPast). Here while the thread runs; when it has ended, the main thread moves
+    //them into a block of their own size (KeepOlder)
+    struct Note {
+        char name[Client::nameMax + 1];
+        char text[Client::longTextMax + 1];
+    };
+    Note older[Client::maxOlder];
+    u32 olderCount;
 };
 
 enum Job {
@@ -257,8 +267,14 @@ static u32 ownNumber = 0;
 static u32 newNumber = 0;
 static volatile u32 downloadedNumber = 0;
 static Client::News news;
-static Client::Note older[Client::maxOlder]; //the betas between this one and the newest, newest first
-static u32 olderCount = 0;
+//The betas between this one and the newest, newest first: one block of the system heap, as long as their names and texts are, and none when the last check
+//brought none (until Beta 122 nine notes of 622 bytes here and nine more in the window's page: 11 KB of the code's own memory on every console)
+struct OlderBlock {
+    u32 count;
+    Client::OlderNote notes[1]; //count of them, then their texts
+};
+static OlderBlock* olderBlock = nullptr;
+static u32 olderCount = 0; //those of olderBlock that came with the news
 static u32 askedNumber = 0; //the beta PAST asks about
 
 static volatile Client::DownloadState downloadState = Client::DOWNLOAD_NONE;
@@ -413,8 +429,9 @@ static bool ReadPast(Work& work, const Header& answer) {
     u32 number;
     char name[Client::nameMax + 1], text[Client::longTextMax + 1], link[Client::linkMax + 1];
     if(!ReadAnnouncement(work, answer, number, name, text, link) || number != askedNumber) return false;
-    if(olderCount < Client::maxOlder) {
-        Client::Note& note = older[olderCount++];
+    DownloadWork& check = static_cast<DownloadWork&>(work);
+    if(check.olderCount < Client::maxOlder) {
+        DownloadWork::Note& note = check.older[check.olderCount++];
         strcpy(note.name, name);
         strcpy(note.text, text);
     }
@@ -921,7 +938,6 @@ static void Measure(DownloadWork& work) {
 }
 
 static void Check(DownloadWork& work) {
-    olderCount = 0;
     if(!Ask(work, MESSAGE_ASK, &ReadNews, 6000, 1, formatWanted)) return;
     hasAnswer = true;
     if(newNumber == 0) return;
@@ -933,11 +949,11 @@ static void Check(DownloadWork& work) {
     //what changed in the betas in between, newest first, 20 questions at most (not every beta is announced). A server from before PAST doesn't answer
     //the first one: then a second (one question, no second try: a lost answer is a page less), and no more. In Dolphin that second is several
     //(its network waits in real time), a reason to have the server answer PAST
-    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && olderCount < Client::maxOlder && asked < 20 && !isStopAsked; --number, ++asked) {
+    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && work.olderCount < Client::maxOlder && asked < 20 && !isStopAsked; --number, ++asked) {
         askedNumber = number;
         if(!Ask(work, MESSAGE_PAST, &ReadPast, 1000, 2, number, formatWanted)) break;
     }
-    if(olderCount != 0) OS::Report("Pulsar: update: what changed in %d betas before it\n", olderCount);
+    if(work.olderCount != 0) OS::Report("Pulsar: update: what changed in %d betas before it\n", work.olderCount);
     if(!isStopAsked) hasNews = true;
     else hasAnswer = false; //again when the player is back
 }
@@ -988,6 +1004,7 @@ static void Talk(Work& work, const char* host, u16 port) {
 static void* Run(void* arg) {
     Work& work = *static_cast<Work*>(arg);
     work.tcp = -1;
+    static_cast<DownloadWork&>(work).olderCount = 0;
     if(job == JOB_CHECK) Storage::LogStart(ownNumber);
     const char* host;
     u16 port;
@@ -1014,14 +1031,50 @@ static void* Run(void* arg) {
     return nullptr;
 }
 
-//Waits for the thread's end and gives its memory back. Both threads that do it can come at the same time: only one gets the block
-static void Collect() {
+//The notes of the betas in between that an answered check brought, out of its work memory into a block of their size; without any, the block of the check
+//before goes. Main thread only: the system heap is not safe on two threads
+static void KeepOlder(const DownloadWork& check) {
+    EGG::Heap* heap = RKSystem::mInstance.EGGSystem;
+    olderCount = 0;
+    if(olderBlock != nullptr) {
+        EGG::Heap::free(olderBlock, heap);
+        olderBlock = nullptr;
+    }
+    const u32 count = check.olderCount <= Client::maxOlder ? check.olderCount : 0;
+    if(count == 0) return;
+    u32 size = sizeof(u32) + count * sizeof(Client::OlderNote);
+    for(u32 i = 0; i < count; ++i) size += strlen(check.older[i].name) + strlen(check.older[i].text) + 2;
+    OlderBlock* block = static_cast<OlderBlock*>(EGG::Heap::alloc(size, 4, heap));
+    if(block == nullptr) return; //then the newest beta's notes alone
+    char* text = reinterpret_cast<char*>(&block->notes[count]);
+    for(u32 i = 0; i < count; ++i) {
+        block->notes[i].name = text;
+        strcpy(text, check.older[i].name);
+        text += strlen(text) + 1;
+        block->notes[i].text = text;
+        strcpy(text, check.older[i].text);
+        text += strlen(text) + 1;
+    }
+    block->count = count;
+    olderBlock = block;
+    olderCount = count;
+}
+
+//Waits for the thread's end and gives its memory back. Both threads that do it can come at the same time: only one gets the block. The game's network
+//thread (Stop) can't take a check's notes over: without any the answer stands, with some the check is asked again when the player is back, as one it stopped
+static void Collect(bool isMainThread) {
     const int level = OS::DisableInterrupts();
     Work* ended = work;
     work = nullptr;
     OS::RestoreInterrupts(level);
     if(ended == nullptr) return;
     OSJoinThread(&ended->thread, nullptr);
+    if(job == JOB_CHECK && hasAnswer) {
+        const DownloadWork& check = *static_cast<const DownloadWork*>(ended);
+        if(isMainThread) KeepOlder(check);
+        else if(check.olderCount == 0) olderCount = 0;
+        else hasAnswer = hasNews = false;
+    }
     RKNetSOFree(0, ended, workSize);
     if(job == JOB_CHECK) checkState = hasAnswer ? CHECK_OVER : isByHand ? stateBefore : isStopAsked ? CHECK_WAITING : CHECK_OVER;
     job = JOB_NONE;
@@ -1054,7 +1107,7 @@ bool Client::GetOwnName(wchar_t* name) {
 u32 Client::GetOwnNumber() { return ReadOwnVersion() ? ownNumber : 0; }
 
 void Client::Update() {
-    if(job != JOB_NONE && isFinished) Collect();
+    if(job != JOB_NONE && isFinished) Collect(true);
 }
 
 void Client::CheckOnce() {
@@ -1087,7 +1140,7 @@ bool Client::IsDownloaded() { return downloadState == DOWNLOAD_DONE && newNumber
 void Client::Stop() {
     if(work == nullptr) return;
     isStopAsked = true;
-    Collect();
+    Collect(false);
 }
 
 //RKNet::Controller::MainLoop's first call, on the game's network thread, which starts when the player goes online
@@ -1104,9 +1157,13 @@ const Client::News* Client::GetNews() {
 
 void Client::SetNewsShown() { hasNews = false; }
 
-u32 Client::GetOlderCount() { return olderCount; }
+u32 Client::GetOlderCount() { return olderBlock == nullptr ? 0 : olderCount; }
 
-const Client::Note& Client::GetOlder(u32 index) { return older[index < Client::maxOlder ? index : 0]; }
+Client::OlderNote Client::GetOlder(u32 index) {
+    if(olderBlock != nullptr && index < olderCount) return olderBlock->notes[index];
+    const OlderNote none = { "", "" };
+    return none;
+}
 
 bool Client::StartDownload() {
     downloadDone = downloadMoved = 0;

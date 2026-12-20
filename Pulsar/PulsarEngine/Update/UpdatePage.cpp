@@ -262,11 +262,11 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
 }
 
 static Client::News shown; //what the window was opened with: GetNews only has it until it is marked as shown
-static Client::Note shownOlder[Client::maxOlder]; //and what changed in the betas before it that the player missed
-static u32 shownOlderCount = 0;
+static u32 shownOlderCount = 0; //and of the betas before it that the player missed: their notes are the client's (Client::GetOlder), which keeps them until
+//the next check has ended; no check runs while the window shows them
 
 //The news' pages: each beta's notes, the newest beta's first, in pages of Client::pageLines lines (since Beta 112 a beta can have several)
-static const char* GetNotes(u32 beta) { return beta == 0 ? shown.text : shownOlder[beta - 1].text; }
+static const char* GetNotes(u32 beta) { return beta == 0 ? shown.text : Client::GetOlder(beta - 1).text; }
 
 static u32 CountPages(const char* text) {
     u32 lines = 1;
@@ -346,7 +346,7 @@ void UpdatePage::ShowNotes() {
     const u32 page = this->notePage < pages ? this->notePage : 0;
     u32 beta = 0, first = 0; //the beta of the page, and its first page
     while(beta < shownOlderCount && first + CountPages(GetNotes(beta)) <= page) first += CountPages(GetNotes(beta++));
-    Widen(pageName, beta == 0 ? shown.name : shownOlder[beta - 1].name);
+    Widen(pageName, beta == 0 ? shown.name : Client::GetOlder(beta - 1).name);
     WidenPage(text, GetNotes(beta), page - first, Client::textMax);
     info.intToPass[0] = page + 1;
     info.intToPass[1] = pages;
@@ -457,9 +457,10 @@ void UpdatePage::SetChangelogShown(bool isShown) {
     if(!this->isChangelog && this->changelogFrom == VIEW_NEWS) {
         newer[newerCount].name = shown.name;
         newer[newerCount++].text = shown.text;
-        for(u32 i = 0; i < shownOlderCount; ++i) {
-            newer[newerCount].name = shownOlder[i].name;
-            newer[newerCount++].text = shownOlder[i].text;
+        for(u32 i = 0; i < shownOlderCount && i < Client::GetOlderCount(); ++i) {
+            const Client::OlderNote note = Client::GetOlder(i);
+            newer[newerCount].name = note.name;
+            newer[newerCount++].text = note.text;
         }
     }
     this->changelog.Open(newer, newerCount);
@@ -505,7 +506,6 @@ void UpdatePage::Show(View view) {
     if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr && !this->isMyStuff) {
         shown = *news;
         shownOlderCount = Client::GetOlderCount();
-        for(u32 i = 0; i < shownOlderCount; ++i) shownOlder[i] = Client::GetOlder(i);
         this->notePage = 0;
         Client::SetNewsShown();
     }
