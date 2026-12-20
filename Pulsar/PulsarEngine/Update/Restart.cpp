@@ -9,6 +9,7 @@
 #include <Network/OnlineMode.hpp>
 #include <Update/UpdateStorage.hpp>
 #include <Update/Restart.hpp>
+#include <Launcher.hpp>
 
 extern "C" void OSSleepTicks(s64 ticks); //801aaca8
 extern "C" void WPADGetAddress(s32 channel, u8* address); //801bf694
@@ -58,6 +59,9 @@ void Restart::Prepare() {
     if(state != STATE_NONE && state != STATE_FAILED) return;
     state = STATE_FAILED;
     if(menuHeap == nullptr || *reinterpret_cast<const u8*>(0x80003184) != 0x80 || HasFailed()) return; //0x80: started as a disc. OS::Restart has another way for channels
+    //The launcher's part of the program (the jumps in the disc functions) wouldn't be in the one read from the disc, and its SD card functions would be left
+    //with files that Relaunch closes: by hand there
+    if(Launcher::IsThere()) return;
     const u16 locked = menuHeap->dameFlag; //a menu's heap refuses everybody once the menu is there, only so that nobody does it by mistake
     menuHeap->dameFlag = 0;
     const s32 left = menuHeap->getAllocatableSize(0x20);

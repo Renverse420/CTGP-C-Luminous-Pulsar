@@ -14,6 +14,7 @@
 #include <IO/MyStuff.hpp>
 #include <Update/Restart.hpp>
 #include <Update/UpdateStorage.hpp>
+#include <Launcher.hpp>
 
 //The network heap's two functions, behind its mutex: the other heaps are only safe on one thread (UpdateClient.cpp has more on it)
 extern "C" void* RKNetSOAlloc(u32 id, s32 size); //80658418, 0x20-aligned
@@ -44,6 +45,46 @@ const State* Storage::GetActive() {
 //---------------- the folder ----------------
 
 static bool IsRiivolution() { return Storage::GetHandoff()->device == DEVICE_RIIVOLUTION; }
+static bool IsLauncher() { return Storage::GetHandoff()->device == DEVICE_SD; }
+bool Storage::IsOnCard() { return IsRiivolution() || IsLauncher(); }
+
+//The launcher's SD card (Launcher.hpp): its functions want a FileStruct for each open file, and what they call a descriptor is that struct's address, which
+//as a number is negative. So Open hands out cardFd + a place in this table, and Read, Write, Seek and Close know those from IOS's own (small numbers)
+static const s32 cardFd = 0x1000;
+static const u32 cardFileCount = 8; //the download's, the log's, and the disc reads of several threads at once (ReadStored)
+static Launcher::FileStruct cardFiles[cardFileCount];
+static volatile bool isCardFileUsed[cardFileCount];
+
+static s32 OpenOnCard(const char* name, int flags) {
+    char path[IOS::ipcMaxPath];
+    snprintf(path, IOS::ipcMaxPath, PUL_UPDATE_FOLDER "/%s", name);
+    s32 place = -1;
+    const int level = OS::DisableInterrupts(); //any thread
+    for(u32 i = 0; i < cardFileCount && place < 0; ++i) {
+        if(isCardFileUsed[i]) continue;
+        isCardFileUsed[i] = true;
+        place = i;
+    }
+    OS::RestoreInterrupts(level);
+    if(place < 0) return -1;
+    if(Launcher::SD().Open(&cardFiles[place], path, flags) == -1) {
+        isCardFileUsed[place] = false;
+        return -1;
+    }
+    return cardFd + place;
+}
+
+static int GetCardFd(s32 fd) { return Launcher::GetFd(cardFiles[fd - cardFd]); }
+
+s32 Storage::Read(s32 fd, void* buffer, u32 size) { return fd >= cardFd ? Launcher::SD().Read(GetCardFd(fd), buffer, size) : IOS::Read(fd, buffer, size); }
+s32 Storage::Write(s32 fd, const void* buffer, u32 size) { return fd >= cardFd ? Launcher::SD().Write(GetCardFd(fd), buffer, size) : IOS::Write(fd, buffer, size); }
+s32 Storage::Seek(s32 fd, s32 offset, IOS::SeekType from) { return fd >= cardFd ? Launcher::SD().Seek(GetCardFd(fd), offset, from) : IOS::Seek(fd, offset, from); }
+s32 Storage::Close(s32 fd) {
+    if(fd < cardFd) return IOS::Close(fd);
+    const s32 ret = Launcher::SD().Close(GetCardFd(fd));
+    isCardFileUsed[fd - cardFd] = false;
+    return ret;
+}
 
 //IOS_Open without its first instruction, which is done here: some launchers hook it (IO::OpenFix does the same, but returns whatever is in r3)
 static asm s32 OpenFix(register const char* path, register u32 mode) {
@@ -52,7 +93,7 @@ static asm s32 OpenFix(register const char* path, register u32 mode) {
     b IOSOpen2nd
 }
 
-static void GetPath(char* path, const char* name, bool hasDevice) {
+static void GetPath(char* path, const char* name, bool hasDevice) { //(not the launcher's: OpenOnCard)
     const char* device = IsRiivolution() ? (hasDevice ? "file" : "") : "/shared2/Pulsar";
     snprintf(path, IOS::ipcMaxPath, "%s" PUL_UPDATE_FOLDER "/%s", device, name);
 }
@@ -70,6 +111,7 @@ static s32 AskRiivolution(RiivoIOCtlType what, const char* name) {
 }
 
 s32 Storage::Open(const char* name, bool isWriting) {
+    if(IsLauncher()) return OpenOnCard(name, isWriting ? Launcher::SD_READWRITE : Launcher::SD_READ);
     alignas(0x20) char path[IOS::ipcMaxPath];
     GetPath(path, name, true);
     const u32 mode = isWriting ? FILE_MODE_READ_WRITE : FILE_MODE_READ;
@@ -77,6 +119,7 @@ s32 Storage::Open(const char* name, bool isWriting) {
 }
 
 s32 Storage::Create(const char* name) {
+    if(IsLauncher()) return OpenOnCard(name, Launcher::SD_READWRITE | Launcher::SD_CREATE);
     if(IsRiivolution()) AskRiivolution(RIIVO_IOCTL_CREATEFILE, name);
     else {
         alignas(0x20) char path[IOS::ipcMaxPath];
@@ -87,6 +130,12 @@ s32 Storage::Create(const char* name) {
 }
 
 void Storage::Delete(const char* name) {
+    if(IsLauncher()) {
+        char path[IOS::ipcMaxPath];
+        snprintf(path, IOS::ipcMaxPath, PUL_UPDATE_FOLDER "/%s", name);
+        Launcher::SD().Delete(path);
+        return;
+    }
     if(IsRiivolution()) AskRiivolution(RIIVO_IOCTL_DELETE, name);
     else {
         alignas(0x20) char path[IOS::ipcMaxPath];
@@ -96,7 +145,8 @@ void Storage::Delete(const char* name) {
 }
 
 bool Storage::MakeFolder() {
-    if(IsRiivolution()) AskRiivolution(RIIVO_IOCTL_CREATEDIR, nullptr); //an error is fine: it can be there already
+    if(IsLauncher()) Launcher::SD().MakeFolder(PUL_UPDATE_FOLDER);
+    else if(IsRiivolution()) AskRiivolution(RIIVO_IOCTL_CREATEDIR, nullptr); //an error is fine: it can be there already
     else ISFS::CreateDir("/shared2/Pulsar" PUL_UPDATE_FOLDER, 0, IOS::MODE_READ_WRITE, IOS::MODE_READ_WRITE, IOS::MODE_READ_WRITE);
     alignas(0x20) u32 test[8];
     memset(test, 0, sizeof(test));
@@ -106,16 +156,16 @@ bool Storage::MakeFolder() {
 bool Storage::ReadWhole(const char* name, void* buffer, u32 size) {
     const s32 fd = Open(name, false);
     if(fd < 0) return false;
-    const s32 read = IOS::Read(fd, buffer, size);
-    IOS::Close(fd);
+    const s32 read = Storage::Read(fd, buffer, size);
+    Storage::Close(fd);
     return read == static_cast<s32>(size);
 }
 
 bool Storage::WriteWhole(const char* name, const void* buffer, u32 size) {
     const s32 fd = Create(name);
     if(fd < 0) return false;
-    const s32 written = IOS::Write(fd, buffer, size);
-    const s32 closed = IOS::Close(fd);
+    const s32 written = Storage::Write(fd, buffer, size);
+    const s32 closed = Storage::Close(fd);
     return written == static_cast<s32>(size) && closed >= 0;
 }
 
@@ -248,7 +298,7 @@ void Storage::LogStart(u32 running) {
     isLogged = true;
     const s32 notes = Open(notesFile, false);
     if(notes < 0) return; //nothing was ever downloaded
-    IOS::Close(notes);
+    Storage::Close(notes);
 
     static const s32 logMax = 0x2000; //about 90 starts, then it begins again
     State* state = static_cast<State*>(RKNetSOAlloc(0, sizeof(State)));
@@ -258,8 +308,8 @@ void Storage::LogStart(u32 running) {
     char stored[32], name[16];
     GetRegionName(name, "State", GetRegion());
     const s32 fd = Open(name, false);
-    const s32 size = fd < 0 ? fd : IOS::Read(fd, state, sizeof(State));
-    if(fd >= 0) IOS::Close(fd);
+    const s32 size = fd < 0 ? fd : Storage::Read(fd, state, sizeof(State));
+    if(fd >= 0) Storage::Close(fd);
     if(size < static_cast<s32>(State::headerSize) || state->magic != State::goodMagic) snprintf(stored, sizeof(stored), "nothing (%d)", size);
     else snprintf(stored, sizeof(stored), "%d for %d", state->number, state->base);
     RKNetSOFree(0, state, sizeof(State));
@@ -270,14 +320,14 @@ void Storage::LogStart(u32 running) {
     const int length = snprintf(line, sizeof(line), "%04d-%02d-%02d %02d:%02d pack %d, running %d%s, loader %d, stored %s, starts %d, reached %d\n", time.year, time.mon + 1, time.mday, time.hour,
         time.min, GetPackVersion(), running, Restart::IsRestarted() ? " (restarted)" : Restart::HasFailed() ? " (restart failed)" : "", GetHandoff()->status, stored, trial.starts, trial.reached);
     s32 log = Create("Log.txt");
-    if(log >= 0 && IOS::Seek(log, 0, IOS::SEEK_END) > logMax) {
-        IOS::Close(log);
+    if(log >= 0 && Storage::Seek(log, 0, IOS::SEEK_END) > logMax) {
+        Storage::Close(log);
         Delete("Log.txt");
         log = Create("Log.txt");
     }
     if(log < 0) return;
-    IOS::Write(log, line, length);
-    IOS::Close(log);
+    Storage::Write(log, line, length);
+    Storage::Close(log);
     OS::Report("Pulsar: update: %s", line);
 }
 
@@ -358,10 +408,10 @@ static void AddBundle(const StoredFile& stored, u32 place) {
     alignas(0x20) BundleEntry entries[8];
     const BundleHeader& header = *reinterpret_cast<const BundleHeader*>(entries);
     u32 left = 0;
-    if(IOS::Read(fd, entries, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) left = header.count;
+    if(Storage::Read(fd, entries, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) left = header.count;
     while(left != 0) {
         const u32 count = left < 8 ? left : 8;
-        if(IOS::Read(fd, entries, count * sizeof(BundleEntry)) != static_cast<s32>(count * sizeof(BundleEntry))) break;
+        if(Storage::Read(fd, entries, count * sizeof(BundleEntry)) != static_cast<s32>(count * sizeof(BundleEntry))) break;
         for(u32 i = 0; i < count; ++i) {
             BundleEntry& entry = entries[i];
             entry.path[sizeof(entry.path) - 1] = '\0';
@@ -370,7 +420,7 @@ static void AddBundle(const StoredFile& stored, u32 place) {
         }
         left -= count;
     }
-    IOS::Close(fd);
+    Storage::Close(fd);
 }
 
 //The end of DVD::FastOpen, with what its registers have then: the file is open, r7 is its entry's offset in the disc's table of files
@@ -396,8 +446,17 @@ static asm BOOL FastOpenRest(register s32 entryNum, register DVD::FileInfo* info
 
 //DVD::FastOpen's start: a new file's entry is opened here, as the game's code opens one of the disc (its place, its size, no callback, done)
 static BOOL FastOpen(s32 entryNum, DVD::FileInfo* info) {
-    if(entryNum < virtualEntry) return FastOpenRest(entryNum, info);
-    const u32 i = entryNum - virtualEntry;
+    u32 i = entryNum - virtualEntry;
+    if(entryNum < virtualEntry) {
+        if(!Launcher::IsThere()) return FastOpenRest(entryNum, info);
+        if(entryNum < 0) return Launcher::FastOpen(entryNum, info); //no file: the game says so
+        //Started by the launcher (Launcher.hpp): the pack's files have entry numbers of the launcher's, and one of those is opened without ever getting to
+        //FastOpen's end (AfterFastOpen). So a file this update has is found here by its number. The others are the launcher's to open: FastOpen's start was
+        //its jump, its second instruction is no longer the game's
+        i = 0;
+        while(i < servedCount && (served[i].entryNum != entryNum || served[i].place == 0)) ++i;
+        if(i == servedCount) return Launcher::FastOpen(entryNum, info);
+    }
     if(i >= servedCount || served[i].place == 0) return false;
     info->startAddr = served[i].place;
     info->length = served[i].size;
@@ -431,8 +490,8 @@ static bool ReadStored(const StoredFile& file, void* buffer, u32 size, u32 offse
     const u32 wanted = size < file.size - offset ? size : file.size - offset; //the disc library asks for whole blocks of 0x20 bytes
     const s32 fd = Storage::Open(file.stored, false);
     if(fd < 0) return false;
-    const bool isRead = (offset == 0 || IOS::Seek(fd, offset, IOS::SEEK_START) >= 0) && (wanted == 0 || IOS::Read(fd, buffer, wanted) == static_cast<s32>(wanted));
-    IOS::Close(fd);
+    const bool isRead = (offset == 0 || Storage::Seek(fd, offset, IOS::SEEK_START) >= 0) && (wanted == 0 || Storage::Read(fd, buffer, wanted) == static_cast<s32>(wanted));
+    Storage::Close(fd);
     if(isRead) memset(static_cast<u8*>(buffer) + wanted, 0, size - wanted);
     return isRead;
 }
@@ -505,8 +564,8 @@ static u32 CountBundle(const StoredFile& stored) {
     if(fd < 0) return 0;
     alignas(0x20) BundleHeader header;
     u32 count = 0;
-    if(IOS::Read(fd, &header, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) count = header.count;
-    IOS::Close(fd);
+    if(Storage::Read(fd, &header, sizeof(BundleHeader)) == sizeof(BundleHeader) && header.magic == BundleHeader::goodMagic && header.version == 1) count = header.count;
+    Storage::Close(fd);
     return count < maxServed ? count : maxServed;
 }
 
@@ -514,6 +573,9 @@ static u32 CountBundle(const StoredFile& stored) {
 //loader has just taken this code's memory from, is main.dol's)
 struct Starter {
     Starter() {
+        //The launcher's DVD::Open looks its SD card files up itself, past the pack's lookup (a player's own file in My Stuff, an update's new one):
+        //through it and FastOpen instead, as the game's own does
+        if(Launcher::IsThere()) WriteBranch(kmRuntimeAddr(0x8015e2bc), reinterpret_cast<u32>(&OpenPath), false);
         const State* state = Storage::GetActive();
         if(state == nullptr) return;
         u32 count = 0;

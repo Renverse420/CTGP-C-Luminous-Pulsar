@@ -75,7 +75,8 @@ enum Status {
 enum Device {
     DEVICE_NONE, //neither Riivolution nor Dolphin: no update possible
     DEVICE_DOLPHIN,
-    DEVICE_RIIVOLUTION
+    DEVICE_RIIVOLUTION,
+    DEVICE_SD //the SD card through the launcher's functions (Launcher.hpp), same folder as Riivolution's: only the launcher's own loader says so (loader/update.cpp)
 };
 
 //What the loader decided, in memory that neither the game nor anybody else uses (0x800017B0 to D7 are Retro WFC's)

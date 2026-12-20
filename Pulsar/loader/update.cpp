@@ -7,6 +7,49 @@
 
 using namespace Pulsar::Update;
 
+#ifdef PUL_LAUNCHER_LOADER
+// The launcher's own Loader.pul (PulsarEngine/Launcher.hpp; build_loader.ps1 -Launcher): this file once more, for a game that was started without Riivolution
+// by the launcher. The update's folder is then on the SD card as with Riivolution, but there is no Riivolution to ask for its files: they are read with the
+// launcher's SD card functions. The pack's Loader.pul is built without this and is the same as before.
+struct CardFunctions {  // the start of the launcher's table (Launcher::SDFunctions)
+    int (*Open)(void* file, const char* path, int flags);  // flags as Riivolution's modes: 0 reading, 2 reading and writing
+    int (*Close)(int fd);
+    int (*Read)(int fd, void* buffer, u32 length);
+    int (*Write)(int fd, const void* buffer, u32 length);
+    void* others[6];
+    int (*Seek)(int fd, int position, int from);
+};
+static const CardFunctions* const card = (const CardFunctions*)0x81782e00;
+static u32 cardFile[0x50 / 4];  // the one file that is open: its address is what the functions take as the descriptor
+static bool IsLauncher() { return *(const u32*)0x817ffff8 == 0xDEADBEEF && *(const u32*)0x817fffc0 == 0x504B4C4E; }
+#endif
+
+// A file of the update's folder, one at a time: OpenFile's descriptor goes to these
+#ifdef PUL_LAUNCHER_LOADER
+static int ReadFile(const LoaderParams* params, u32 device, int fd, void* buffer, int size) {
+    if (device == DEVICE_SD) return card->Read((int)cardFile, buffer, size);
+    return params->IOSRead(fd, buffer, size);
+}
+static int WriteFile(const LoaderParams* params, u32 device, int fd, const void* buffer, int size) {
+    if (device == DEVICE_SD) return card->Write((int)cardFile, buffer, size);
+    return params->IOSWrite(fd, buffer, size);
+}
+static int SeekFile(const LoaderParams* params, u32 device, int fd, int offset, int from) {
+    if (device == DEVICE_SD) return card->Seek((int)cardFile, offset, from);
+    return params->IOSSeek(fd, offset, from);
+}
+static void CloseFile(const LoaderParams* params, u32 device, int fd) {
+    if (device == DEVICE_SD) card->Close((int)cardFile);
+    else params->IOSClose(fd);
+}
+#else
+// (as text, so that the pack's Loader.pul stays the very bytes it was: a changed one can't be downloaded in the game)
+#define ReadFile(params, device, fd, buffer, size) (params)->IOSRead(fd, buffer, size)
+#define WriteFile(params, device, fd, buffer, size) (params)->IOSWrite(fd, buffer, size)
+#define SeekFile(params, device, fd, offset, from) (params)->IOSSeek(fd, offset, from)
+#define CloseFile(params, device, fd) (params)->IOSClose(fd)
+#endif
+
 // IOS_Open without its first instruction, which is done here: some launchers hook it (as IO::OpenFix in PulsarEngine/IO/IO.hpp)
 static asm int OpenFix(register const char* path, register u32 mode, register void* secondInstruction) {
     nofralloc
@@ -18,6 +61,12 @@ static asm int OpenFix(register const char* path, register u32 mode, register vo
 // Riivolution numbers the modes from 0, the game's file system from 1: 0 here is reading, 2 reading and writing
 static int OpenFile(const LoaderParams* params, u32 device, const char* name, u32 mode) {
     alignas(0x20) char path[64];
+#ifdef PUL_LAUNCHER_LOADER
+    if (device == DEVICE_SD) {
+        params->sprintf(path, PUL_UPDATE_FOLDER "/%s", name);
+        return card->Open(cardFile, path, mode) == -1 ? -1 : 1;
+    }
+#endif
     params->sprintf(path, "%s" PUL_UPDATE_FOLDER "/%s", device == DEVICE_RIIVOLUTION ? "file" : "/shared2/Pulsar", name);
     return OpenFix(path, device == DEVICE_RIIVOLUTION ? mode : mode + 1, params->IOSOpen2nd);
 }
@@ -30,6 +79,9 @@ static int OpenRegionFile(const LoaderParams* params, u32 device, const char* ki
 }
 
 static u32 FindDevice(const LoaderParams* params) {
+#ifdef PUL_LAUNCHER_LOADER
+    if (IsLauncher()) return DEVICE_SD;
+#endif
     int fd = OpenFix("file", 0, params->IOSOpen2nd);
     u32 device = DEVICE_RIIVOLUTION;
     if (fd < 0) {
@@ -70,8 +122,8 @@ static bool IsHash(const LoaderParams* params, const void* data, u32 size, const
 static bool IsFileThere(const LoaderParams* params, u32 device, const StoredFile& file) {
     const int fd = OpenFile(params, device, file.stored, 0);
     if (fd < 0) return false;
-    const int size = params->IOSSeek(fd, 0, 2);
-    params->IOSClose(fd);
+    const int size = SeekFile(params, device, fd, 0, 2);
+    CloseFile(params, device, fd);
     return size >= 0 && (u32)size >= file.size;  // longer: the rest of an older file of that name
 }
 
@@ -81,19 +133,19 @@ static u32 CountStart(const LoaderParams* params, u32 device, const State& state
     const int fd = OpenRegionFile(params, device, "Try", 2);
     if (fd < 0) return STATUS_DAMAGED;
     u32 status = STATUS_DAMAGED;
-    if (params->IOSRead(fd, &trial, sizeof(Trial)) == sizeof(Trial) && trial.magic == Trial::goodMagic && trial.state == *(const u32*)state.sha1) {
+    if (ReadFile(params, device, fd, &trial, sizeof(Trial)) == sizeof(Trial) && trial.magic == Trial::goodMagic && trial.state == *(const u32*)state.sha1) {
         status = STATUS_ACTIVE;
         if (trial.reached < REACHED_MAINMENU) {
             if (trial.starts >= (trial.reached == REACHED_NOTHING ? Trial::maxStarts : Trial::maxStartsSection))
                 status = STATUS_NOSTART;
             else {
                 ++trial.starts;
-                params->IOSSeek(fd, 0, 0);
-                params->IOSWrite(fd, &trial, sizeof(Trial));
+                SeekFile(params, device, fd, 0, 0);
+                WriteFile(params, device, fd, &trial, sizeof(Trial));
             }
         }
     }
-    params->IOSClose(fd);
+    CloseFile(params, device, fd);
     return status;
 }
 
@@ -128,11 +180,11 @@ void* LoadUpdate(LoaderParams* params, EGG::ExpHeap* heap, u32* length) {
     EGG::ExpHeap* systemHeap = params->rkSystem->EGGSystem;
     State* state = (State*)systemHeap->alloc(sizeof(State), 0x20);
     if (state == nullptr) {
-        params->IOSClose(fd);
+        CloseFile(params, handoff.device, fd);
         return nullptr;
     }
-    const int size = params->IOSRead(fd, state, sizeof(State));
-    params->IOSClose(fd);
+    const int size = ReadFile(params, handoff.device, fd, state, sizeof(State));
+    CloseFile(params, handoff.device, fd);
     bool isReadable = false;
     u32 status = CheckState(params, handoff, *state, size < 0 ? 0 : size, &isReadable);
     void* code = nullptr;
@@ -146,14 +198,14 @@ void* LoadUpdate(LoaderParams* params, EGG::ExpHeap* heap, u32* length) {
             code = heap->alloc(roundedSize, -0x20);
             if (code != nullptr) {
                 // the code's own SHA-1 stands where a file's path would
-                if (params->IOSRead(codeFd, code, codeSize) == (int)codeSize && IsHash(params, code, codeSize, (const u8*)state->code.path))
+                if (ReadFile(params, handoff.device, codeFd, code, codeSize) == (int)codeSize && IsHash(params, code, codeSize, (const u8*)state->code.path))
                     status = STATUS_ACTIVE;
                 else {
                     heap->free(code);
                     code = nullptr;
                 }
             }
-            params->IOSClose(codeFd);
+            CloseFile(params, handoff.device, codeFd);
         }
     }
     handoff.status = status;
