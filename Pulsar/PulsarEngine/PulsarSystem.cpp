@@ -64,22 +64,22 @@ System::System() :
 
 void System::Init(const ConfigFile& conf) {
     IOType type = IOType_ISO;
-    s32 ret = -1;
     if(Launcher::IsThere()) { //no Riivolution: the SD card through the launcher's functions, in Dolphin as on a console
         Launcher::Check();
         type = IOType_SD;
     }
-    else ret = IO::OpenFix("file", IOS::MODE_NONE);
-
-    if(ret >= 0) {
-        type = IOType_RIIVO;
-        IOS::Close(ret);
-    }
-    else if(type != IOType_SD) {
-        ret = IO::OpenFix("/dev/dolphin", IOS::MODE_NONE);
+    else {
+        s32 ret = IO::OpenFix("file", IOS::MODE_NONE);
         if(ret >= 0) {
-            type = IOType_DOLPHIN;
+            type = IOType_RIIVO;
             IOS::Close(ret);
+        }
+        else {
+            ret = IO::OpenFix("/dev/dolphin", IOS::MODE_NONE);
+            if(ret >= 0) {
+                type = IOType_DOLPHIN;
+                IOS::Close(ret);
+            }
         }
     }
     strncpy(this->modFolderName, conf.header.modFolderName, IOS::ipcMaxFileName);

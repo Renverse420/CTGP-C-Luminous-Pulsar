@@ -34,10 +34,10 @@ class IO {
     static void CreateFolderAsync(CreateRequest* request);
 
 public:
-    static inline s32 OpenFix(const char* path, IOS::Mode mode) {
-        asmVolatile(stwu sp, -0x0020 (sp););
-        IOS::Open2ndInst(path, mode);
-    }
+    //IOS::Open without its first instruction, which is done there: some launchers hook it. A real function (IO.cpp) since Beta 126: until then this was an
+    //inline one of a stwu and the call, with no return statement. It gave the right answer only where the compiler happened to read the result from r3
+    //right after the call, and in Beta 125 System::Init no longer did: neither Riivolution nor Dolphin was found, and nothing was read or saved
+    static s32 OpenFix(const char* path, IOS::Mode mode);
 
     virtual bool OpenFile(const char* path, u32 mode) = 0;
     virtual bool CreateAndOpen(const char* path, u32 mode) = 0;
