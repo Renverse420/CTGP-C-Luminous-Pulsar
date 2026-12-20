@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-20: Luminous Redux Betas 128 to 134
+
+### Friend rooms
+- **Smooth Netcode (Beta)** (Beta 131): a host setting in every Game Mode. Enabled, the default, is the netcode of Betas 116 to 120; Disabled plays the room with the original game's (`Network/RaceSendRate.cpp`, `Network/RemoteKarts.cpp`). Checked with four Dolphins in one room: Disabled sends as often and shows the karts as far from their real place as the old code. Players on older betas keep the netcode their beta has.
+- **Combo Change After Vote works in every friend room mode** (Beta 132). It only ran in Online TT, although the host settings offered it everywhere. Everyone in the room needs Beta 132; with an older beta in the room it works in Online TT only, as before (`Gamemodes/OnlineTT/OnlineTT.cpp`).
+- **Two players on one console no longer hold up the room** when combos change after the vote (Beta 132), and neither does a player who leaves meanwhile.
+- **The Change Combo button is back in Online TT** while Combo Change After Vote is off (Beta 134).
+
+### Luminous Launcher and in-game updater
+- **Downloads are installed into the pack's folder** on the SD card (Beta 129, launcher 0.10.0), so every beta can be downloaded, also one with a new XML. If the new beta doesn't start, the launcher puts the old one back (`Update/UpdateInstall.hpp`).
+- **The launcher updates itself** with a beta's download (Beta 130, launcher 0.11.0).
+- The download window has a progress bar, and says before the download when the SD card is too full (Beta 129).
+- The restart after a download ended in the Wii Menu on a console; the launcher's way of restarting was changed for that (Beta 128).
+- The beta zips carry the launcher (Beta 128), which now has a screen in the pack's look (Beta 133, launcher 0.12.0). Its source: [Renverse420/rr-launcher](https://github.com/Renverse420/rr-launcher), branch `pulsar-packs`.
+- Betas 128 to 134 and launchers 0.10.0 to 0.12.0 were tested in Dolphin on all four discs, not on a real Wii yet.
+
 ## 2026-12-20: Luminous Redux Betas 121 to 127
 
 ### Starting without Riivolution
