@@ -260,7 +260,6 @@ static Client::News news;
 static Client::Note older[Client::maxOlder]; //the betas between this one and the newest, newest first
 static u32 olderCount = 0;
 static u32 askedNumber = 0; //the beta PAST asks about
-static char packName[Client::nameMax + 1]; //the pack's own beta, "" until GetPackName has read it
 
 static volatile Client::DownloadState downloadState = Client::DOWNLOAD_NONE;
 static volatile u32 downloadDone = 0;
@@ -1053,13 +1052,6 @@ bool Client::GetOwnName(wchar_t* name) {
 }
 
 u32 Client::GetOwnNumber() { return ReadOwnVersion() ? ownNumber : 0; }
-
-bool Client::GetPackName(wchar_t* name) {
-    u32 number;
-    if(packName[0] == '\0' && !ReadDiscVersion(number, packName)) packName[0] = '\0';
-    for(u32 i = 0; i <= nameMax; ++i) name[i] = static_cast<u8>(packName[i]);
-    return packName[0] != '\0';
-}
 
 void Client::Update() {
     if(job != JOB_NONE && isFinished) Collect();

@@ -120,7 +120,7 @@ void UpdatePage::OpenCheck(Page& page) {
 }
 
 UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false), isRestartWanted(false), isLeaving(false),
-    isGoingBack(false), hasQRPane(false), qrTexture(nullptr), qrTextureSize(0) {
+    hasQRPane(false), qrTexture(nullptr), qrTextureSize(0) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -210,7 +210,6 @@ void UpdatePage::OnActivate() {
     isCheckWanted = false;
     this->isMyStuff = isMyStuffWanted;
     isMyStuffWanted = false;
-    this->isGoingBack = false;
     this->manipulatorManager.Activate(1, 1, false);
     if(this->isMyStuff) this->ShowReady();
     else if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
@@ -414,14 +413,13 @@ void UpdatePage::Show(View view) {
     if(this->view == VIEW_QR && view != VIEW_QR) this->FreeQR();
     this->view = view;
     this->viewFrames = 0;
-    wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[40], packName[Client::nameMax + 1];
+    wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[40];
     wchar_t link[Client::linkMax + Client::linkMax / (linkLineMax / 2) + 1];
     Text::Info info;
     info.strings[0] = name;
     info.strings[1] = ownName;
     info.strings[2] = text;
     info.strings[3] = size;
-    info.strings[4] = packName;
     info.strings[5] = link;
     const Client::News* news = Client::GetNews();
     if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr && !this->isMyStuff) {
@@ -436,7 +434,6 @@ void UpdatePage::Show(View view) {
     Client::GetOwnName(ownName);
     WidenPage(text, shown.text, 0, Client::textMax);
     WidenDownload(size);
-    const bool hasPack = Client::GetPackName(packName);
     WidenLink(link, shown.link);
 
     switch(view) {
@@ -482,18 +479,8 @@ void UpdatePage::Show(View view) {
             this->SetButtons(BMG_UPDATE_CANCEL, 0, &info);
             break;
         case VIEW_NEWEST:
-            if(this->isCheck && Storage::GetActive() != nullptr && hasPack) { //under an update: and back to the pack's own beta
-                this->SetText(BMG_UPDATE_NEWEST_UPDATED, info);
-                this->SetButtons(BMG_UPDATE_OK, BMG_UPDATE_USEPACK, &info);
-            }
-            else {
-                this->SetText(BMG_UPDATE_NEWEST, info);
-                this->SetButtons(BMG_UPDATE_OK, 0, &info);
-            }
-            break;
-        case VIEW_GOBACK:
-            this->SetText(BMG_UPDATE_GOBACK, info);
-            this->SetButtons(BMG_UPDATE_GOBACK_BUTTON, BMG_UPDATE_CANCEL, &info);
+            this->SetText(BMG_UPDATE_NEWEST, info);
+            this->SetButtons(BMG_UPDATE_OK, 0, &info);
             break;
         case VIEW_NOCHECK:
             this->SetText(BMG_UPDATE_NOCHECK, info);
@@ -506,7 +493,7 @@ void UpdatePage::Show(View view) {
                 this->SetButtons(BMG_UPDATE_RESTARTNOW, BMG_UPDATE_RESTARTLATER, &info);
             }
             else {
-                this->SetText(this->isGoingBack ? BMG_UPDATE_GOINGBACK : BMG_UPDATE_RESTARTIN, info);
+                this->SetText(BMG_UPDATE_RESTARTIN, info);
                 this->SetButtons(BMG_UPDATE_RESTARTNOW, 0, &info);
             }
             break;
@@ -523,18 +510,6 @@ void UpdatePage::ShowReady() {
     this->isLeaving = false;
     Restart::Prepare();
     this->Show(Restart::GetState() == Restart::STATE_FAILED ? VIEW_DONE : VIEW_RESTART);
-}
-
-//Back to the pack's own beta: the update is forgotten (its files stay until the next download takes them away), and the game starts again as after a download.
-//Where it can't by itself, the player is told to start it again: "Beta 97 is ready!"
-void UpdatePage::GoBack() {
-    Storage::Forget();
-    OS::Report("Pulsar: update: back to the pack's own beta\n");
-    wchar_t packName[Client::nameMax + 1];
-    Client::GetPackName(packName);
-    for(u32 i = 0; i <= Client::nameMax; ++i) shown.name[i] = static_cast<char>(packName[i]);
-    this->isGoingBack = true;
-    this->ShowReady();
 }
 
 void UpdatePage::UpdateRestart() {
@@ -557,14 +532,12 @@ void UpdatePage::UpdateRestart() {
         return;
     }
     if(this->isMyStuff || this->viewFrames % 60 != 0) return;
-    wchar_t name[Client::nameMax + 1], packName[Client::nameMax + 1];
+    wchar_t name[Client::nameMax + 1];
     Widen(name, shown.name);
-    Client::GetPackName(packName);
     Text::Info info;
     info.strings[0] = name;
-    info.strings[4] = packName;
     info.intToPass[0] = restartSeconds - seconds;
-    this->SetText(this->isGoingBack ? BMG_UPDATE_GOINGBACK : BMG_UPDATE_RESTARTIN, info);
+    this->SetText(BMG_UPDATE_RESTARTIN, info);
 }
 
 void UpdatePage::ShowProgress() {
@@ -630,11 +603,11 @@ void UpdatePage::OnButtonClick(PushButton& button, u32 hudSlotId) {
     else this->Choose(button.buttonId == 0);
 }
 
-//B: what the second button does, or the only one; nothing while the update's restart counts down (My Stuff's: Restart Later). Where the second button goes back to
-//the pack's beta or shows the QR code, B closes
+//B: what the second button does, or the only one; nothing while the update's restart counts down (My Stuff's: Restart Later). Where the second button shows
+//the QR code, B closes
 void UpdatePage::OnBackPress(u32 hudSlotId) {
     if(this->currentState != STATE_ACTIVE || (this->view == VIEW_RESTART && !this->isMyStuff)) return;
-    if(this->view == VIEW_NEWEST || (this->view == VIEW_NEWS && shown.downloadSize == 0)) this->Close();
+    if(this->view == VIEW_NEWS && shown.downloadSize == 0) this->Close();
     else this->Choose(this->buttons[1].isHidden);
 }
 
@@ -659,18 +632,11 @@ void UpdatePage::Choose(bool isFirst) {
         case VIEW_PROGRESS:
             Client::StopDownload(); //AfterControlUpdate closes the window once it has stopped
             return;
-        case VIEW_NEWEST: //OK; Use <the pack's beta> under an update
-            if(isFirst || this->buttons[1].isHidden) this->Close();
-            else this->Show(VIEW_GOBACK);
-            return;
-        case VIEW_GOBACK:
-            if(isFirst) this->GoBack();
-            else this->Show(VIEW_NEWEST);
-            return;
         case VIEW_QR:
             this->Show(VIEW_NEWS);
             return;
         case VIEW_CHECKING: //Cancel: the check goes on, and the main menu has its news
+        case VIEW_NEWEST:
         case VIEW_DONE:
             this->Close();
             return;
