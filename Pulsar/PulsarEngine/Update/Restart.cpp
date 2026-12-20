@@ -54,6 +54,16 @@ static const u32 launcherMax = 0x100000; //its program has 0.7 MB
 static const u32 launcherLowest = 0x80003400; //homebrew programs begin at 80003F00, just below where the game's does
 static bool isEmulator = false; //Dolphin, however the game was started
 
+//What the launcher's program is started with, the way the Homebrew Channel hands a program its arguments (libogc's: the word "_arg" behind the program's
+//first instruction, then a struct that the starting side fills in): the program's own path, and a word that says that this start is the game's own.
+//The note that Go leaves can't say that by itself: after a restart that never arrived (the user's Wii with Beta 127, 2026-12-20: the Wii Menu came up)
+//it is still there when the launcher is next started by hand, which then looked like a restart that worked. So the note now has something in it, which
+//tells a launcher from 0.10.0 on to go by the argument; an older one goes by the note's being there, as before
+static const u32 argumentsMagic = 0x5F617267; //"_arg"
+static const char restartArgument[] = "restart";
+static char launcherArguments[0x60];
+static u32 launcherArgumentsSize = 0; //0: none (the path is longer than anybody's), and the note stays empty
+
 //The XML's memory patches. It also empties 7 words between 80002370 and 80002510: they still are, unless Dolphin has its cheats' code there, which has to stay
 static const u32 loaderAddress = 0x80004000;
 kmRuntimeUse(0x80242698); //main.dol, a blr: the loader's first call
@@ -309,9 +319,23 @@ void Restart::Go() {
     state = STATE_GOING;
     isEmulator = Storage::IsPossible() && (Storage::GetHandoff()->device == DEVICE_DOLPHIN || (isForLauncher && Dolphin::IsEmulator()));
     NoteAttempt();
-    if(isForLauncher && Launcher::GetBlock().restartNote != nullptr) { //an empty file: its being there is the message
+    if(isForLauncher) {
+        const char* path = Launcher::GetBlock().launcherDol;
+        const u32 length = strlen(path);
+        launcherArgumentsSize = 0;
+        if(3 + length + 1 + sizeof(restartArgument) <= sizeof(launcherArguments)) {
+            memcpy(launcherArguments, "sd:", 3);
+            memcpy(launcherArguments + 3, path, length + 1);
+            memcpy(launcherArguments + 3 + length + 1, restartArgument, sizeof(restartArgument));
+            launcherArgumentsSize = 3 + length + 1 + sizeof(restartArgument);
+        }
+    }
+    if(isForLauncher && Launcher::GetBlock().restartNote != nullptr) { //its being there is the message; what is in it says that the argument comes too
         Launcher::FileStruct note;
-        if(Launcher::SD().Open(&note, Launcher::GetBlock().restartNote, Launcher::SD_READWRITE | Launcher::SD_CREATE) != -1) Launcher::SD().Close(Launcher::GetFd(note));
+        if(Launcher::SD().Open(&note, Launcher::GetBlock().restartNote, Launcher::SD_READWRITE | Launcher::SD_CREATE | Launcher::SD_TRUNCATE) != -1) {
+            if(launcherArgumentsSize != 0) Launcher::SD().Write(Launcher::GetFd(note), restartArgument, sizeof(restartArgument) - 1);
+            Launcher::SD().Close(Launcher::GetFd(note));
+        }
     }
     const u32 call = kmRuntimeAddr(0x801a86f4), service = kmRuntimeAddr(0x801ebdf0);
     *reinterpret_cast<u32*>(call) = GetBranch(call, reinterpret_cast<u32>(&Restart::Relaunch)) | 1;
@@ -415,6 +439,12 @@ void Restart::Relaunch() {
         //is emptied: where it has its variables, it empties them itself, and the starter sits at their beginning
         for(u32 i = 0; i < Dol::sectionCount; ++i) Copy(dol.addresses[i], file + dol.offsets[i], dol.sizes[i]);
         const u32 launcherEntry = dol.entry, launcherStarter = dol.bss;
+        if(launcherArgumentsSize != 0 && *reinterpret_cast<const u32*>(launcherEntry + 4) == argumentsMagic) { //the program takes arguments: it moves them to where it wants them first of all
+            u32* arguments = reinterpret_cast<u32*>(launcherEntry + 8);
+            arguments[0] = argumentsMagic;
+            arguments[1] = reinterpret_cast<u32>(launcherArguments);
+            arguments[2] = launcherArgumentsSize;
+        }
         Copy(launcherStarter, reinterpret_cast<const void*>(&StartProgram), starterSize);
         Network::FlushCode(launcherStarter, starterSize);
         reinterpret_cast<void (*)(u32, u32, u32, u32, u32, u32, u32, u32)>(launcherStarter)(launcherEntry, 0, 0, 0, 0, 0, 0, *reinterpret_cast<const u32*>(0x80003134));

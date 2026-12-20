@@ -14,6 +14,7 @@
 #include <IO/MyStuff.hpp>
 #include <Update/Restart.hpp>
 #include <Update/UpdateStorage.hpp>
+#include <Update/UpdateInstall.hpp>
 #include <Launcher.hpp>
 
 //The network heap's two functions, behind its mutex: the other heaps are only safe on one thread (UpdateClient.cpp has more on it)
@@ -47,6 +48,8 @@ const State* Storage::GetActive() {
 static bool IsRiivolution() { return Storage::GetHandoff()->device == DEVICE_RIIVOLUTION; }
 static bool IsLauncher() { return Storage::GetHandoff()->device == DEVICE_SD; }
 bool Storage::IsOnCard() { return IsRiivolution() || IsLauncher(); }
+bool Storage::CanInstall() { return IsPossible() && IsLauncher() && Launcher::CanInstall(); }
+s32 Storage::GetFreeKb() { return IsPossible() && IsLauncher() ? Launcher::GetFreeKb() : -1; }
 
 //The launcher's SD card (Launcher.hpp): its functions want a FileStruct for each open file, and what they call a descriptor is that struct's address, which
 //as a number is negative. So Open hands out cardFd + a place in this table, and Read, Write, Seek and Close know those from IOS's own (small numbers)
@@ -254,9 +257,21 @@ void Storage::CleanUp() {
     struct Block {
         Notes notes;
         State states[4];
+        InstallHeader install; //and of a list that waits for the launcher: its stored files
+        InstallSource sources[InstallHeader::maxSources];
     };
     Block* block = static_cast<Block*>(RKNetSOAlloc(0, sizeof(Block)));
     if(block == nullptr) return;
+    u32 sourceCount = 0;
+    {
+        const s32 fd = Open(installFile, false);
+        if(fd >= 0) {
+            InstallHeader& head = block->install;
+            if(Storage::Read(fd, &head, sizeof(InstallHeader)) == sizeof(InstallHeader) && head.magic == InstallHeader::goodMagic && head.sourceCount <= InstallHeader::maxSources
+                && Storage::Read(fd, block->sources, head.sourceCount * sizeof(InstallSource)) == static_cast<s32>(head.sourceCount * sizeof(InstallSource))) sourceCount = head.sourceCount;
+            Storage::Close(fd);
+        }
+    }
     const State* states[5];
     states[4] = GetActive();
     for(int i = 0; i < 4; ++i) {
@@ -272,6 +287,7 @@ void Storage::CleanUp() {
     for(u32 i = 0; i < notes.count; ++i) {
         bool isNeeded = false;
         for(int j = 0; j < 5; ++j) if(IsIn(states[j], notes.names[i])) isNeeded = true;
+        for(u32 j = 0; j < sourceCount && !isNeeded; ++j) isNeeded = strncmp(block->sources[j].name, notes.names[i], sizeof(notes.names[i])) == 0;
         if(!isNeeded) Delete(notes.names[i]);
         else {
             if(kept != i) memcpy(notes.names[kept], notes.names[i], sizeof(notes.names[i]));
@@ -285,6 +301,33 @@ void Storage::CleanUp() {
         WriteWhole(notesFile, &notes, sizeof(Notes));
     }
     RKNetSOFree(0, block, sizeof(Block));
+}
+
+//---------------- an update for the launcher to install ----------------
+
+bool Storage::WriteInstall(const void* list, u32 size) {
+    Delete(installResultFile); //of an install before this one
+    Delete(installGoodFile);
+    Delete(installFile); //(Create leaves a file that is there as long as it is)
+    return WriteWhole(installFile, list, size);
+}
+
+static u32 installResult = INSTALL_RESULT_NONE; //read once, when the code starts (Starter)
+static char installResultName[24];
+static bool isInstallOnTrial = false; //the launcher has installed a beta and waits to hear that it starts
+
+u32 Storage::GetInstallResult(char* name, u32 nameSize) {
+    if(installResult != INSTALL_RESULT_NONE && nameSize != 0) {
+        strncpy(name, installResultName, nameSize - 1);
+        name[nameSize - 1] = '\0';
+    }
+    return installResult;
+}
+
+void Storage::ForgetInstallResult() {
+    if(installResult == INSTALL_RESULT_NONE) return;
+    installResult = INSTALL_RESULT_NONE;
+    Delete(installResultFile);
 }
 
 //---------------- the log ----------------
@@ -361,23 +404,7 @@ static u32 servedCount = 0;
 static u32 byPathCount = 0; //the new and the gone ones: without them DVD::ConvertPathToEntryNum has nothing to ask
 static const s32 virtualEntry = 0x7FFF0000; //a new file's entry number: virtualEntry + its index in served, far above any disc's (DVD::FastOpen refuses those)
 
-//A bundle of files (announce.ps1 makes them): this header, its entries, then each file at its offset, 0x20-aligned, with zeros between them. Big-endian, as
-//the console. From Beta 102 to 111 one, of the small files; since Beta 112 several, also with big ones: those of the files that each beta brought, 64 MB at most (placeSize)
-struct BundleHeader {
-    static const u32 goodMagic = 0x4C555042; //'LUPB'
-    u32 magic;
-    u32 version; //1
-    u32 count;
-    u32 zero[5];
-}; //0x20
-struct BundleEntry {
-    char path[0x50]; //on the disc: "/Experts/380_150.rkg"
-    u32 offset; //in the bundle
-    u32 size;
-    u32 flags; //1: gone
-    u32 zero;
-}; //0x60
-static const char bundleFolder[] = "/~update/"; //a bundle's place in a release's list and in the State, no path of a disc: bundle.pul (Beta 102 to 111), b<beta>.pul...
+//(a bundle's layout: UpdateStorage.hpp)
 
 //A path as the disc's lookup compares it: without its first slashes, whatever the letters' case (FNV-1a)
 static u32 Hash(const char* path) {
@@ -522,13 +549,13 @@ kmRuntimeUse(0x80009824); //EGG::TSystem::OnEndFrame, which does nothing in this
 void Storage::SetMainMenuReached() { isMainMenuReached = true; }
 
 static void NoteReached(void* howFar) {
+    const u32 now = reinterpret_cast<u32>(howFar);
+    const State* active = Storage::GetActive();
     isTrialNoted = true;
-    if(!isTrialTaken) {
+    if(!isTrialTaken && active != nullptr) {
         alignas(0x20) Trial trial;
         char name[16];
         GetRegionName(name, "Try", GetRegion());
-        const State* active = Storage::GetActive();
-        const u32 now = reinterpret_cast<u32>(howFar);
         if(Storage::ReadWhole(name, &trial, sizeof(Trial)) && trial.magic == Trial::goodMagic && trial.state == *reinterpret_cast<const u32*>(active->sha1) && trial.reached < now) {
             trial.reached = now;
             Storage::WriteWhole(name, &trial, sizeof(Trial));
@@ -536,6 +563,17 @@ static void NoteReached(void* howFar) {
         }
     }
     isTrialNoted = false;
+    //The beta that the launcher installed is the pack itself now: the note is for the launcher, which undoes the install if it never comes
+    if(isInstallOnTrial && now != REACHED_NOTHING) {
+        alignas(0x20) InstallGood good;
+        memset(&good, 0, sizeof(InstallGood));
+        good.magic = InstallGood::goodMagic;
+        good.number = Storage::GetPackVersion();
+        good.level = now == REACHED_MAINMENU ? 2 : 1;
+        Storage::Delete(installGoodFile);
+        const bool isWritten = Storage::WriteWhole(installGoodFile, &good, sizeof(InstallGood));
+        OS::Report("Pulsar: update: the installed Beta %d has reached %s%s\n", good.number, now == REACHED_MAINMENU ? "the main menu" : "the title", isWritten ? "" : " (the note could not be written)");
+    }
 }
 
 //Every frame, until the main menu has been there for 2 seconds (or 2 seconds have passed since). With Boot To Retro WFC the game begins in the online menu, and a player can go without the
@@ -576,6 +614,21 @@ struct Starter {
         //The launcher's DVD::Open looks its SD card files up itself, past the pack's lookup (a player's own file in My Stuff, an update's new one):
         //through it and FastOpen instead, as the game's own does
         if(Launcher::IsThere()) WriteBranch(kmRuntimeAddr(0x8015e2bc), reinterpret_cast<u32>(&OpenPath), false);
+        if(Storage::IsPossible()) { //what the launcher left about an install, if anything: two small files that are usually not there
+            const s32 trial = Storage::Open(installTrialFile, false);
+            if(trial >= 0) {
+                Storage::Close(trial);
+                isInstallOnTrial = true;
+                WriteBranch(kmRuntimeAddr(0x80009824), reinterpret_cast<u32>(&OnFrame), false);
+            }
+            alignas(0x20) InstallResultNote note;
+            if(Storage::ReadWhole(installResultFile, &note, sizeof(InstallResultNote)) && note.magic == InstallResultNote::goodMagic && note.result <= INSTALL_RESULT_NOSTART) {
+                installResult = note.result;
+                memcpy(installResultName, note.name, sizeof(installResultName));
+                installResultName[sizeof(installResultName) - 1] = '\0';
+                OS::Report("Pulsar: update: the launcher did not install %s (%d)\n", installResultName, installResult);
+            }
+        }
         const State* state = Storage::GetActive();
         if(state == nullptr) return;
         u32 count = 0;

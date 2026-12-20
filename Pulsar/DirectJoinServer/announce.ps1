@@ -35,6 +35,8 @@ $packs = @{
         FirstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
         FirstWithNewFiles = 102 # the first beta whose code serves new files and the bundle: only a release of it or a later one may have them
         FirstWithPacks = 112 # the first whose code serves any /~update/ bundle, and whose games skip what their pack has (Get-Packing)
+        FirstWithInstall = 129 # the first whose games, started by a launcher that installs (0.10.0), take the launcher's files too (PulsarEngine/Update/UpdateInstall.hpp)
+        Xml = 'Riivolution/LuminousReduxBETA.xml' # the Riivolution XML in the zips: only an install can bring another one
         Skip = '^(apps/LuminousLauncher|LuminousLauncher)/' } # the Luminous Launcher, in the beta zips since Beta 128 (make-beta-zip.ps1): no game reads it from the disc
     Classic = @{ Title = 'CTGP Classic'; Id = 0x29C; Folder = 'ctgpclassicB'; Betas = (Join-Path $env:USERPROFILE 'Desktop\CLASSIC\User\Load\Riivolution')
         Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
@@ -58,6 +60,7 @@ $keyFile = Join-Path $KeyFolder 'update-key.dat'
 $firstWithDownload = $p.FirstWithDownload
 $firstWithNewFiles = $p.FirstWithNewFiles
 $firstWithPacks = $p.FirstWithPacks
+$firstWithInstall = [int]$p.FirstWithInstall # 0: this pack has no launcher that installs
 function Get-BetaName([int]$number) { return $p.BetaName -f $number }
 $newOn = Get-BetaName $firstWithPacks # the first beta with Beta 112's updater (long notes, QR code, Since): Beta 112, CTGP Classic v5 Beta 14
 $bundlePath = '/~update/bundle.pul'; $bundleMax = 64KB # the files up to this size go in the bundle (UpdateStorage.cpp's bundlePath)
@@ -283,6 +286,16 @@ function Get-DiscPath([string]$name) { # where the pack's XML puts a file on the
     if ($name -match "^$f/CTBRSTM/([^/]+)$") { return '/Sound/strm/' + $Matches[1] }
     return ''
 }
+# What only an install by the launcher can bring: a file of the pack's folder that has no place on the disc (Loader.pul, a list for people), and the XML. Never the
+# player's own files. Such files travel in a bundle of their own, named as they lie on the card, with the region 'L' in the list: no disc has it, so every game
+# skips them that isn't started by a launcher that installs
+function Test-Installable([string]$name) {
+    if (-not $firstWithInstall) { return $false }
+    $f = [regex]::Escape($packFolder)
+    if ($name -match "^$f/My Stuff/") { return $false }
+    return ($name -match "^$f/") -or ($p.Xml -and $name -ieq $p.Xml)
+}
+function Get-CardPath([string]$name) { if ($p.Xml -and $name -ieq $p.Xml) { return '/riivolution/' + ($name -split '/')[-1] }; return '/' + $name }
 function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) { if ($f.Name -match $p.Zip) { $list[[int]$Matches[1]] = $f.FullName } }; return $list }
 function Test-Skipped([string]$name) { return $p.Skip -and $name -match $p.Skip } # in the zips, but no game reads it: neither downloaded nor in the way
 
@@ -295,19 +308,32 @@ function Get-Release([int]$number) {
     $new = [BetaFiles]::Contents($betas[$number]); $files = [ordered]@{}; $bundled = [ordered]@{}; $gone = [ordered]@{}; $oldest = 0; $why = ''
     if (-not $new.ContainsKey($code)) { return @{ Oldest = 0; Why = "$(Get-BetaName $number)'s zip has no CodeR.pul" } }
     $packed = $number -ge $firstWithPacks; $contents = @{}; $plan = $null
+    # From FirstWithInstall on the walk back goes on past a beta that changed something no game can use on top of its pack, as long as an install can bring it:
+    # $oldest stays where the others have to stop, $launcherOldest goes on (for the list's spare word, UpdateClient.cpp's launcherOldest)
+    $installs = $packed -and $firstWithInstall -and $number -ge $firstWithInstall; $isOpen = $true; $launcherOldest = 0; $launcherFiles = @(); $launcherGone = @()
     for ($m = $number - 1; $m -ge $firstWithDownload; $m--) {
-        if (-not $betas.ContainsKey($m)) { $why = "there is no zip of $(Get-BetaName $m) to compare with"; break }
+        if (-not $betas.ContainsKey($m)) { if ($isOpen) { $why = "there is no zip of $(Get-BetaName $m) to compare with" }; break }
         $old = [BetaFiles]::Contents($betas[$m]); $contents[$m] = $old
         $changed = @($new.Keys | Where-Object { $_ -ne $left -and -not (Test-Skipped $_) -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
         $removed = @(if ($canNew) { $old.Keys | Where-Object { -not $new.ContainsKey($_) -and (Get-DiscPath $_) -ne '' } | Sort-Object })
         $cant = @($changed | Where-Object { $_ -ne $code -and ((Get-DiscPath $_) -eq '' -or (-not $canNew -and -not $old.ContainsKey($_))) })
-        if ($cant.Count -gt 0) { $why = "since $(Get-BetaName $m), $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $((($cant | Select-Object -First 3) -replace ('^' + [regex]::Escape($packFolder) + '/'), '') -join ', ')$(if ($cant.Count -gt 3) { " and $($cant.Count - 3) more" })"; break }
+        $only = @(); $onlyGone = @()
+        if ($installs) {
+            $only = @($cant | Where-Object { Test-Installable $_ }); $cant = @($cant | Where-Object { -not (Test-Installable $_) })
+            $onlyGone = @($old.Keys | Where-Object { -not $new.ContainsKey($_) -and -not (Test-Skipped $_) -and (Get-DiscPath $_) -eq '' -and (Test-Installable $_) } | Sort-Object)
+        }
+        $names = { param($list) "$((($list | Select-Object -First 3) -replace ('^' + [regex]::Escape($packFolder) + '/'), '') -join ', ')$(if ($list.Count -gt 3) { " and $($list.Count - 3) more" })" }
+        if ($cant.Count -gt 0) { if ($isOpen) { $why = "since $(Get-BetaName $m), $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $(& $names $cant)" }; break }
+        if ($isOpen -and ($only.Count + $onlyGone.Count) -gt 0) { $isOpen = $false; $why = "since $(Get-BetaName $m), $(if ($only.Count) { "changed: $(& $names $only)" } else { "gone: $(& $names $onlyGone)" })" }
         if ($packed) {
-            $try = Get-Packing @($changed | Where-Object { $_ -ne $code }) $removed $number $m $contents $new
-            if ($try.Why) { $why = "since $(Get-BetaName $m), $($try.Why)"; break }
+            $try = Get-Packing @($changed | Where-Object { $_ -ne $code -and $only -notcontains $_ }) $removed $number $m $contents $new
+            if ($try.Why) { if ($isOpen) { $why = "since $(Get-BetaName $m), $($try.Why)" }; break }
             $bytes = [long]($new[$code] -split '/')[0] + $try.Bytes
-            if ($bytes -gt $releaseMax) { $why = "too much changed since $(Get-BetaName $m) ({0:n0} MB)" -f ($bytes / 1MB); break } # djserver.py's RELEASE_BYTES_MAX is a little more
-            $plan = $try; $oldest = $m
+            if ($installs) { foreach ($n in @($code, $left) + $only) { $bytes += [long]($new[$n] -split '/')[0] } } # the launcher's bundle: the whole CodeR.pul once more
+            if ($bytes -gt $releaseMax) { if ($isOpen) { $why = "too much changed since $(Get-BetaName $m) ({0:n0} MB)" -f ($bytes / 1MB) }; break } # djserver.py's RELEASE_BYTES_MAX is a little more
+            $plan = $try
+            if ($isOpen) { $oldest = $m }
+            if ($installs) { $launcherOldest = $m; $launcherFiles = @($code, $left) + $only; $launcherGone = $onlyGone }
             continue
         }
         $f2 = [ordered]@{}; foreach ($k in $files.Keys) { $f2[$k] = $files[$k] }
@@ -325,7 +351,8 @@ function Get-Release([int]$number) {
         $files = $f2; $bundled = $b2; $gone = $g2; $oldest = $m
     }
     if ($oldest -eq 0 -and -not $why) { $why = $(if ($number -le $firstWithDownload) { "$(Get-BetaName $number) is the first that can download one" } else { "the first beta that can download another one is $(Get-BetaName $firstWithDownload)" }) }
-    if ($packed) { return @{ Oldest = $oldest; Packed = $true; Alone = $(if ($plan) { $plan.Alone } else { @() }); Bundles = $(if ($plan) { $plan.Bundles } else { @() }); Why = $why; Zip = $betas[$number]; Code = $code } }
+    if ($packed) { return @{ Oldest = $oldest; Packed = $true; Alone = $(if ($plan) { $plan.Alone } else { @() }); Bundles = $(if ($plan) { $plan.Bundles } else { @() }); Why = $why; Zip = $betas[$number]; Code = $code
+            LauncherOldest = $launcherOldest; LauncherFiles = $launcherFiles; LauncherGone = $launcherGone } }
     return @{ Oldest = $oldest; Files = $files; Bundled = $bundled; Gone = @($gone.Keys); Why = $why; Zip = $betas[$number]; Code = $code }
 }
 
@@ -433,13 +460,20 @@ function Get-Upload([int]$number, [string]$name, [uint32]$serial, $release) {
             & $add 0 2 $data $bundlePath; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }
         }
     }
-    $list = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $list 0x4C55504C 4; Add-BigEndian $list 1 2; Add-BigEndian $list $count 2; Add-BigEndian $list ([uint32]$number) 4; Add-BigEndian $list 0 4; $list.AddRange($entries)
+    # The launcher's files (Test-Installable), in one bundle that every install takes; the list's word that was zero says from which beta on an install can start
+    $launcherOldest = 0; $launcherBytes = 0
+    if ($release.Packed -and $release.LauncherOldest -gt 0) {
+        $data = Get-Bundle $release.Zip @($release.LauncherFiles | ForEach-Object { [pscustomobject]@{ Disc = (Get-CardPath $_); Name = $_ } }) @($release.LauncherGone | ForEach-Object { Get-CardPath $_ })
+        & $add ([int][char]'L') 2 $data ('/~update/L{0}.pul' -f $number) 0; $count++; $launcherBytes = $data.Length; $launcherOldest = $release.LauncherOldest
+    }
+    $list = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $list 0x4C55504C 4; Add-BigEndian $list 1 2; Add-BigEndian $list $count 2; Add-BigEndian $list ([uint32]$number) 4; Add-BigEndian $list ([uint32]$launcherOldest) 4; $list.AddRange($entries)
     $listHash = Get-Hash $list.ToArray() 'SHA256'; $blobs[[BitConverter]::ToString($listHash)] = $list.ToArray()
     $root = New-Object 'Collections.Generic.List[byte]'; Add-BigEndian $root 0x4C555052 4; Add-BigEndian $root 1 2; Add-BigEndian $root 0 2; Add-BigEndian $root ([uint32]$number) 4; Add-BigEndian $root $serial 4
-    Add-BigEndian $root ([uint32]$release.Oldest) 4; Add-BigEndian $root $list.Count 4; $root.AddRange([byte[]]$listHash); foreach ($b in $bytes) { Add-BigEndian $root $b 4 }
+    # (without a beta that can use it on top of its pack, the root names the new beta itself: no game qualifies, as with no release at all)
+    Add-BigEndian $root ([uint32]$(if ($release.Oldest -gt 0) { $release.Oldest } else { $number })) 4; Add-BigEndian $root $list.Count 4; $root.AddRange([byte[]]$listHash); foreach ($b in $bytes) { Add-BigEndian $root $b 4 }
     $n = [Text.Encoding]::ASCII.GetBytes($name); $root.AddRange($n); $root.AddRange((New-Object byte[] (24 - $n.Length)))
     $root.AddRange((Get-Key).SignData($root.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1))
-    return @{ Root = $root.ToArray(); Blobs = $blobs; Bytes = $bytes; Code = $codeBytes; Since = @($sinces) }
+    return @{ Root = $root.ToArray(); Blobs = $blobs; Bytes = $bytes; Code = $codeBytes; Since = @($sinces); Launcher = $launcherBytes }
 }
 function Send-Release([int]$number, [string]$name, $release) { # $true: the games get these files from now on
     $serial = [uint32][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $up = Get-Upload $number $name $serial $release; $sent = 0; $damaged = 0
@@ -576,7 +610,13 @@ else {
         }
         if ($release.Why) { "Older ones only see the message ($($release.Why))." }
     }
-    else { "Nobody can download it in the game: $($release.Why). Everybody sees the message$(if ($Link) { ", the games from $newOn on with the QR code of the link" })." }
+    else { "Nobody can download it in the game$(if ($release.LauncherOldest -gt 0) { ' without the launcher' }): $($release.Why). Everybody sees the message$(if ($Link) { ", the games from $newOn on with the QR code of the link" })." }
+    if ($release.LauncherOldest -gt 0) {
+        if ($release.Oldest -eq 0) { $up = Get-Upload $Number $name 1 $release }
+        $all = [long]$up.Launcher; foreach ($e in $up.Since) { $all += $e.Size }
+        $extra = @($release.LauncherFiles | Where-Object { $_ -ne $release.Code -and $_ -notmatch '/Version\.txt$' } | ForEach-Object { ($_ -split '/')[-1] })
+        "Started by the launcher (games from $(Get-BetaName $firstWithInstall) on, launcher 0.10.0 or newer): packs from $(Get-BetaName $release.LauncherOldest) on download it and the launcher installs it into the pack's folder ($('{0:n1}' -f ($all / 1MB)) MB at most$(if ($extra.Count) { ", with $($extra -join ', ')" }))."
+    }
     if (-not $Yes -and (Read-Host "Send it to all $packTitle players? (Y/N)") -notmatch '^\s*y') { 'Nothing was sent.'; return }
 }
 
@@ -591,7 +631,7 @@ function Get-Announcement([uint32]$serial, [int]$format = 1) { # signed. Format 
     $b.AddRange((Get-Key).SignData($b.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1))
     return , $b.ToArray()
 }
-if (-not $Withdraw -and $release.Oldest -gt 0) { [void](Send-Release $Number $name $release); 'The files are on the server.' }
+if (-not $Withdraw -and ($release.Oldest -gt 0 -or $release.LauncherOldest -gt 0)) { [void](Send-Release $Number $name $release); 'The files are on the server.' }
 # The long one first (the games get it once the short one with its serial is there), then the short one. A refused serial (the last one was signed later than now: in the
 # same second, or with a wrong clock) gives the next try a later one
 $long = -not $Withdraw -and ($lines.Count -gt (Get-FirstPage $lines).Count -or $Link); $longTaken = $false

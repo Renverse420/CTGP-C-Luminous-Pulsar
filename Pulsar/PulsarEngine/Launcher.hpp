@@ -34,8 +34,12 @@ struct Block {
     //to leave there so that it starts the game again at once
     const char* launcherDol;
     const char* restartNote;
-    u32 reserved[2];
+    //A launcher from 0.10.0 on (both zero before: the fields were reserved)
+    u32 features; //featureInstall...
+    u32 launcherVersion; //(major << 16) | (minor << 8) | patch
     static const u32 flagRestarted = 1; //this start was asked for by the game (the note was there)
+    static const u32 featureInstall = 1; //it installs an update that the game leaves as an install list (Update/UpdateInstall.hpp)
+    static const u32 featureFree = 2; //the SD card functions have a 14th: GetFreeKb
 }; //0x20
 size_assert(Block, 0x20);
 
@@ -80,10 +84,13 @@ struct SDFunctions {
     int (*Seek)(int fd, int position, int from); //from 0: the start
     int (*GetErrno)();
     int (*Delete)(const char* path); //(the pack mode's addition to Retro Rewind's twelve)
+    int (*GetFreeKb)(); //only with Block::featureFree: the card's free space in KB, -1 if it can't be told
 };
 
 bool IsThere();
 const Block& GetBlock(); //only if IsThere
+bool CanInstall(); //there, and one that installs what the game downloads
+s32 GetFreeKb(); //the card's free space, -1: not there, an older one, or it can't tell
 void Check(); //stops with a message if the launcher is one this code doesn't know
 inline const SDFunctions& SD() { return *reinterpret_cast<const SDFunctions*>(0x81782e00); }
 inline int GetFd(FileStruct& file) { return reinterpret_cast<int>(&file); }

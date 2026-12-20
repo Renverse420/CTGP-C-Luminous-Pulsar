@@ -359,6 +359,11 @@ enum BMG {
     BMG_UPDATE_BACK = 0x2e23,
     BMG_UPDATE_CHANGELOG = 0x2e24, //Beta 122: the window's button for the list of every beta's changes (Update/Changelog), the license page's round one, the list's title
     BMG_UPDATE_CHANGELOG_SMALL = 0x2e25, //the round button's on a 4:3 screen
+    BMG_UPDATE_NOROOM = 0x2e26, //Beta 128: the SD card is too full for the download: what it takes (strings[0]) and what the card has (strings[1])
+    BMG_UPDATE_INSTALLIN = 0x2e27, //as BMG_UPDATE_RESTARTIN, when the launcher installs the beta after the restart (Update/UpdateInstall.hpp)
+    BMG_UPDATE_INSTALL_DAMAGED = 0x2e28, //what the launcher said about an install that didn't happen (strings[0]: that beta) or was undone (strings[1]: this one)
+    BMG_UPDATE_INSTALL_CARD = 0x2e29,
+    BMG_UPDATE_INSTALL_NOSTART = 0x2e2a,
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
