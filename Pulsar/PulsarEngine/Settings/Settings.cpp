@@ -105,17 +105,21 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
 }
 
 //Settings are numbered radios first, then scrollers from Params::maxRadioCount (the enums in SettingsParam.hpp).
-//A Page only saves 6 of each, so the 7th and 8th radio/scroller of every page go in MiscParams' extraSettings; older files keep their values
-static const u32 extraRadioCount = Params::maxRadioCount - Page::radioCount;
+//A Page only saves 6 of each, so the 7th and 8th radio/scroller of every page go in MiscParams' extraSettings; older files keep their values.
+//A page's 9th radio (Beta 131) has a byte of its own after all of those, as the 4 of a page have no room between them
+static const u32 extraRadioCount = 2;
 static const u32 extraScrollerCount = Params::maxScrollerCount - Page::scrollerCount;
 static const u32 extraSettingsPerPage = extraRadioCount + extraScrollerCount;
+static const u32 ninthRadiosIdx = 0x40;
+static_assert(Params::maxRadioCount == Page::radioCount + extraRadioCount + 1, "a 10th radio needs a place in the file");
 //the last extra byte belongs to no page: the settings Mgr::MoveSettings has moved (SettingsMove). No version wrote it before (0 in every file)
 static const u32 movedSettingsIdx = MiscParams::extraSettingsSize - 1;
 //the second byte of marks (SettingsMove2), and the two bytes before it: its magic. No setting wrote there before Beta 98, but an older loader could
 //leave other bytes in a new file, so the byte only counts with its magic
 static const u32 movedSettings2Idx = MiscParams::extraSettingsSize - 2;
 static const u32 movedSettings2MagicIdx = MiscParams::extraSettingsSize - 4;
-static_assert(Params::pageCount * extraSettingsPerPage <= movedSettings2MagicIdx, "MiscParams has no room for every page's extra settings");
+static_assert(Params::pageCount * extraSettingsPerPage <= ninthRadiosIdx, "MiscParams has no room for every page's extra settings");
+static_assert(ninthRadiosIdx + Params::pageCount <= movedSettings2MagicIdx, "MiscParams has no room for every page's 9th radio");
 
 u8& Mgr::GetSettingByte(u32 pageIdx, u32 setting) const {
     Page& page = this->rawBin->GetSection<PagesHolder>().pages[pageIdx];
@@ -123,6 +127,7 @@ u8& Mgr::GetSettingByte(u32 pageIdx, u32 setting) const {
     if(setting < Params::maxRadioCount) {
         if(setting < Page::radioCount) return page.radioSetting[setting];
         extraIdx = setting - Page::radioCount;
+        if(extraIdx >= extraRadioCount) return this->rawBin->GetSection<MiscParams>().extraSettings[ninthRadiosIdx + pageIdx];
     }
     else {
         const u32 scrollerIdx = setting - Params::maxRadioCount;
@@ -164,6 +169,7 @@ void Mgr::InitNewPages(u32 firstPage) {
     for(u32 page = firstPage; page < pages.pulsarPageCount; ++page) {
         memset(&pages.pages[page], 0, sizeof(Page));
         memset(&params.extraSettings[page * extraSettingsPerPage], 0, extraSettingsPerPage);
+        params.extraSettings[ninthRadiosIdx + page] = 0;
         if(page != SETTINGSTYPE_HUDCOLOR) continue;
         u8 top = this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_COLOR2);
         if(top >= Params::hudColorPresetCount) top = HUDCOLOR_WHITE; //what the HUD showed
@@ -185,6 +191,7 @@ void Mgr::InitNewUserPages(u32 firstUserPage) {
         const u32 page = pages.pulsarPageCount + user;
         memset(&pages.pages[page], 0, sizeof(Page));
         memset(&params.extraSettings[page * extraSettingsPerPage], 0, extraSettingsPerPage);
+        params.extraSettings[ninthRadiosIdx + page] = 0;
     }
 }
 
@@ -289,6 +296,11 @@ void Mgr::MoveSettings() {
     if((moved2 & SETTINGSMOVE2_PACKMUSIC) == 0) {
         this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_OLDBRSTM) = RACESETTING_BRSTM_ENABLED;
         moved2 |= SETTINGSMOVE2_PACKMUSIC;
+    }
+    //the 9th radios' bytes, which nothing used before Beta 131 but an older loader could have left something in: Smooth Netcode starts on Enabled
+    if((moved2 & SETTINGSMOVE2_NINTHRADIOS) == 0) {
+        memset(&extra[ninthRadiosIdx], 0, movedSettings2MagicIdx - ninthRadiosIdx);
+        moved2 |= SETTINGSMOVE2_NINTHRADIOS;
     }
 }
 

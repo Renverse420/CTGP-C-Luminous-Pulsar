@@ -608,6 +608,7 @@ void NetworkTick() {
 // the votes' page.
 static const u8 PAGE_MARK = 0xB0;  // (Beta 109's one layout had 0xA0)
 static const u8 PAGE_MARK_MASK = 0xF0;
+static_assert(PULSAR_CONTEXT_COUNT <= 16, "PAGE_CONTEXT has 16 bits");
 enum Page {
     PAGE_CONTEXT,  // the host's settings and the room's modes: Network::Mgr::hostContext, its low 16 bits
     PAGE_RACE,  // the race count (Network::Mgr::racesPerGP) and the race number

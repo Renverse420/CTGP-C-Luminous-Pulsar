@@ -108,7 +108,8 @@ private:
     //picker goes to or leaves Custom
     void AnimateHUDRows();
     void AnimateRowGroups(); //every frame: opens or closes a group of rows when its radio goes on or off
-    static u32 GetRadioBottomBmg(u32 rowIdx, u32 optionId); //description of a radio option, from the category's radio base
+    static u32 GetRadioOptionBmg(u32 rowIdx, u32 optionId); //a radio option's text, from the category's radio base
+    static u32 GetRadioBottomBmg(u32 rowIdx, u32 optionId); //its description
     u32 GetTextId(const TextUpDownValueControl::TextControl& text) const {
         TextUpDownValueControl* valueControl = static_cast<TextUpDownValueControl*>(text.parentGroup->parentControl);
         return static_cast<int>(reinterpret_cast<u32>(valueControl) - reinterpret_cast<u32>(&this->textUpDown[0])) / sizeof(TextUpDownValueControl);

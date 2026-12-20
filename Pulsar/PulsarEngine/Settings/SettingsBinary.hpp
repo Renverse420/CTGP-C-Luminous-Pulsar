@@ -21,7 +21,7 @@ struct TrackTrophy {
 
 
 struct Page {
-    static const u32 radioCount = 6; //a page can show 8 of each, the 7th and 8th are in MiscParams::extraSettings (see Settings.cpp)
+    static const u32 radioCount = 6; //a page can show 9 radios and 8 scrollers, the ones past the 6th are in MiscParams::extraSettings (see Settings.cpp)
     static const u32 scrollerCount = 6;
     union {
         struct {
@@ -152,7 +152,7 @@ class alignas(0x20) Binary {
 -V3:
 *Pages section now supports user pages
 
--V4 (same layout): MiscParams' reserved bytes hold each page's 7th/8th radio and scroller (extraSettings)
+-V4 (same layout): MiscParams' reserved bytes hold each page's 7th/8th radio and scroller (extraSettings), and from Beta 131 on its 9th radio
 
 */
 
