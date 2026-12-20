@@ -58,7 +58,8 @@ size_assert(InstallSource, 0x20);
 
 enum InstallOpFlags {
     INSTALL_DELETE = 1, //the target goes
-    INSTALL_WHOLE = 2 //the source is this one file and nothing else uses it: the launcher moves it instead of copying
+    INSTALL_WHOLE = 2, //the source is this one file and nothing else uses it: the launcher moves it instead of copying
+    INSTALL_LAUNCHER = 4 //one of the launcher's own files
 };
 static const u16 installNoSource = 0xFFFF;
 

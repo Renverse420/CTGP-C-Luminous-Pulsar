@@ -67,6 +67,8 @@ public:
 
     //An update that the launcher installs into the pack's folder (UpdateInstall.hpp)
     static bool CanInstall(); //the launcher is one that does, and this folder is on its card
+    static bool CanUpdateLauncher(); //an install may bring the launcher's own files, which then starts itself anew
+    static u32 GetLauncherVersion(); //as Launcher::GetVersion
     static s32 GetFreeKb(); //the card's free space; -1: nobody can tell (Riivolution, Dolphin, an older launcher)
     static bool WriteInstall(const void* list, u32 size); //the finished list: the launcher takes it at the next start
     static u32 GetInstallResult(char* name, u32 nameSize); //what the launcher said about the last install (an InstallResult, 0: nothing) and the beta's name
