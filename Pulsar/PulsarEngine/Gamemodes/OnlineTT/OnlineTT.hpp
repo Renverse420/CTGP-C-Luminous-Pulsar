@@ -28,6 +28,9 @@ struct Mgr {
     u32 aidsInRace;
 };
 
+//This vote has it, as its host's packets say: known from the vote's first page on (the game waits for everyone's packets before that)
+bool IsComboOffered();
+
 //The drift page's click, one or two players on this console: if it was the last page after the vote, the new combos go out to the others. False: it's the
 //usual one before the track select
 bool OnComboPicked();

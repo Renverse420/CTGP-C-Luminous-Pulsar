@@ -205,8 +205,8 @@ static const Network::PulSELECT& GetHostPacket() {
     return sub.hostAid == sub.localAid || sub.hostAid >= 12 ? handler.toSendPacket : handler.receivedPackets[sub.hostAid];
 }
 
-//As the vote ends: does its host have it? An older beta's host says so in every mode, but goes on to the race in all but Online TT
-static bool IsComboOffered() {
+//Does this vote's host have it? An older beta's host says so in every mode, but goes on to the race in all but Online TT
+bool IsComboOffered() {
     const Network::PulSELECT& host = GetHostPacket();
     if (host.allowChangeComboStatus == Network::SELECT_COMBO_DISABLED) return false;
     return System::sInstance->IsContext(PULSAR_MODE_OTT) || (IsFriendRoom() && host.comboMark == Network::comboAfterVoteMark);

@@ -2685,7 +2685,6 @@ U32_RBBG_HOOK_PT2 = 0x80258184
 FPSPatchHook = 0x80001202
 DeactivateTc__Q24Kart8MovementFv = 0x80581a40
 volumes__Q25Audio16PlayersVolumeMgr = 0x809c26b8
-OnActivate__Q36Pulsar2UI5ExpVRFv = 0x8064a84c
 
 DolphinCheat= 0x80001804
 MainDolCheat= 0x800018a8
