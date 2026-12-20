@@ -9,6 +9,19 @@ namespace Pulsar {
 
 IO* IO::sInstance = nullptr;
 
+}//namespace Pulsar
+extern "C" s32 IOSOpen2nd(const char* path, u32 mode); //801938fc, IOS_Open's second instruction
+namespace Pulsar {
+
+//IOS_Open's first instruction, then the rest of it: the arguments stay where they are, and the result comes back as the game's own does
+static asm s32 OpenFromSecond(register const char* path, register u32 mode) {
+    nofralloc
+    stwu r1, -0x20(r1)
+    b IOSOpen2nd
+}
+
+s32 IO::OpenFix(const char* path, IOS::Mode mode) { return OpenFromSecond(path, mode); }
+
 IO* IO::CreateInstance(IOType type, EGG::Heap* heap, EGG::TaskThread* const taskThread) {
     IO::sInstance = IO::CreateSeparate(type, heap, taskThread);
     return IO::sInstance;
