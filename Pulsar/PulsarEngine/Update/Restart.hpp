@@ -21,6 +21,10 @@ Whether a console really comes back can't be known before it has. So on Riivolut
 screen stayed black and the player turned the console off: from then on it is by hand there.
 
 The memory patches of Riivolution/LuminousReduxBETA.xml stand in Restart.cpp once more: a change there needs one here.
+
+Started by the launcher (Launcher.hpp; since Beta 127), none of that would do: the launcher's part of the game's program can't be put back from here. There Prepare reads
+the launcher's own program from the SD card instead, Go leaves a note for it, and Relaunch starts it in the game's place: it starts the game again at once, as it did
+the first time, and tells the game that this start was a restart. Needs a launcher from 0.9.1 on (it says where its program is); with an older one: by hand.
 */
 namespace Pulsar {
 namespace Update {

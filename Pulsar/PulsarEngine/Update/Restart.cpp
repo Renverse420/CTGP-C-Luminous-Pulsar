@@ -10,6 +10,7 @@
 #include <Update/UpdateStorage.hpp>
 #include <Update/Restart.hpp>
 #include <Launcher.hpp>
+#include <Dolphin/DolphinIOS.hpp>
 
 extern "C" void OSSleepTicks(s64 ticks); //801aaca8
 extern "C" void WPADGetAddress(s32 channel, u8* address); //801bf694
@@ -41,8 +42,17 @@ static const u32 dolMax = 0x2C0000; //2.69 MB on the discs of all four regions
 static const u32 bi2Size = 0x2000;
 static const u32 bi2Place = 0x440; //on the disc
 static const u32 loaderMax = 0x1F40; //up to the game's first function (loader/build_loader.ps1)
-static const u32 blockSize = dolMax + bi2Size + loaderMax;
+static const u32 gameBlockSize = dolMax + bi2Size + loaderMax;
 static u32 loaderSize = 0;
+
+//Started by the launcher (Launcher.hpp), the game's program from the disc would be of no use: the launcher's jumps in its disc functions wouldn't be in it, and
+//the launcher's SD card functions would be left with files that Relaunch closes. So the block gets the launcher's own program instead (a homebrew program on the
+//SD card, as the Homebrew Channel starts it), and Relaunch puts that in place and starts it: the launcher finds the note that Go left, and starts the game
+//again at once, as it did the first time, with the update that was just downloaded
+static bool isForLauncher = false;
+static const u32 launcherMax = 0x100000; //its program has 0.7 MB
+static const u32 launcherLowest = 0x80003400; //homebrew programs begin at 80003F00, just below where the game's does
+static bool isEmulator = false; //Dolphin, however the game was started
 
 //The XML's memory patches. It also empties 7 words between 80002370 and 80002510: they still are, unless Dolphin has its cheats' code there, which has to stay
 static const u32 loaderAddress = 0x80004000;
@@ -58,10 +68,13 @@ static u32 GetBranch(u32 from, u32 to) { return 0x48000000 | ((to - from) & 0x03
 void Restart::Prepare() {
     if(state != STATE_NONE && state != STATE_FAILED) return;
     state = STATE_FAILED;
-    if(menuHeap == nullptr || *reinterpret_cast<const u8*>(0x80003184) != 0x80 || HasFailed()) return; //0x80: started as a disc. OS::Restart has another way for channels
-    //The launcher's part of the program (the jumps in the disc functions) wouldn't be in the one read from the disc, and its SD card functions would be left
-    //with files that Relaunch closes: by hand there
-    if(Launcher::IsThere()) return;
+    if(menuHeap == nullptr || HasFailed()) return;
+    isForLauncher = Launcher::IsThere();
+    if(isForLauncher) {
+        if(Launcher::GetBlock().launcherDol == nullptr) return; //a launcher from before 0.9.1 doesn't say where its program is: by hand
+    }
+    else if(*reinterpret_cast<const u8*>(0x80003184) != 0x80) return; //0x80: started as a disc. OS::Restart has another way for channels
+    const u32 blockSize = isForLauncher ? launcherMax : gameBlockSize;
     const u16 locked = menuHeap->dameFlag; //a menu's heap refuses everybody once the menu is there, only so that nobody does it by mistake
     menuHeap->dameFlag = 0;
     const s32 left = menuHeap->getAllocatableSize(0x20);
@@ -179,8 +192,31 @@ bool Restart::ReadAll() {
     return isRead;
 }
 
+//The launcher's program, whole, from the SD card. The same care as with the game's: everything of it has to land inside what is the game's program now
+//(Relaunch runs from the pack's code, which lies behind that), and nothing where the starter goes
+static bool ReadLauncher(u8* block) {
+    const Launcher::SDFunctions& sd = Launcher::SD();
+    Launcher::FileStruct file;
+    if(sd.Open(&file, Launcher::GetBlock().launcherDol, Launcher::SD_READ) == -1) return false;
+    const u32 size = file.size;
+    const bool isRead = size >= sizeof(Dol) && size <= launcherMax && sd.Read(Launcher::GetFd(file), block, size) == static_cast<int>(size);
+    sd.Close(Launcher::GetFd(file));
+    if(!isRead) return false;
+    const Dol& dol = *reinterpret_cast<const Dol*>(block);
+    const u32 highest = SystemManager::sInstance->dolEnd;
+    bool hasEntry = false;
+    for(u32 i = 0; i < Dol::sectionCount; ++i) {
+        if(dol.sizes[i] == 0) continue;
+        const u32 end = dol.offsets[i] + dol.sizes[i];
+        if(dol.offsets[i] < sizeof(Dol) || end < dol.offsets[i] || end > size || (dol.addresses[i] & 3) != 0 || dol.addresses[i] < launcherLowest
+            || dol.addresses[i] + dol.sizes[i] > highest || (dol.addresses[i] < dol.bss + starterSize && dol.addresses[i] + dol.sizes[i] > dol.bss)) return false;
+        if(dol.entry - dol.addresses[i] < dol.sizes[i]) hasEntry = true;
+    }
+    return hasEntry && (dol.bss & 3) == 0 && dol.bss >= launcherLowest && dol.bssSize >= starterSize && dol.bss + dol.bssSize <= highest;
+}
+
 void Restart::Read(void*) {
-    const bool isRead = ReadAll();
+    const bool isRead = isForLauncher ? ReadLauncher(block) : ReadAll();
     OS::Report("Pulsar: restart: %s\n", isRead ? "ready" : "not possible");
     state = isRead ? STATE_READY : STATE_FAILED;
 }
@@ -198,7 +234,7 @@ static const char attemptFile[] = "Restart.pul";
 static u32* const restartedFlag = reinterpret_cast<u32*>(0x800017F0); //after the Handoff (UpdateState.hpp): nobody uses it, and the program leaves it alone
 
 //Dolphin does come back, and there somebody may well close it in the meantime
-static bool IsUncertain() { return Storage::IsPossible() && Storage::GetHandoff()->device == DEVICE_RIIVOLUTION; }
+static bool IsUncertain() { return Storage::IsPossible() && Storage::IsOnCard(); }
 
 bool Restart::HasFailed() {
     static s32 known = -1; //after a download it is, from this start's check on (Storage::LogStart)
@@ -224,6 +260,8 @@ struct RestartStarter { //when the loader has put the code in place
     RestartStarter() {
         Restart::isRestarted = *restartedFlag == Attempt::goodMagic;
         *restartedFlag = 0;
+        //through the launcher, the launcher says so: it found the note that Go left
+        if(Launcher::IsThere()) Restart::isRestarted = (Launcher::GetBlock().flags & Launcher::Block::flagRestarted) != 0;
     }
 };
 static RestartStarter restartStarter;
@@ -248,7 +286,7 @@ static const SectionId restartSection = static_cast<SectionId>(5); //none of the
 //Dolphin has to be told that the Wii Remotes are gone: it takes no notice of the reset that comes for them next, and wouldn't connect them again. The real ones do that by themselves
 static BOOL EndRemotes(BOOL isLast, u32 event) {
     static u64 waitEnd = 0;
-    if(isLast || !Storage::IsPossible() || Storage::GetHandoff()->device != DEVICE_DOLPHIN) return true;
+    if(isLast || !isEmulator) return true;
     const u64 now = OS::GetTime();
     bool isOneThere = false;
     for(s32 channel = 0; channel < 4; ++channel) {
@@ -268,7 +306,12 @@ static BOOL EndRemotes(BOOL isLast, u32 event) {
 void Restart::Go() {
     if(state != STATE_READY) return;
     state = STATE_GOING;
+    isEmulator = Storage::IsPossible() && (Storage::GetHandoff()->device == DEVICE_DOLPHIN || (isForLauncher && Dolphin::IsEmulator()));
     NoteAttempt();
+    if(isForLauncher && Launcher::GetBlock().restartNote != nullptr) { //an empty file: its being there is the message
+        Launcher::FileStruct note;
+        if(Launcher::SD().Open(&note, Launcher::GetBlock().restartNote, Launcher::SD_READWRITE | Launcher::SD_CREATE) != -1) Launcher::SD().Close(Launcher::GetFd(note));
+    }
     const u32 call = kmRuntimeAddr(0x801a86f4), service = kmRuntimeAddr(0x801ebdf0);
     *reinterpret_cast<u32*>(call) = GetBranch(call, reinterpret_cast<u32>(&Restart::Relaunch)) | 1;
     Network::FlushCode(call, 4);
@@ -357,6 +400,15 @@ void Restart::Relaunch() {
 
     const u8* file = block;
     const Dol& dol = *reinterpret_cast<const Dol*>(file);
+    if(isForLauncher) {
+        //The launcher's program in the place of the game's, and off: it sets up everything else itself, as when the Homebrew Channel starts it. Nothing
+        //is emptied: where it has its variables, it empties them itself, and the starter sits at their beginning
+        for(u32 i = 0; i < Dol::sectionCount; ++i) Copy(dol.addresses[i], file + dol.offsets[i], dol.sizes[i]);
+        const u32 launcherEntry = dol.entry, launcherStarter = dol.bss;
+        Copy(launcherStarter, reinterpret_cast<const void*>(&StartProgram), starterSize);
+        Network::FlushCode(launcherStarter, starterSize);
+        reinterpret_cast<void (*)(u32, u32, u32, u32, u32, u32, u32, u32)>(launcherStarter)(launcherEntry, 0, 0, 0, 0, 0, 0, *reinterpret_cast<const u32*>(0x80003134));
+    }
     const u32 programEnd = nw4r::ut::RoundUp(SystemManager::sInstance->dolEnd, 0x20); //(the pointer is in the .bss)
     Clear(dol.bss, dol.bss + dol.bssSize);
     for(u32 i = 0; i < Dol::sectionCount; ++i) Copy(dol.addresses[i], file + dol.offsets[i], dol.sizes[i]);
