@@ -20,6 +20,8 @@ static const FastOpenFunction launcherFastOpen = reinterpret_cast<FastOpenFuncti
 bool IsThere() { return *signature == goodSignature && block->magic == Block::goodMagic; }
 const Block& GetBlock() { return *block; }
 bool CanInstall() { return IsThere() && (block->features & Block::featureInstall) != 0; }
+bool CanUpdateItself() { return CanInstall() && (block->features & Block::featureSelf) != 0; }
+u32 GetVersion() { return IsThere() ? block->launcherVersion : 0; }
 s32 GetFreeKb() { return IsThere() && (block->features & Block::featureFree) != 0 ? SD().GetFreeKb() : -1; }
 
 void Check() {

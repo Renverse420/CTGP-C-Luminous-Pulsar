@@ -40,6 +40,7 @@ struct Block {
     static const u32 flagRestarted = 1; //this start was asked for by the game (the note was there)
     static const u32 featureInstall = 1; //it installs an update that the game leaves as an install list (Update/UpdateInstall.hpp)
     static const u32 featureFree = 2; //the SD card functions have a 14th: GetFreeKb
+    static const u32 featureSelf = 4; //(a launcher from 0.11.0 on) an install list may name the launcher's own files too: it replaces them and starts itself anew
 }; //0x20
 size_assert(Block, 0x20);
 
@@ -90,6 +91,8 @@ struct SDFunctions {
 bool IsThere();
 const Block& GetBlock(); //only if IsThere
 bool CanInstall(); //there, and one that installs what the game downloads
+bool CanUpdateItself(); //and one whose installs may bring its own files too
+u32 GetVersion(); //(major << 16) | (minor << 8) | patch; 0: not there, or one from before 0.10.0
 s32 GetFreeKb(); //the card's free space, -1: not there, an older one, or it can't tell
 void Check(); //stops with a message if the launcher is one this code doesn't know
 inline const SDFunctions& SD() { return *reinterpret_cast<const SDFunctions*>(0x81782e00); }

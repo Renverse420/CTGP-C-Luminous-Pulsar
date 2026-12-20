@@ -49,6 +49,8 @@ static bool IsRiivolution() { return Storage::GetHandoff()->device == DEVICE_RII
 static bool IsLauncher() { return Storage::GetHandoff()->device == DEVICE_SD; }
 bool Storage::IsOnCard() { return IsRiivolution() || IsLauncher(); }
 bool Storage::CanInstall() { return IsPossible() && IsLauncher() && Launcher::CanInstall(); }
+bool Storage::CanUpdateLauncher() { return CanInstall() && Launcher::CanUpdateItself(); }
+u32 Storage::GetLauncherVersion() { return IsPossible() && IsLauncher() ? Launcher::GetVersion() : 0; }
 s32 Storage::GetFreeKb() { return IsPossible() && IsLauncher() ? Launcher::GetFreeKb() : -1; }
 
 //The launcher's SD card (Launcher.hpp): its functions want a FileStruct for each open file, and what they call a descriptor is that struct's address, which

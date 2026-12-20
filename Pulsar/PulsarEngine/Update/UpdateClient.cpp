@@ -490,11 +490,31 @@ static bool CanInstallFrom(const List& list) {
     return Storage::CanInstall() && list.launcherOldest != 0 && list.launcherOldest <= Storage::GetPackVersion();
 }
 
+//The launcher's own files (its program, its runtime-ext, its loader) come in a bundle of their own with this letter, named after the launcher's version:
+//"/~update/M000B00.pul" is 0.11.0's. Part of an install only under a launcher that may replace its own files, and only when it is newer than the one that runs
+static const char launcherOwnRegion = 'M';
+static bool IsNewerLauncher(const ListFile& file) {
+    static const char start[] = "/~update/M";
+    if(!Storage::CanUpdateLauncher() || strncmp(file.path, start, sizeof(start) - 1) != 0) return false;
+    u32 version = 0;
+    for(u32 i = 0; i < 6; ++i) {
+        const char c = file.path[sizeof(start) - 1 + i];
+        u32 digit;
+        if(c >= '0' && c <= '9') digit = c - '0';
+        else if(c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        else return false;
+        version = version << 4 | digit;
+    }
+    return version > Storage::GetLauncherVersion();
+}
+
 //Whether this pack takes a file of the list: one for its disc, and not one its pack has already. For an install: every file that changed, and the launcher's
 //(the whole CodeR.pul among them) in place of this disc's code
 static bool IsTaken(const ListFile& file) {
     if(isInstall) {
-        if(file.kind != 2 || (file.region != 0 && file.region != launcherRegion)) return false;
+        if(file.kind != 2) return false;
+        if(file.region == launcherOwnRegion) return IsNewerLauncher(file);
+        if(file.region != 0 && file.region != launcherRegion) return false;
         return file.since == 0 || file.since > Storage::GetPackVersion();
     }
     if(file.region != 0 && file.region != GetRegion()) return false;
@@ -952,8 +972,9 @@ static u32 CountBundleFiles(const char* stored) {
     return count;
 }
 
-//An op for each file of a stored bundle. A bundle of the launcher's files names them as they lie on the card, the others as the disc has them
-static bool AddBundleOps(InstallOp* ops, u32& made, u32 opCount, const char* stored, u16 source, bool isLaunchers) {
+//An op for each file of a stored bundle. A bundle of the launcher's files names them as they lie on the card, the others as the disc has them. flags: for
+//each of its ops (INSTALL_LAUNCHER for the launcher's own files)
+static bool AddBundleOps(InstallOp* ops, u32& made, u32 opCount, const char* stored, u16 source, bool isLaunchers, u16 flags) {
     const s32 fd = Storage::Open(stored, false);
     if(fd < 0) return false;
     alignas(0x20) BundleHeader header;
@@ -970,7 +991,7 @@ static bool AddBundleOps(InstallOp* ops, u32& made, u32 opCount, const char* sto
         else isRight = GetCardPath(op.target, sizeof(op.target), entry.path);
         const bool isGone = (entry.flags & 1) != 0;
         op.source = isGone ? installNoSource : source;
-        op.flags = isGone ? INSTALL_DELETE : 0;
+        op.flags = (isGone ? INSTALL_DELETE : 0) | flags;
         op.offset = isGone ? 0 : entry.offset;
         op.size = isGone ? 0 : entry.size;
     }
@@ -1074,8 +1095,9 @@ static Client::DownloadState StoreInstall(DownloadWork& work, const List& list, 
     for(u32 i = 0; isRight && i < list.count; ++i) {
         if(sourceOf[i] == installNoSource) continue;
         const ListFile& file = list.files[i];
-        const bool isLaunchers = file.region == launcherRegion;
-        if(IsBundle(file)) isRight = AddBundleOps(ops, made, opCount, sources[sourceOf[i]].name, sourceOf[i], isLaunchers);
+        const bool isOwn = file.region == launcherOwnRegion; //the launcher's own files: it puts them in place last, whatever their place here
+        const bool isLaunchers = file.region == launcherRegion || isOwn;
+        if(IsBundle(file)) isRight = AddBundleOps(ops, made, opCount, sources[sourceOf[i]].name, sourceOf[i], isLaunchers, isOwn ? INSTALL_LAUNCHER : 0);
         else if(isLaunchers || made >= opCount) isRight = false; //(the launcher's files only come in bundles: their paths are longer than a list entry's)
         else {
             char path[sizeof(file.path) + 1];
