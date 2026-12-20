@@ -123,7 +123,6 @@ public:
     //Modes
     KO::Mgr* koMgr;
     OTT::Mgr ottMgr;
-    u32 ottVoteState;
     bool ottHideNames;
     u8 nonTTGhostPlayersCount; //because a ghost can be added in vs, racedata's playercount is not reliable
 
