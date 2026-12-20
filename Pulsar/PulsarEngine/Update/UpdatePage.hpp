@@ -26,8 +26,6 @@ Since Beta 112:
     the news        a beta's notes can have several pages of 5 lines (Client::pageLines), turned with the same arrows as the betas'; Download says how much and about how long
                     ("Download (3.4 MB, about 20 s)"), the progress about how long is left. A beta that can't be downloaded in the game and has a link: OK and QR Code, which
                     shows the link's QR code (the room table's encoder, RoomTable::MakeQR) on TeamMii's picture, a layout in UIAssets that every menu has; Back
-    the newest      under an update, from the license page's button: OK and Use <the pack's beta>, then a question, Go Back and Cancel. Going back forgets the update
-                    (Storage::Forget) and restarts as after a download: the pack's own beta runs, and the main menu offers the newest one again
 */
 class UpdatePage : public Page {
 public:
@@ -59,7 +57,6 @@ private:
         VIEW_NOCHECK,
         VIEW_RESTART,
         VIEW_RESTARTING,
-        VIEW_GOBACK, //the question
         VIEW_QR
     };
     void Show(View view);
@@ -74,7 +71,6 @@ private:
     void TurnPage(bool isOlder);
     void ShowQR(bool isShown); //the QR code of the news' link, made the first time
     void FreeQR();
-    void GoBack();
     void OnButtonClick(PushButton& button, u32 hudSlotId);
     void OnBackPress(u32 hudSlotId);
     void Choose(bool isFirst);
@@ -97,7 +93,6 @@ private:
     bool isMyStuff; //the settings opened it, for My Stuff's restart
     bool isRestartWanted;
     bool isLeaving; //My Stuff's Restart Later: as soon as the reading is over
-    bool isGoingBack; //the restart is the one to the pack's own beta
     bool hasQRPane;
     u8* qrTexture; //from the network heap, while the QR view is up
     u32 qrTextureSize;

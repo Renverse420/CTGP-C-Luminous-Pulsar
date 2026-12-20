@@ -239,8 +239,7 @@ How it works:
   in UDP parts. Since Beta 112 the games take the files over TCP on the same port number when they can (`djserver.py --tcp-port`, the same as `--port` by default): about 1 to
   3 MB a second in Dolphin, where the console's storage is what limits it, against 0.36 MB a second in UDP parts. Without the TCP port (a firewall, an older server) they take the UDP parts.
 - Since Beta 112 the window says before the download how much this pack still needs and about how long it takes ("Download (3.4 MB, about 20 s)"), and the time left while it
-  runs. A download that was cut off (Cancel, no connection, the game turned off) goes on where it stopped. Under a downloaded beta, Check for Updates also offers **Use Beta N**,
-  the pack's own beta: the game forgets the download and starts again with the pack as it is; the main menu offers the newest beta again.
+  runs. A download that was cut off (Cancel, no connection, the game turned off) goes on where it stopped.
 
 ## Good to know
 

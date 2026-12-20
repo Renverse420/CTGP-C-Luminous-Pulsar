@@ -78,7 +78,6 @@ public:
 
     static bool GetOwnName(wchar_t* name); //which beta this is, "Beta 94": nameMax characters at most. False if nothing says so
     static u32 GetOwnNumber(); //0 then
-    static bool GetPackName(wchar_t* name); //the pack's own beta, under an update: its Binaries/Version.txt. The main thread
 
     static void Update(); //whoever waits for a thread of this, every frame: one that has ended gives its memory back
     static void CheckOnce(); //the main menu, every frame: asks once per start of the game
