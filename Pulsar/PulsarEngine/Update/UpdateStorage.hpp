@@ -1,6 +1,7 @@
 #ifndef _PUL_UPDATESTORAGE_
 #define _PUL_UPDATESTORAGE_
 #include <kamek.hpp>
+#include <core/rvl/ipc/ipc.hpp>
 #include <Update/UpdateState.hpp>
 
 /*
@@ -28,9 +29,14 @@ public:
 
     //The folder's files. Any thread
     static bool MakeFolder();
-    static s32 Open(const char* name, bool isWriting); //a file descriptor for IOS::Read..., negative if there is none
+    static s32 Open(const char* name, bool isWriting); //a file descriptor for Read... below (not IOS's own: on the launcher's SD card it is none of IOS's), negative if there is none
     static s32 Create(const char* name); //opens it for writing too; one that is there stays as it is
     static void Delete(const char* name);
+    static s32 Read(s32 fd, void* buffer, u32 size); //as IOS::Read, ::Write, ::Seek and ::Close
+    static s32 Write(s32 fd, const void* buffer, u32 size);
+    static s32 Seek(s32 fd, s32 offset, IOS::SeekType from);
+    static s32 Close(s32 fd);
+    static bool IsOnCard(); //a real SD card (Riivolution's or the launcher's), not Dolphin's folder on the PC
     static bool ReadWhole(const char* name, void* buffer, u32 size); //0x20-aligned; false if it is shorter
     static bool WriteWhole(const char* name, const void* buffer, u32 size);
 

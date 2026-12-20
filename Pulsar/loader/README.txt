@@ -10,6 +10,10 @@ Files
   Loader.pul                                  the build in the pack since Beta 92: 6252 bytes of the 7988 there is room for,
                                               sha1 c1e9e7e0b904fba7126b64935212e9c77e783780
   build_loader.ps1                            builds Loader.pul. The same sources always give the same bytes
+  LoaderLauncher.pul                          the launcher's own loader (build_loader.ps1 -Launcher; 2026-12-20): the same sources with PUL_LAUNCHER_LOADER. Started
+                                              without Riivolution by the Luminous Launcher (PulsarEngine\Launcher.hpp), the game has its downloaded updates on
+                                              the SD card but no Riivolution to read them with: this one reads them through the launcher's SD card functions.
+                                              It goes on the card as /LuminousLauncher/Loader.pul, never into the pack: the pack's Loader.pul must stay as it is
   simcheck.ps1 -Pul CodeR.pul                 checks without the game that the loader applies every patch of a CodeR.pul
                                               ("lost 0" on every line; the 15 stray writes of the first call are normal
                                               and go to memory nothing uses)

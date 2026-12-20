@@ -483,7 +483,7 @@ static void GetStoredName(char* name, const u8* sha256) { snprintf(name, 16, "%0
 
 //How much of a file the storage has: all of it (perhaps damaged: the download checks), or the start that a download goes on from (whole chunks)
 static u32 GetStoredLength(s32 fd, u32 size) {
-    const s32 length = IOS::Seek(fd, 0, IOS::SEEK_END);
+    const s32 length = Storage::Seek(fd, 0, IOS::SEEK_END);
     if(length <= 0) return 0;
     return static_cast<u32>(length) >= size ? size : static_cast<u32>(length) & ~(tcpChunk - 1);
 }
@@ -492,7 +492,7 @@ static u32 GetStoredLength(const char* name, u32 size) {
     const s32 fd = Storage::Open(name, false);
     if(fd < 0) return 0;
     const u32 length = GetStoredLength(fd, size);
-    IOS::Close(fd);
+    Storage::Close(fd);
     return length;
 }
 
@@ -650,7 +650,7 @@ static Client::DownloadState DownloadUdp(DownloadWork& work, const u8* sha256, u
             const u32 length = Min(parts * partSize, size - first * partSize);
             const u8* from = buffer != nullptr ? buffer + first * partSize : ring + (first % ringParts) * partSize;
             SHA256Update(&transfer.sha, from, length);
-            if(buffer == nullptr && IOS::Write(fd, from, length) != static_cast<s32>(length)) return Client::DOWNLOAD_NOSPACE;
+            if(buffer == nullptr && Storage::Write(fd, from, length) != static_cast<s32>(length)) return Client::DOWNLOAD_NOSPACE;
             memset(&work.asked[first % ringParts], 0, parts * sizeof(DownloadWork::Asked));
             first += parts;
             transfer.done += length;
@@ -751,7 +751,7 @@ static Client::DownloadState DownloadTcp(DownloadWork& work, const u8* sha256, u
             return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
         }
         SHA256Update(&transfer.sha, to, length);
-        if(buffer == nullptr && IOS::Write(fd, to, length) != static_cast<s32>(length)) return Client::DOWNLOAD_NOSPACE;
+        if(buffer == nullptr && Storage::Write(fd, to, length) != static_cast<s32>(length)) return Client::DOWNLOAD_NOSPACE;
         transfer.done += length;
         downloadDone += length;
         downloadMoved += length;
@@ -779,11 +779,11 @@ static Client::DownloadState GetFile(DownloadWork& work, const u8* sha256, u32 s
 
 //Hashes what the storage has of a file, from its start: length bytes, false if it can't read them
 static bool HashStored(s32 fd, u32 length, SHA256Context& sha) {
-    if(IOS::Seek(fd, 0, IOS::SEEK_START) < 0) return false;
+    if(Storage::Seek(fd, 0, IOS::SEEK_START) < 0) return false;
     for(u32 left = length; left != 0;) {
         if(isStopAsked) return false;
         const u32 chunk = Min(left, tcpChunk);
-        if(IOS::Read(fd, ring, chunk) != static_cast<s32>(chunk)) return false;
+        if(Storage::Read(fd, ring, chunk) != static_cast<s32>(chunk)) return false;
         SHA256Update(&sha, ring, chunk);
         left -= chunk;
     }
@@ -809,7 +809,7 @@ static Client::DownloadState StoreFile(DownloadWork& work, const ListFile& file,
         if(kept != 0 && HashStored(fd, kept, transfer.sha)) transfer.done = kept;
         if(transfer.done == file.size) {
             if(memcmp(SHA256Final(&transfer.sha), file.sha256, SHA256_DIGEST_SIZE) == 0) {
-                IOS::Close(fd);
+                Storage::Close(fd);
                 return Client::DOWNLOAD_DONE;
             }
             transfer.done = 0; //damaged: from its start
@@ -822,25 +822,25 @@ static Client::DownloadState StoreFile(DownloadWork& work, const ListFile& file,
         if(fd < 0) return Client::DOWNLOAD_NOSPACE;
     }
     if(isStopAsked) {
-        IOS::Close(fd);
+        Storage::Close(fd);
         return Client::DOWNLOAD_STOPPED;
     }
     const u32 resumed = transfer.done;
-    Client::DownloadState ret = IOS::Seek(fd, transfer.done, IOS::SEEK_START) < 0 ? Client::DOWNLOAD_NOSPACE : GetFile(work, file.sha256, file.size, nullptr, fd, transfer);
+    Client::DownloadState ret = Storage::Seek(fd, transfer.done, IOS::SEEK_START) < 0 ? Client::DOWNLOAD_NOSPACE : GetFile(work, file.sha256, file.size, nullptr, fd, transfer);
     if(ret == Client::DOWNLOAD_NOANSWER && resumed != 0 && transfer.done == file.size && !isStopAsked) { //all there, but wrong: the start that was stored was. Once more, from the beginning
         SHA256Init(&transfer.sha);
         transfer.done = 0;
-        ret = IOS::Seek(fd, 0, IOS::SEEK_START) < 0 ? Client::DOWNLOAD_NOSPACE : GetFile(work, file.sha256, file.size, nullptr, fd, transfer);
+        ret = Storage::Seek(fd, 0, IOS::SEEK_START) < 0 ? Client::DOWNLOAD_NOSPACE : GetFile(work, file.sha256, file.size, nullptr, fd, transfer);
     }
-    if(IOS::Close(fd) < 0 && ret == Client::DOWNLOAD_DONE) ret = Client::DOWNLOAD_NOSPACE;
+    if(Storage::Close(fd) < 0 && ret == Client::DOWNLOAD_DONE) ret = Client::DOWNLOAD_NOSPACE;
     //What is there now is what counts: read once more on a console, whose SD card can lose what it was given. Not in Dolphin, whose NAND is a folder on the PC: a
     //quarter of the time, and the file was hashed as it was written
-    if(ret == Client::DOWNLOAD_DONE && Storage::GetHandoff()->device == DEVICE_RIIVOLUTION) {
+    if(ret == Client::DOWNLOAD_DONE && Storage::IsOnCard()) {
         Transfer check;
         SHA256Init(&check.sha);
         fd = Storage::Open(stored.stored, false);
         const bool isRight = fd >= 0 && HashStored(fd, file.size, check.sha) && memcmp(SHA256Final(&check.sha), file.sha256, SHA256_DIGEST_SIZE) == 0;
-        if(fd >= 0) IOS::Close(fd);
+        if(fd >= 0) Storage::Close(fd);
         if(!isRight) ret = isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOSPACE;
     }
     return ret;
