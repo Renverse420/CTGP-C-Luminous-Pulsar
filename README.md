@@ -43,7 +43,7 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Luminous Launcher
 
-- Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Not tried on a real Wii yet. (Based on the Retro Rewind Team's launcher, changed for this pack with AI)
+- Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack with AI)
 - Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution, and it has the same save file choices. (AI; saving on the SD card ported from Retro Rewind)
 
 ### Time Trials
