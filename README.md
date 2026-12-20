@@ -25,6 +25,8 @@ CTGP Revolution Classic and Luminous Redux
 - Closing the room opens the Host settings, with a Start button. (AI)
 - Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (AI; KO options and room worldwides from Optllizer's OptPack, added by Renverse)
 - "MODE: ..." bubble showing the host's game mode. (AI)
+- Smooth Netcode (Beta): a host setting in every Game Mode that switches the room between the new netcode with less lag and the original game's. (AI)
+- Combo Change After Vote: pick a new character and vehicle once the track is known, in every Game Mode. (Pulsar's, for Online TT; in every mode: AI)
 - Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
 - Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
 
@@ -37,7 +39,7 @@ CTGP Revolution Classic and Luminous Redux
 ### In-game updater
 
 - The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
-- Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. (AI)
+- Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar. (AI)
 - Check for Updates button on the license page, which also shows your beta. (AI)
 - Changelog: a list of what changed in every beta, opened from the license page or Check for Updates. (AI)
 
@@ -45,6 +47,8 @@ CTGP Revolution Classic and Luminous Redux
 
 - Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack with AI)
 - Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution, and it has the same save file choices. (AI; saving on the SD card ported from Retro Rewind)
+- A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it. (AI)
+- A screen in the pack's look. (AI)
 
 ### Time Trials
 
@@ -85,6 +89,8 @@ CTGP Revolution Classic and Luminous Redux
 - Direct Connection rooms of 3 or more dropping players.
 - The whole room breaking up when one player's Dolphin closes.
 - Worldwide rooms getting stuck after a race.
+- Combo Change After Vote doing nothing outside Online TT, and holding up the whole room when a console had two players.
+- No way to change combos in Online TT while Combo Change After Vote is off.
 - Crash at the start of online races on real consoles.
 - Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
 - Speedometer Decimals going back to 0.
