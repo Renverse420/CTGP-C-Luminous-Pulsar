@@ -44,6 +44,9 @@ static const u8 ageMark = 0xD5; //+1, +2: from a console that asks for fewer pac
 static const u8 ageCheck = 0x5A;
 static const u8 noAgeCheck = 0xA5; //instead of it: there is no number yet, only what the console asks for
 
+//RKNet/RACEDATA.hpp leaves packing on 1 byte switched on (its pack(pop) is inside a comment). Packed, direction and most players' other floats
+//are at odd addresses: a console stops with an alignment exception there, Dolphin doesn't (Betas 120 to 122: every online race on a console)
+#pragma pack(push, 4)
 struct Arrival { //of one player's packets: our frame counter minus the packet's timer, when the game takes it
     s32 usual; //on average, in whole frames: changed only when the average has really moved
     float beyond; //the average minus that
@@ -55,11 +58,13 @@ struct Arrival { //of one player's packets: our frame counter minus the packet's
     bool hasDirection;
     Vec3 direction; //of its movement, as its last packet said
 };
+size_assert(Arrival, 0x20);
 static Arrival arrivals[12]; //by player id
 struct Step { //what a player's kart was last moved by towards where it should be
     Vec3 step;
     u32 frame;
 };
+#pragma pack(pop)
 static Step lastSteps[12];
 static volatile u32 frames = 0;
 static s32 timerOffset = 0; //our frame counter minus our own packets' timer
