@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-20: Luminous Redux Betas 121 to 127
+
+### Starting without Riivolution
+- **Luminous Launcher** (Betas 125 and 126): the pack can be started by a launcher of its own, a fork of the Retro Rewind Team's ([Renverse420/rr-launcher](https://github.com/Renverse420/rr-launcher), branch `pulsar-packs`). Settings, ghosts, trophies and the save file are on the SD card, My Stuff works, and PAL, NTSC-U, NTSC-J and Korean discs do too (`Launcher.cpp`, `IO/SDIO.cpp`, `IO/SaveOnSD.cpp`). Riivolution and Dolphin work as before.
+- **Updates under the launcher**: new betas are downloaded in the game as with Riivolution (Beta 125), and the game restarts by itself afterwards (Beta 127, with launcher 0.9.1). One download serves both ways of starting.
+- Tested in Dolphin on all four discs, not on a real Wii yet.
+
+### In-game updater
+- **Changelog** (Beta 122): a list of what changed in every beta, newest first, from the license page or Check for Updates (`Update/Changelog.cpp`). Its text is the pack's `Binaries/Changelog.txt`.
+- **Use Beta N is gone** (Beta 121): a downloaded beta can no longer be swapped for the one the pack came with.
+
+### Online play
+- **No more crash at the start of online races on real consoles** (Beta 123). Betas 120 to 122 have it; Dolphin never showed it.
+
+### Memory and loading
+- **Less memory in menus and races** (Beta 124): the main menu has 6.9 MB of the Wii's second memory free instead of 0.4, and every race has 1.5 MB more. Measured on the PAL disc.
+- **The main menu loads about a quarter faster** (Beta 124), measured in Dolphin.
+- **Korean disc**: the Mario Kart Channel button no longer crashes (Beta 124).
+
+### Fixes
+- Beta 125 did not load or save settings, ghosts and trophies with Riivolution or in Dolphin. Fixed in Beta 126; 125 was never announced.
+
 ## 2026-12-19: Luminous Redux Betas 114 to 120
 
 ### Online play
