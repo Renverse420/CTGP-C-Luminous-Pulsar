@@ -214,7 +214,7 @@ UIControl* SettingsPanel::CreateControl(u32 id) {
         char variant[12];
         char optionVariantNames[Settings::Params::maxButtonsPerRow][12];
         const char* optionVariants[Settings::Params::maxButtonsPerRow + 1];
-        snprintf(variant, 12, "Row%d", id);
+        snprintf(variant, 12, "Row%d", id < 8 ? id : 7); //the brctrs have 8 rows, which only differ in where they are: PlaceRows sees to that
         for(u32 i = 0; i < options; ++i) {
             snprintf(optionVariantNames[i], 12, "%sOption%d", variant, i);
             optionVariants[i] = optionVariantNames[i];
@@ -301,7 +301,7 @@ void SettingsPanel::OnActivate() {
                 bool isHidden = false;
                 if(j >= shown) isHidden = true;
                 radio.optionButtonsArray[j].isHidden = isHidden;
-                if(!isHidden) radio.optionButtonsArray[j].SetMessage((radio.id + 1 << 4) + Settings::Params::GetRadioOption(this->sheetIdx, radio.id, j) + bmgCategory);
+                if(!isHidden) radio.optionButtonsArray[j].SetMessage(GetRadioOptionBmg(radio.id, Settings::Params::GetRadioOption(this->sheetIdx, radio.id, j)) + bmgCategory);
             }
         }
     }
@@ -488,10 +488,18 @@ void SettingsPanel::OnRadioButtonChange(RadioButtonControl& radioButtonControl, 
     this->bottomText->SetMessage(this->bmgOffset + BMG_RADIO_SETTINGS + (this->catIdx << 12) + GetRadioBottomBmg(radioButtonControl.id, option));
 }
 
-//Rows 0-5 keep (row + 1) << 8; 7 << 8 is where the scrollers start (BMG_SCROLLER_SETTINGS), so rows 6-7 use 0x90/0xA0, right after the labels
+//Rows 0-7 have their options' texts at (row + 1) << 4, right after the names; the descriptions of rows 6-7 follow at 0x90/0xA0, so row 8 has its
+//options at 0xB0 and their descriptions at 0xC0
+u32 SettingsPanel::GetRadioOptionBmg(u32 rowIdx, u32 optionId) {
+    if(rowIdx < 8) return (rowIdx + 1 << 4) + optionId;
+    return 0xB0 + optionId;
+}
+
+//Rows 0-5 keep (row + 1) << 8; 7 << 8 is where the scrollers start (BMG_SCROLLER_SETTINGS), so rows 6-7 use 0x90/0xA0, and row 8 0xC0
 u32 SettingsPanel::GetRadioBottomBmg(u32 rowIdx, u32 optionId) {
     if(rowIdx < 6) return (rowIdx + 1 << 8) + optionId;
-    return 0x90 + (rowIdx - 6 << 4) + optionId;
+    if(rowIdx < 8) return 0x90 + (rowIdx - 6 << 4) + optionId;
+    return 0xC0 + optionId;
 }
 
 u32 SettingsPanel::GetRadioCount() const {
@@ -517,7 +525,7 @@ static void SetRowPlace(UIControl& row, float y, u8 opacity, float scale = 1.0f)
 }
 
 //The brctr spaces rows 40 apart from y 140, 6 of them fit above the SAVE button; 7 or 8 rows are squeezed between the title (y 150)
-//and SAVE (y -80). More rows (the host page has 11) are also made smaller, so they keep the 8-row layout's proportions, and they use a
+//and SAVE (y -80). More rows (the host page has up to 10) are also made smaller, so they keep the 8-row layout's proportions, and they use a
 //little more room, from y 158 to -86: the SAVE and page buttons' top is at y -104, and a smaller row is less tall. Rows are scaled from
 //their middle (x 0), so the page stays centered. Returns the slots the rows take
 static u32 GetRowSlots(u32 rowCount, float& topRowY, float& spacing, float& scale) {

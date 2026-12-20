@@ -23,7 +23,9 @@ public:
 
     //radios + scrollers per page at full size; the panel spreads a page's rows evenly, and makes more rows smaller (SettingsPanel::PlaceRows)
     static const int maxRowCount = 8;
-    static const int maxRadioCount = 8; //per page, UIAssets' RadioBase.brctr has Row0-7
+    //per page. UIAssets' RadioBase.brctr has Row0-7: the 9th (2026-12-20, the host page's Smooth Netcode) is made from Row7 as well, as the panel gives
+    //every row its place. Its texts and its byte in the file have places of their own (SettingsPanel::GetRadioOptionBmg, Mgr::GetSettingByte)
+    static const int maxRadioCount = 9;
     static const int maxScrollerCount = 8; //per page, UIAssets' UpDownBase.brctr has UpDown0-7
     static const int maxButtonsPerRow = 5; //option buttons per radio row, UIAssets' RadioOption.brctr has Row%dOption0-4 for them
     //a scroller option's text is the BMG ((scroller + 1) << 4) + option, so 16 fit; a 17th takes the next scroller's first one, so a
@@ -71,8 +73,8 @@ public:
     //(SettingsPanel::AnimateRowGroups). On the host page, by the Game Mode scroller (2026-12-14): Player and Position Sounds for Online TT
     //(group 0), Force 1v1 Final, Races between KOs and KO per Race for KO (group 1), Host Always Wins for every mode but Mogi and the
     //worldwide starts (group 2), Mii Heads for Normal, Online TT and KO (group 3), Battle's Balloon or Coin (group 4), Extended Teams,
-    //Combo Change After Vote and Races Per GP for every mode but Worldwide (group 5), and Worldwide's Normal or Online TT, the only row
-    //under Worldwide (group 6). The panel mixes the layouts of the groups that are sliding (SettingsPanel::PlaceSheetRows)
+    //Combo Change After Vote and Races Per GP for every mode but Worldwide (group 5), and Worldwide's Normal or Online TT (group 6). Smooth
+    //Netcode is in no group, as every mode has it. The panel mixes the layouts of the groups that are sliding (SettingsPanel::PlaceSheetRows)
     static const int rowGroupCount = 7; //per page at most
     //the setting that opens a page's group (radio, or maxRadioCount + scroller), -1 if the page has no such group
     static s32 GetGroupSetting(u32 page, u32 group);
@@ -139,7 +141,8 @@ enum SettingsMove {
 //The same once-per-file changes in a second byte (SettingsMove's bits are all used): Mgr::MoveSettings
 enum SettingsMove2 {
     SETTINGSMOVE2_PACKMUSIC = 1 << 0, //Pack Music (SETTINGRACE_RADIO_OLDBRSTM) turned on once in Beta 98, when it became on by default; no setting since Beta 99
-    SETTINGSMOVE2_TROPHYFILES = 1 << 1 //the trophies written once into the ghost folders' Trophy.pul (Beta 100): Mgr::MoveTrophiesToFiles
+    SETTINGSMOVE2_TROPHYFILES = 1 << 1, //the trophies written once into the ghost folders' Trophy.pul (Beta 100): Mgr::MoveTrophiesToFiles
+    SETTINGSMOVE2_NINTHRADIOS = 1 << 2 //the bytes of the pages' 9th radios cleared once (Beta 131), as SETTINGSMOVE_MYSTUFF did with My Stuff's
 };
 
 enum ExtendedTeams {
@@ -268,7 +271,7 @@ enum RaceSettings {
     SETTINGRACE_SCROLL_SPEEDOMETER = 1 + Settings::Params::maxRadioCount //RaceSettingSOM: a radio with 6 buttons before the user asked for a scroller
 };
 
-//The host page: 7 radios and 4 scrollers, which the panel makes smaller to fit when there are more than 8 (SettingsPanel.cpp's
+//The host page: 9 radios and 4 scrollers, which the panel makes smaller to fit when more than 8 show (SettingsPanel.cpp's
 //GetRowSlots), shown in the order Params::GetRowAt gives: the Game Mode scroller first, with the rows its options open
 //(Params::GetRowGroup) under it
 enum HostSettings {
@@ -294,6 +297,7 @@ enum HostSettings {
     SETTINGHOST_RADIO_WORLDWIDE = 5,
     SETTINGHOST_RADIO_OTTCHANGECOMBO = 6, //Combo Change After Vote: OTTSettingCombo, from the Online TT page
     SETTINGHOST_RADIO_OTTSOUNDS = 7, //Player and Position Sounds, from the Online TT page: 0 mutes them in Online TT races
+    SETTINGHOST_RADIO_NETCODE = 8, //Smooth Netcode: HostSettingNetcode, for every Game Mode
     SETTINGHOST_SCROLL_GP_RACES = 0 + Settings::Params::maxRadioCount,
     //the KO page's scrollers, from the KO page (Mgr::MoveSettings): the panel shows them above Races Per GP
     SETTINGHOST_SCROLL_KOPERRACE = 1 + Settings::Params::maxRadioCount, //KO per Race: KOSettingKOPerRace
@@ -317,12 +321,20 @@ enum HostSettingWorldwide {
     HOSTWORLDWIDE_OTT = 1 //start message 5 (PULSAR_STARTOTTWW)
 };
 
+//Smooth Netcode (SETTINGHOST_RADIO_NETCODE, 2026-12-20, the user: "make that new netcode change you made a host toggle thats in all the modes"): the
+//netcode of Betas 116 to 120 (Network/RaceSendRate.cpp, RemoteKarts.cpp) or the game's own, for everyone in the room. Enabled is 0: every file has had it
+//on until now. The room's start tells the others (PULSAR_GAMENETCODE); a worldwide that the room goes into keeps it, for this room's consoles
+enum HostSettingNetcode {
+    HOSTNETCODE_SMOOTH = 0, //Enabled
+    HOSTNETCODE_GAME = 1 //Disabled
+};
+
 //Game Mode (SETTINGHOST_SCROLL_GAMEMODE): what the host's rooms play, one of these (read it with Mgr::GetHostGameMode). A Mogi is a normal
 //GP without Host Always Wins and Mii Heads (Mgr::IsHostAlwaysWins, Mgr::AreHostMiiHeadsAllowed), whose rows the page hides then.
 //When Game Mode was a radio, 3 meant OTT + KO, an option the user removed: the move to the scroller made it Normal, not Mogi.
 //2026-12-14: Battle (Balloon Battle or Coin Runners, Battle Type; no Mii Heads, and since 2026-12-18 no Host Always Wins) and Worldwide (the mode list's two
 //worldwide starts, Worldwide Type), which takes the room to a Retro WFC worldwide (only offered there: a Direct Join room has it as
-//Normal) and shows no other setting. Beta 54 had OTT Worldwide as a 7th option: a file with it reads Normal
+//Normal) and shows no other setting but Smooth Netcode. Beta 54 had OTT Worldwide as a 7th option: a file with it reads Normal
 enum HostGameMode {
     HOSTGAMEMODE_NORMAL = 0,
     HOSTGAMEMODE_OTT = 1,

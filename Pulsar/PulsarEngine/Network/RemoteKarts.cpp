@@ -23,7 +23,8 @@ there and back. That number goes into the race header's spare bytes (AddPacketAg
 a console that doesn't send it, the way counts as unknownAge frames.
 The step the kart is moved by per frame changes by mostChange units from one frame to the next at most: the game's started and turned around at
 full size with a packet, a jump to the eye.
-What is usual follows the timers, as a console that can't keep up 60 frames per second falls behind more and more
+What is usual follows the timers, as a console that can't keep up 60 frames per second falls behind more and more.
+With the host's Smooth Netcode off (RaceSendRate.hpp's IsSmoothNetcode) every place here does what the game did: its 10 units, its frames, no packet's age
 */
 
 extern "C" void SetRemoteKartTarget(void* remoteKart, s32 frames); //8058b494 where it should be now, "frames" after its last packet
@@ -70,6 +71,11 @@ static volatile u32 frames = 0;
 static s32 timerOffset = 0; //our frame counter minus our own packets' timer
 static bool hasTimer = false; //this console races (one that watches has no timer)
 
+//The race's netcode, which can't change while it runs (SetNetcode), and the two numbers of the game's that go with it
+static bool isSmooth = true;
+static s32 fullFrames = 20; //the game had 3: from the 4th on they count less
+static float mostStep = 50.0f; //units per frame a kart is moved by at most, what the game's stronger way has; the game had 10
+
 static volatile u32 framesSinceStart = 0; //volatile: the network thread reads it
 u32 GetRaceFrames() { return frames; }
 u32 GetFramesSinceStart() { return framesSinceStart; }
@@ -92,7 +98,15 @@ static void ForgetArrivals() {
 }
 static RaceLoadHook forgetArrivals(ForgetArrivals);
 
+static void SetNetcode() { //the scene's start (System::UpdateContext) came before: the host's choice is known
+    isSmooth = IsSmoothNetcode();
+    fullFrames = isSmooth ? 20 : 3;
+    mostStep = isSmooth ? 50.0f : 10.0f;
+}
+static RaceLoadHook setNetcode(SetNetcode);
+
 void AddPacketAge(PulRH1& packet, u8 destAid) {
+    if(!isSmooth) return; //no ages are worked out, and no console asks for fewer packets than the game sends
     static u32 pick = 0x1B873593;
     timerOffset = static_cast<s32>(frames - packet.timer);
     hasTimer = true;
@@ -192,6 +206,10 @@ static void TurnOn(Vec3& direction, const Vec3& before, s32 interval, s32 age) {
 }
 
 static void OnPacketTaken(void* remoteKart, s32 interval) {
+    if(!isSmooth) {
+        SetRemoteKartTarget(remoteKart, interval); //as the game does
+        return;
+    }
     Vec3& direction = *reinterpret_cast<Vec3*>(static_cast<u8*>(remoteKart) + 0x74); //which way the packet says the kart moves, 1 long
     const Vec3 told = direction;
     s32 age = unknownAge;
@@ -218,7 +236,7 @@ kmCall(0x80589b9c, OnPacketTaken);
 static void SmoothStep(Vec3* dest, const Vec3* step, const Vec3* up, u8* remoteKart) {
     Vec3 now = *step;
     const u8 playerId = reinterpret_cast<const Kart::Link*>(remoteKart)->GetPlayerIdx();
-    if(playerId < 12) {
+    if(isSmooth && playerId < 12) { //or only what VEC3_rejUnit did, below
         Step& last = lastSteps[playerId];
         if(frames - last.frame > 1) memset(&last.step, 0, sizeof(Vec3)); //it wasn't moved in the frame before
         Vec3 change;
@@ -258,8 +276,25 @@ asmFunc SmoothStepCall() { //the kart is in r30 there
         )
 }
 kmCall(0x8058bb9c, SmoothStepCall);
-kmWrite32(0x8058b584, 0x2c180014); //cmpwi r24, 3 -> 20: the frames count fully, the game had them count less from the 4th on
-kmWrite32(0x8058bab8, 0xc3ff006c); //lfs f31, 0x18 (r31) -> 0x6c (r31): 10.0 -> 50.0, the stronger way's limit
+asmFunc FullFramesCall() { //in place of cmpwi r24, 3: the frames from which on they count less
+    ASM(
+        nofralloc;
+    lis r12, fullFrames@ha;
+    lwz r12, fullFrames@l(r12);
+    cmpw r24, r12;
+    blr;
+        )
+}
+kmCall(0x8058b584, FullFramesCall);
+asmFunc MostStepCall() { //in place of lfs f31, 0x18 (r31): the 10.0 of the game's weaker way
+    ASM(
+        nofralloc;
+    lis r12, mostStep@ha;
+    lfs f31, mostStep@l(r12);
+    blr;
+        )
+}
+kmCall(0x8058bab8, MostStepCall);
 
 }//namespace Network
 }//namespace Pulsar

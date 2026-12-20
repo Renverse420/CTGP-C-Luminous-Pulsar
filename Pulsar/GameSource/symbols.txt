@@ -3077,6 +3077,8 @@ btm_remove_acl = 0x801396c4
 #My Stuff (IO/MyStuff.cpp)
 DVDConvertPathToEntryNum2nd = 0x8015df50
 DVDFastOpen2nd = 0x8015e258
+#The game's own sending of race packets (Network/RaceSendRate.cpp): TrySendNextRACEPacket from its second instruction on
+TrySendNextRACEPacket2nd = 0x80657e34
 #The save file on the SD card (IO/SaveOnSD.cpp): NandMgr's functions from their second instruction on
 NandReadRKSYS2nd = 0x8052c0b4
 NandCheckRKSYSLength2nd = 0x8052c210
