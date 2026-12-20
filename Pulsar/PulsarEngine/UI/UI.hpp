@@ -357,6 +357,8 @@ enum BMG {
     BMG_UPDATE_QR_BUTTON = 0x2e21,
     BMG_UPDATE_QR = 0x2e22, //above and under the code
     BMG_UPDATE_BACK = 0x2e23,
+    BMG_UPDATE_CHANGELOG = 0x2e24, //Beta 122: the window's button for the list of every beta's changes (Update/Changelog), the license page's round one, the list's title
+    BMG_UPDATE_CHANGELOG_SMALL = 0x2e25, //the round button's on a 4:3 screen
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
