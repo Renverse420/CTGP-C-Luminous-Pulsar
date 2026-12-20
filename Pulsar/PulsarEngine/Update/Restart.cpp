@@ -279,6 +279,7 @@ static SectionLoadHook noteRestarted(OnSectionLoad);
 //---------------- the restart ----------------
 
 kmRuntimeUse(0x801a86f4); //OS::Restart's call of OS::__Reboot, once everything is shut down
+kmRuntimeUse(0x801a86b0); //where OS::Restart chooses its way by how the game was started (OS::GetAppType): that call is only on a disc's
 kmRuntimeUse(0x801ebdf0); //NWC24Shutdown, one of the functions that OS::Restart calls for that, until each has returned true and then once more
 static const SectionId restartSection = static_cast<SectionId>(5); //none of the game's menus: in place of loading it, SectionMgr calls SystemManager::RestartGame
 
@@ -315,6 +316,15 @@ void Restart::Go() {
     const u32 call = kmRuntimeAddr(0x801a86f4), service = kmRuntimeAddr(0x801ebdf0);
     *reinterpret_cast<u32*>(call) = GetBranch(call, reinterpret_cast<u32>(&Restart::Relaunch)) | 1;
     Network::FlushCode(call, 4);
+    if(isForLauncher) {
+        //OS::Restart goes one of three ways: a disc's (to the call above), a channel's (it has the system start the title again), and for anything else a
+        //reset of the console. Which one, the byte at 80003184 says, and the launcher leaves that as the Homebrew Channel had it. Dolphin says "disc" there,
+        //a console doesn't: its restart ended in the Wii Menu (the user's Wii, 2026-12-20, Beta 127). Riivolution starts the game as a disc's, so the other
+        //way stays as it is. Here: straight to the disc's way, whatever the byte says
+        const u32 choice = kmRuntimeAddr(0x801a86b0);
+        *reinterpret_cast<u32*>(choice) = 0x4800002C; //b 801a86dc
+        Network::FlushCode(choice, 4);
+    }
     *reinterpret_cast<u32*>(service) = GetBranch(service, reinterpret_cast<u32>(&EndRemotes));
     Network::FlushCode(service, 4);
     SectionMgr* sectionMgr = SectionMgr::sInstance;
