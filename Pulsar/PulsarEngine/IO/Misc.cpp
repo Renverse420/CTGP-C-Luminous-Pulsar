@@ -22,7 +22,9 @@ RequestMovie. Until 2026-12-14 the XML put the pack's whole archives in the plac
 could not both be there. The UI holder has 4 archives, the common holder 3:
   [0] the menu's own, /Scene/UI/<Menu>.szs      for Title, Race, Globe, Channel, MenuSingle, MenuOther the pack's when the disc's is the
                                                  game's original, otherwise the disc's (the player's own, through My Stuff)
-  [1] its language one, <Menu>_<lang>.szs        for Title and Race the pack's (Language) when the disc's is an original
+  [1] its language one, <Menu>_<lang>.szs        for Title and Race the pack's when the disc's is an original: since Beta 124 the part of
+                                                 Language each of them needs (LangTitle 1.9 MB, LangRace 1.5 MB; Language, all 3 MB, with an
+                                                 older LumMenus.pul)
   [2] /UIAssets.szs (menus), /RaceAssets.szs (race)
   [3] when [0] or [1] is the player's own: what the pack's pages need on top of it (<Menu>Added, <Menu>LangAdded or <Menu>AllAdded,
       files the game's archives lack); otherwise Empty (a layout link needs an archive)
@@ -189,6 +191,26 @@ static const PackFile* GetPackFile(const char* path) {
     return nullptr;
 }
 static u32 GetDiscSize(const char* path);
+//The pack's language archive for the title menu or the races: its part of Language (menu_trim.py makes them; a file of neither of the game's language
+//archives is in both), or all of Language from a LumMenus.pul that has no parts yet
+static bool LoadLanguage(ArchiveFile* file, const char* menuName, EGG::Heap* mountHeap, s32 allocDirection, EGG::Heap* workHeap) {
+    return LoadFromMenus(file, menuName[0] == 'T' ? "LangTitle" : "LangRace", mountHeap, allocDirection, workHeap)
+        || LoadFromMenus(file, "Language", mountHeap, allocDirection, workHeap);
+}
+//The archive without a file that the UI holder's 4th place has when nothing else belongs there (a layout link needs an archive): made here, as
+//LoadFromMenus would have loaded LumMenus.pul's Empty (three reads from the disc at every menu and race until Beta 122)
+static bool MountEmpty(ArchiveFile* file, EGG::Heap* mountHeap, s32 allocDirection) {
+    static const u32 empty[0x10] = { u8Magic, 0x20, 13, 0x40, 0, 0, 0, 0, 0x01000000, 0, 1, 0, 0, 0, 0, 0 }; //the root folder alone
+    if(file->status != ARCHIVE_STATUS_NONE) return false;
+    u8* image = EGG::Heap::alloc<u8>(sizeof(empty), allocDirection < 0 ? -0x20 : 0x20, mountHeap);
+    if(image == nullptr) return false;
+    memcpy(image, empty, sizeof(empty));
+    file->rawArchive = image;
+    file->archiveSize = sizeof(empty);
+    file->archiveHeap = mountHeap;
+    file->Mount(mountHeap);
+    return true;
+}
 static bool LoadPackFile(ArchiveFile* file, const char* path, EGG::Heap* mountHeap, s32 allocDirection, EGG::Heap* workHeap) {
     const PackFile* pack = GetPackFile(path);
     if(pack == nullptr || GetDiscSize(path) != pack->originalSize) return false; //not one of them, or the player's own
@@ -419,9 +441,9 @@ static bool LoadKoreanMenu(ArchiveFile* file, const char*& path, const PackMenu&
     }
     if(!isKoreanPackMenu) return false;
     char name[0x10];
-    snprintf(name, sizeof(name), "%s", menu.hasLanguage ? "Language" : menu.name);
-    if(!menu.hasLanguage) strcat(name, "Ko");
-    if(LoadFromMenus(file, name, decompressedHeap, allocDirection, archiveHeap)) return true;
+    snprintf(name, sizeof(name), "%sKo", menu.name);
+    if(menu.hasLanguage ? LoadLanguage(file, menu.name, decompressedHeap, allocDirection, archiveHeap)
+        : LoadFromMenus(file, name, decompressedHeap, allocDirection, archiveHeap)) return true;
     letter = 'K'; //no Korean texts in LumMenus.pul: the disc's whole language archive, which has them
     path = otherPath;
     return false;
@@ -454,7 +476,7 @@ void LoadAssetsFile(ArchiveFile* file, const char* path, EGG::Heap* decompressed
                 }
                 else if(menu->hasLanguage) {
                     if(!IsOriginalLanguage(*menu, size)) isPlayersLanguage = true;
-                    else if(LoadFromMenus(file, "Language", decompressedHeap, allocDirection, archiveHeap)) return;
+                    else if(LoadLanguage(file, menu->name, decompressedHeap, allocDirection, archiveHeap)) return;
                 }
             }
         }
@@ -466,7 +488,7 @@ void LoadAssetsFile(ArchiveFile* file, const char* path, EGG::Heap* decompressed
             snprintf(name, sizeof(name), "%s%s", loadingMenu->name, !isPlayersLanguage ? "Added" : isPlayersBase ? "AllAdded" : "LangAdded");
             if(LoadFromMenus(file, name, decompressedHeap, allocDirection, archiveHeap)) return;
         }
-        if(LoadFromMenus(file, "Empty", decompressedHeap, allocDirection, archiveHeap)) return;
+        if(GetDiscSize(menusFile) != 0 && MountEmpty(file, decompressedHeap, allocDirection)) return;
         path = uiAssets; //without LumMenus.pul
     }
     else if(common != nullptr && file == &common->archives[2]) path = System::CommonAssets;
