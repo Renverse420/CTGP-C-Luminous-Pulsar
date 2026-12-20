@@ -3,6 +3,7 @@
 #include <IO/IO.hpp>
 #include <IO/NANDIO.hpp>
 #include <IO/RiivoIO.hpp>
+#include <IO/SDIO.hpp>
 
 namespace Pulsar {
 
@@ -14,6 +15,7 @@ IO* IO::CreateInstance(IOType type, EGG::Heap* heap, EGG::TaskThread* const task
 }
 
 IO* IO::CreateSeparate(IOType type, EGG::Heap* heap, EGG::TaskThread* const taskThread) {
+    if(type == IOType_SD) return new (heap) SDIO(type, heap, taskThread);
     if(type != IOType_RIIVO) return new (heap) NANDIO(type, heap, taskThread);
     return new (heap) RiivoIO(type, heap, taskThread);
 }

@@ -29,7 +29,7 @@ public:
     u8 unknown_0x15;
     u8 unknown_0x16[2]; //padding?
     u32 unknown_0x18;
-    TPLPalettePtr saveBanner; //0x1c pointer to savebanner.tpl
+    TPLPalettePtr saveBannerTpl; //0x1c pointer to savebanner.tpl
     RKG* rkg; //0x20 very unsure but size 0x2800
     EGG::SaveBanner* saveBanner; //0x24
 }; //total size 0x28

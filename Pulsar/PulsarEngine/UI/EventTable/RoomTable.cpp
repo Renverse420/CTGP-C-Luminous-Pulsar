@@ -356,7 +356,7 @@ void GetPictureLocation(wchar_t* dest, u32 length) {
         dest[0] = 0;
         return;
     }
-    const wchar_t* prefix = pictureIOType == IOType_RIIVO ? L"SD card: " : L"Dolphin: Wii/shared2/Pulsar";
+    const wchar_t* prefix = pictureIOType == IOType_RIIVO || pictureIOType == IOType_SD ? L"SD card: " : L"Dolphin: Wii/shared2/Pulsar";
     u32 n = 0;
     for(; n + 1 < length && prefix[n] != 0; ++n) dest[n] = prefix[n];
     for(const char* c = picturePath; n + 1 < length && *c != 0; ++c) dest[n++] = static_cast<u8>(*c);

@@ -14,7 +14,8 @@ typedef char FileName[255];
 enum IOType {
     IOType_RIIVO = 0,
     IOType_ISO = 1,
-    IOType_DOLPHIN = 2
+    IOType_DOLPHIN = 2,
+    IOType_SD = 3 //started by the launcher (Launcher.hpp): the SD card through its functions, on a console and in Dolphin
 };
 
 enum FileMode {
@@ -53,14 +54,15 @@ public:
     static IO* CreateSeparate(IOType type, EGG::Heap* heap, EGG::TaskThread* const taskThread);
     template<typename T>
     T* Alloc(u32 size) const { return EGG::Heap::alloc<T>(nw4r::ut::RoundUp(size, 0x20), 0x20, this->heap); }
-    s32 GetFileSize();
+    //these are the IOS ones, which Riivolution's device and the NAND share; the SD card's has its own (SDIO)
+    virtual s32 GetFileSize();
 
     bool OpenFileDirectly(const char* path, u32 mode);
-    s32 Read(u32 size, void* bufferIn);
-    void Seek(u32 offset) { IOS::Seek(this->fd, offset, IOS::SEEK_START); }
-    s32 Write(u32 length, const void* buffer);
-    s32 Overwrite(u32 length, const void* buffer);
-    void Close();
+    virtual s32 Read(u32 size, void* bufferIn);
+    virtual void Seek(u32 offset) { IOS::Seek(this->fd, offset, IOS::SEEK_START); }
+    virtual s32 Write(u32 length, const void* buffer);
+    virtual s32 Overwrite(u32 length, const void* buffer);
+    virtual void Close();
 
     const int GetFileCount() const { return this->fileCount; }
     const char* GetFolderName() const { return this->folderName; };
