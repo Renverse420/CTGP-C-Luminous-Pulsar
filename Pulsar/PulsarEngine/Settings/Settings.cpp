@@ -101,8 +101,7 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
     this->MoveSettings();
     io->Overwrite(this->rawBin->header.fileSize, this->rawBin);
     io->Close();
-    this->LoadTrophies(); //after the settings file is closed: IO::sInstance has one file at a time
-    this->MoveTrophiesToFiles();
+    this->StartTrophies(); //after the settings file is closed: IO::sInstance has one file at a time
 }
 
 //Settings are numbered radios first, then scrollers from Params::maxRadioCount (the enums in SettingsParam.hpp).
@@ -367,14 +366,28 @@ void Mgr::CountTrophies() {
     }
 }
 
-//Every track's file, once at the start of the game: a file each, also where there is none (Retro Rewind does the same)
-void Mgr::LoadTrophies() {
+//The trophies at the start of the game. Since Beta 124 their files are read on the task thread, so that the title screen doesn't wait for a try at each
+//track's (572 of them: 0.07 s in Dolphin, more from an SD card); no page asks for a trophy in the game's first seconds, and the files are read with
+//an IO of their own. At once, as before, while the settings file's trophies are still to be moved (MoveTrophiesToFiles saves the settings), or if the
+//thread has no place for the task
+void Mgr::LoadTrophiesTask(Mgr* self) { self->LoadTrophies(); }
+
+void Mgr::StartTrophies() {
     const System* system = System::sInstance;
-    const CupsConfig* cups = CupsConfig::sInstance;
-    const u32 count = cups->GetEffectiveTrackCount();
+    const u32 count = CupsConfig::sInstance->GetEffectiveTrackCount();
     this->trophyIO = IO::CreateSeparate(IO::sInstance->type, system->heap, system->taskThread);
     this->trophyFlags = new (system->heap) u8[count];
     memset(this->trophyFlags, 0, count);
+    const bool isMoved = (this->rawBin->GetSection<MiscParams>().extraSettings[movedSettings2Idx] & SETTINGSMOVE2_TROPHYFILES) != 0;
+    if(isMoved && system->taskThread->Request(&Mgr::LoadTrophiesTask, this, 0)) return;
+    this->LoadTrophies();
+    this->MoveTrophiesToFiles();
+}
+
+//Every track's file, once: a file each, also where there is none (Retro Rewind does the same)
+void Mgr::LoadTrophies() {
+    const CupsConfig* cups = CupsConfig::sInstance;
+    const u32 count = cups->GetEffectiveTrackCount();
 
     const s64 start = OS::GetTime();
     u32 tried = 0;

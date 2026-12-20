@@ -55,6 +55,8 @@ private:
     s32 GetTrophyIdx(PulsarId id) const; //-1 if it has no place
     void GetTrophyPath(char* path, PulsarId id) const;
     bool ReadTrophyFile(PulsarId id, u8& flags) const;
+    void StartTrophies(); //Init: their memory, then LoadTrophies on the task thread (at once while MoveTrophiesToFiles has work)
+    static void LoadTrophiesTask(Mgr* self);
     bool WriteTrophyFile(PulsarId id) const;
     void CountTrophies();
 
