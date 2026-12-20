@@ -22,12 +22,13 @@ using namespace UI;
 
 bool UpdatePage::isNoStartTold = false;
 bool UpdatePage::isCheckWanted = false;
+bool UpdatePage::isChangelogWanted = false;
 bool UpdatePage::isMyStuffWanted = false;
 bool UpdatePage::isMyStuffTold = false;
 bool UpdatePage::isMyStuffAnswered = false;
 
 static const float windowScale = 0.88f; //of the game's large window, a little higher than usual: the buttons need the place between it and the bottom bar
-static const float windowY = 18.0f;
+static const float windowRaise = 18.0f;
 static const float buttonScale = 0.52f; //of the game's popup button, which takes the whole width
 static const float buttonY = -118.0f;
 static const float buttonX = 128.0f; //from the middle, when there are two: next to each other, also the chosen one, which is a little larger
@@ -36,6 +37,14 @@ static const float pageButtonX = 250.0f;
 static const float pageButtonY = 18.0f; //half way up the window: up from a button under it goes to the arrow on its side, left and right go from arrow to arrow
 static const float qrScale = 1.6f; //TeamMii's picture is 75 units: a code 120 high, between the window's first line and the link's two
 static const float qrY = 48.0f;
+static const float listWindowScale43 = 1.065f; //the window with the changelog in it (the user: "bigger"): all of the screen but its edges, which a TV may not show
+static const float listWindowScale169 = 1.3f;
+static const float listWindowScaleY = 1.25f;
+static const float listWindowRaise = 0.0f;
+static const float listRowY = -184.0f; //Back and the arrows, under it
+static const float listArrowWidth = 0.4f; //the arrows', turned: their long side lies across there
+static const float listArrowHeight = 0.58f;
+static const float listArrowX[2] = { 164.0f, 212.0f }; //up, down
 static const u32 restartSeconds = 5;
 
 static void Widen(wchar_t* to, const char* from) {
@@ -119,8 +128,15 @@ void UpdatePage::OpenCheck(Page& page) {
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false), isRestartWanted(false), isLeaving(false),
-    hasQRPane(false), qrTexture(nullptr), qrTextureSize(0) {
+void UpdatePage::OpenChangelog(Page& page) {
+    const UpdatePage* window = ExpSection::GetSection()->GetPulPage<UpdatePage>();
+    if(window == nullptr || !window->hasChangelog) return;
+    isChangelogWanted = true;
+    page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
+}
+
+UpdatePage::UpdatePage() : view(VIEW_NEWS), changelogFrom(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false),
+    isChangelog(false), hasChangelog(false), isRestartWanted(false), isLeaving(false), hasQRPane(false), qrTexture(nullptr), qrTextureSize(0), windowY(0.0f) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -138,7 +154,8 @@ void UpdatePage::OnInit() {
     this->manipulatorManager.SetGlobalHandler(BACK_PRESS, this->onBackPressHandler, false, false);
     this->SetTransitionSound(0, 0);
 
-    this->InitControlGroup(8);
+    this->hasChangelog = ExpSection::GetSection()->pages[PAGE_LICENSE_SELECT] != nullptr && Changelog::IsAvailable(); //only that page opens it
+    this->InitControlGroup(8 + (this->hasChangelog ? Changelog::controlCount : 0));
     for(int i = 0; i < 2; ++i) { //twice as dark as behind the game's own windows: the buttons are see-through, and the menu has text where they are
         this->AddControl(i, this->backdrops[i], 0);
         this->backdrops[i].Load("message_window", "BlackBack", "BlackBack");
@@ -151,11 +168,8 @@ void UpdatePage::OnInit() {
         loader.Load("message_window", "MessageWindow", "MessageWindowPopup", nullptr);
     }
     this->window.drawPriority = -500.0f;
-    PositionAndScale& place = this->window.positionAndscale[0];
-    place.position.y += windowY;
-    place.scale.x = windowScale;
-    place.scale.z = windowScale;
-    this->window.CalcPositions();
+    this->windowY = this->window.positionAndscale[0].position.y;
+    this->SetChangelogShown(false); //the window's place
     for(int i = 0; i < 2; ++i) {
         TextBoxChars chars(32);
         this->AddControl(3 + i, this->buttons[i], 0);
@@ -166,11 +180,7 @@ void UpdatePage::OnInit() {
     for(int i = 0; i < 2; ++i) {
         PushButton& button = this->pageButtons[i];
         this->AddControl(5 + i, button, 0);
-        button.Load(UI::buttonFolder, "TeamArrow", "Arrow0", 1, 0, false); //the team select's arrow, all of it in UIAssets.szs: any menu has it
-        if(i == 0) { //turned round for the left one (mirrored, it isn't drawn: its back would face the screen)
-            nw4r::lyt::Pane* root = button.layout.GetPaneByName("RootPane");
-            if(root != nullptr) root->rotate.z = 180.0f;
-        }
+        button.Load(UI::buttonFolder, "TeamArrow", "Arrow0", 1, 0, false); //the team select's arrow, all of it in UIAssets.szs: any menu has it. SetPageButtons turns it
         button.buttonId = 2 + i;
         button.SetOnClickHandler(this->onButtonClickHandler, 0);
     }
@@ -197,10 +207,12 @@ void UpdatePage::OnInit() {
     qrPlace.scale.z = qrScale;
     this->qr.CalcPositions();
     this->qr.isHidden = true;
+    if(this->hasChangelog) this->changelog.Load(*this, 8, this->window, this->qr.positionAndscale[0].position.z);
 }
 
 void UpdatePage::OnDispose() {
     this->FreeQR();
+    this->changelog.Close();
     Restart::End();
 }
 
@@ -210,8 +222,11 @@ void UpdatePage::OnActivate() {
     isCheckWanted = false;
     this->isMyStuff = isMyStuffWanted;
     isMyStuffWanted = false;
+    this->isChangelog = isChangelogWanted;
+    isChangelogWanted = false;
     this->manipulatorManager.Activate(1, 1, false);
     if(this->isMyStuff) this->ShowReady();
+    else if(this->isChangelog) this->Show(VIEW_CHANGELOG);
     else if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
     else if(this->isCheck) this->StartCheck();
     else this->Show(VIEW_NEWS);
@@ -236,7 +251,7 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
         button.SetMessage(i == 0 ? firstBmg : secondBmg, info);
         PositionAndScale& place = button.positionAndscale[0];
         place.position.x = !areTwo ? 0.0f : (i == 0 ? -buttonX : buttonX) / spread;
-        place.position.y = buttonY;
+        place.position.y = this->view == VIEW_CHANGELOG ? listRowY : buttonY;
         place.scale.x = buttonScale;
         place.scale.z = buttonScale;
         button.CalcPositions();
@@ -287,20 +302,26 @@ static void WidenDownload(wchar_t* to) {
     Widen(to, text);
 }
 
-//The page buttons' places: at the window's sides, half way up
-void UpdatePage::SetPageButtons(bool isShown) {
+//The page buttons' places: at the window's sides, half way up; for the changelog next to Back and turned to point up and down, only for the pointer: the cursor's directions
+//scroll there
+void UpdatePage::SetPageButtons(PageButtonPlaces places) {
     const float spread = SystemManager::sInstance->isWideScreen == 1 ? 832.0f / 608.0f : 1.0f;
+    const bool isShown = places != PAGEBUTTONS_NONE;
+    const bool isRow = places == PAGEBUTTONS_ROW;
     for(int i = 0; i < 2; ++i) {
         PushButton& button = this->pageButtons[i];
         button.isHidden = !isShown;
-        button.manipulator.inaccessible = !isShown;
+        button.manipulator.inaccessible = !isShown || isRow;
         button.SetPlayerBitfield(isShown ? 1 : 0);
         if(!isShown) continue;
+        nw4r::lyt::Pane* root = button.layout.GetPaneByName("RootPane"); //it points to the right. Turned round for the left one: mirrored, its back would face the screen
+        if(root != nullptr) root->rotate.z = isRow ? (i == 0 ? 90.0f : -90.0f) : (i == 0 ? 180.0f : 0.0f);
         PositionAndScale& place = button.positionAndscale[0];
-        place.position.x = (i == 0 ? -pageButtonX : pageButtonX) / spread;
-        place.position.y = pageButtonY;
-        place.scale.x = pageButtonScale;
-        place.scale.z = pageButtonScale;
+        place.position.x = (isRow ? listArrowX[i] : (i == 0 ? -pageButtonX : pageButtonX)) / spread;
+        place.position.y = isRow ? listRowY : pageButtonY;
+        //the scale is the button's own, before it is turned. It also makes up for a wide screen across itself only, so a turned one needs that here
+        place.scale.x = isRow ? listArrowHeight * spread : pageButtonScale;
+        place.scale.z = isRow ? listArrowWidth / spread : pageButtonScale;
         button.CalcPositions();
     }
 }
@@ -332,8 +353,13 @@ void UpdatePage::ShowNotes() {
     this->SetText(BMG_UPDATE_NEWS_PAGE, info);
 }
 
-//The right button goes back in time, the left one forward, round and round
+//The right button goes back in time, the left one forward, round and round; in the changelog a page less one line down and up
 void UpdatePage::TurnPage(bool isOlder) {
+    if(this->view == VIEW_CHANGELOG) {
+        const s32 lines = Changelog::lineCount - 1;
+        if(!this->isClosing) this->changelog.Scroll(isOlder ? lines : -lines);
+        return;
+    }
     const u32 pages = CountPages();
     if(this->view != VIEW_NEWS || pages <= 1 || this->isClosing) return;
     this->notePage = (this->notePage + (isOlder ? 1 : pages - 1)) % pages;
@@ -407,10 +433,64 @@ void UpdatePage::FreeQR() {
     this->qrTexture = nullptr;
 }
 
+//---------------- the changelog (since Beta 122) ----------------
+
+//What the license page's button opens has it as the second button, whatever the check said. Its B then closes the window, as Not Now and Close would
+bool UpdatePage::HasChangelogButton() const {
+    return this->isCheck && this->hasChangelog && (this->view == VIEW_NEWS || this->view == VIEW_NEWEST || this->view == VIEW_NOCHECK);
+}
+
+//The window is larger for it
+void UpdatePage::SetChangelogShown(bool isShown) {
+    PositionAndScale& place = this->window.positionAndscale[0];
+    place.position.y = this->windowY + (isShown ? listWindowRaise : windowRaise);
+    const bool isWide = SystemManager::sInstance->isWideScreen == 1;
+    place.scale.x = !isShown ? windowScale : isWide ? listWindowScale169 : listWindowScale43;
+    place.scale.z = isShown ? listWindowScaleY : windowScale;
+    this->window.CalcPositions();
+    if(!isShown) {
+        this->changelog.Close();
+        return;
+    }
+    Changelog::Newer newer[1 + Client::maxOlder]; //what the news behind it says: not in this pack's file yet
+    u32 newerCount = 0;
+    if(!this->isChangelog && this->changelogFrom == VIEW_NEWS) {
+        newer[newerCount].name = shown.name;
+        newer[newerCount++].text = shown.text;
+        for(u32 i = 0; i < shownOlderCount; ++i) {
+            newer[newerCount].name = shownOlder[i].name;
+            newer[newerCount++].text = shownOlder[i].text;
+        }
+    }
+    this->changelog.Open(newer, newerCount);
+}
+
+//a direction that is held: at once, again after a third of a second, and faster after a second and a half
+static bool IsRepeated(s32 framesHeld, s32 slow, s32 fast) {
+    if(framesHeld <= 0) return framesHeld == 0;
+    if(framesHeld < 20) return false;
+    return framesHeld < 90 ? (framesHeld - 20) % slow == 0 : framesHeld % fast == 0;
+}
+
+void UpdatePage::ScrollChangelog() {
+    const u32* const held = this->manipulatorManager.holders[0].info.pressTimes; //in frames, -1 for an action that isn't pressed
+    const s32 page = Changelog::lineCount - 1;
+    s32 lines = 0;
+    if(IsRepeated(held[UP_PRESS], 4, 2)) lines = -1;
+    else if(IsRepeated(held[DOWN_PRESS], 4, 2)) lines = 1;
+    else if(IsRepeated(held[LEFT_PRESS], 12, 8)) lines = -page;
+    else if(IsRepeated(held[RIGHT_PRESS], 12, 8)) lines = page;
+    if(lines == 0 || !this->changelog.Scroll(lines)) return;
+    if(lines == page || lines == -page) this->PlaySound(lines > 0 ? SOUND_ID_RIGHT_ARROW_PRESS : SOUND_ID_LEFT_ARROW_PRESS, -1);
+    else if(held[UP_PRESS] == 0 || held[DOWN_PRESS] == 0) this->PlaySound(SOUND_ID_BUTTON_SELECT, -1); //not again and again while it scrolls
+}
+
 //---------------- the views ----------------
 
 void UpdatePage::Show(View view) {
     if(this->view == VIEW_QR && view != VIEW_QR) this->FreeQR();
+    if(this->view == VIEW_CHANGELOG && view != VIEW_CHANGELOG) this->SetChangelogShown(false);
+    if(view == VIEW_CHANGELOG) this->changelogFrom = this->view;
     this->view = view;
     this->viewFrames = 0;
     wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[40];
@@ -429,7 +509,8 @@ void UpdatePage::Show(View view) {
         this->notePage = 0;
         Client::SetNewsShown();
     }
-    this->SetPageButtons(view == VIEW_NEWS && CountPages() > 1);
+    this->SetPageButtons(view == VIEW_NEWS && CountPages() > 1 ? PAGEBUTTONS_SIDES : PAGEBUTTONS_NONE);
+    const bool hasList = this->HasChangelogButton();
     Widen(name, shown.name);
     Client::GetOwnName(ownName);
     WidenPage(text, shown.text, 0, Client::textMax);
@@ -451,9 +532,12 @@ void UpdatePage::Show(View view) {
         }
         case VIEW_NEWS:
             this->ShowNotes();
-            if(shown.downloadSize != 0) this->SetButtons(BMG_UPDATE_DOWNLOAD, BMG_UPDATE_NOTNOW, &info);
-            else if(shown.link[0] != '\0' && this->hasQRPane) this->SetButtons(BMG_UPDATE_OK, BMG_UPDATE_QR_BUTTON, &info); //the zip's link, as a QR code
-            else this->SetButtons(BMG_UPDATE_OK, 0, &info);
+            if(shown.downloadSize != 0) this->SetButtons(BMG_UPDATE_DOWNLOAD, hasList ? BMG_UPDATE_CHANGELOG : BMG_UPDATE_NOTNOW, &info);
+            else if(shown.link[0] != '\0' && this->hasQRPane) { //the zip's link, as a QR code
+                if(hasList) this->SetButtons(BMG_UPDATE_QR_BUTTON, BMG_UPDATE_CHANGELOG, &info);
+                else this->SetButtons(BMG_UPDATE_OK, BMG_UPDATE_QR_BUTTON, &info);
+            }
+            else this->SetButtons(BMG_UPDATE_OK, hasList ? BMG_UPDATE_CHANGELOG : 0, &info);
             break;
         case VIEW_QR:
             this->SetText(BMG_UPDATE_QR, info);
@@ -480,11 +564,11 @@ void UpdatePage::Show(View view) {
             break;
         case VIEW_NEWEST:
             this->SetText(BMG_UPDATE_NEWEST, info);
-            this->SetButtons(BMG_UPDATE_OK, 0, &info);
+            this->SetButtons(BMG_UPDATE_OK, hasList ? BMG_UPDATE_CHANGELOG : 0, &info);
             break;
         case VIEW_NOCHECK:
             this->SetText(BMG_UPDATE_NOCHECK, info);
-            this->SetButtons(BMG_UPDATE_TRYAGAIN, BMG_UPDATE_CLOSE, &info);
+            this->SetButtons(BMG_UPDATE_TRYAGAIN, hasList ? BMG_UPDATE_CHANGELOG : BMG_UPDATE_CLOSE, &info);
             break;
         case VIEW_RESTART:
             info.intToPass[0] = restartSeconds;
@@ -500,6 +584,12 @@ void UpdatePage::Show(View view) {
         case VIEW_RESTARTING:
             this->SetText(IsConsole() ? BMG_UPDATE_RESTARTING_CONSOLE : BMG_UPDATE_RESTARTING, info);
             this->SetButtons(0, 0, &info);
+            break;
+        case VIEW_CHANGELOG:
+            this->window.ResetMsg(); //the list has its own texts
+            this->SetButtons(BMG_UPDATE_BACK, 0, &info);
+            this->SetChangelogShown(true);
+            if(this->changelog.IsLonger()) this->SetPageButtons(PAGEBUTTONS_ROW);
             break;
     }
 }
@@ -581,6 +671,7 @@ void UpdatePage::AfterControlUpdate() {
         }
         return;
     }
+    if(this->view == VIEW_CHANGELOG) this->ScrollChangelog();
     if(this->view == VIEW_RESTART) this->UpdateRestart();
     if(this->view == VIEW_RESTARTING && this->viewFrames == (IsConsole() ? 200 : 30)) Restart::Go(); //there is more to read on a console
     if(this->view != VIEW_PROGRESS) return;
@@ -604,15 +695,19 @@ void UpdatePage::OnButtonClick(PushButton& button, u32 hudSlotId) {
 }
 
 //B: what the second button does, or the only one; nothing while the update's restart counts down (My Stuff's: Restart Later). Where the second button shows
-//the QR code, B closes
+//the QR code or the changelog, B closes
 void UpdatePage::OnBackPress(u32 hudSlotId) {
     if(this->currentState != STATE_ACTIVE || (this->view == VIEW_RESTART && !this->isMyStuff)) return;
-    if(this->view == VIEW_NEWS && shown.downloadSize == 0) this->Close();
+    if(this->HasChangelogButton() || (this->view == VIEW_NEWS && shown.downloadSize == 0)) this->Close();
     else this->Choose(this->buttons[1].isHidden);
 }
 
 void UpdatePage::Choose(bool isFirst) {
     if(this->isClosing) return;
+    if(!isFirst && this->HasChangelogButton()) {
+        this->Show(VIEW_CHANGELOG);
+        return;
+    }
     switch(this->view) {
         case VIEW_NOSTART:
             if(this->isCheck) this->StartCheck();
@@ -635,15 +730,20 @@ void UpdatePage::Choose(bool isFirst) {
         case VIEW_QR:
             this->Show(VIEW_NEWS);
             return;
+        case VIEW_CHANGELOG: //Back
+            if(this->isChangelog) this->Close();
+            else this->Show(this->changelogFrom);
+            return;
         case VIEW_CHECKING: //Cancel: the check goes on, and the main menu has its news
         case VIEW_NEWEST:
         case VIEW_DONE:
             this->Close();
             return;
         case VIEW_NEWS:
-            if(shown.downloadSize == 0) { //OK, or the QR code
-                if(isFirst || this->buttons[1].isHidden) this->Close();
-                else this->Show(VIEW_QR);
+            if(shown.downloadSize == 0) { //OK, or the QR code: the first button if the second one is the changelog's
+                const bool hasQR = shown.link[0] != '\0' && this->hasQRPane;
+                if(hasQR && isFirst == this->HasChangelogButton()) this->Show(VIEW_QR);
+                else this->Close();
             }
             else if(!isFirst) this->Close();
             else if(Client::StartDownload()) this->Show(VIEW_PROGRESS);
@@ -658,6 +758,7 @@ void UpdatePage::Choose(bool isFirst) {
 void UpdatePage::Close() {
     if(this->isMyStuff) isMyStuffAnswered = true; //the settings under it leave now (SettingsPanel)
     this->FreeQR();
+    this->changelog.Free(); //going online needs all of the network's heap
     this->isClosing = true;
     this->EndStateAnimated(1, 0.0f);
 }

@@ -240,6 +240,8 @@ How it works:
   3 MB a second in Dolphin, where the console's storage is what limits it, against 0.36 MB a second in UDP parts. Without the TCP port (a firewall, an older server) they take the UDP parts.
 - Since Beta 112 the window says before the download how much this pack still needs and about how long it takes ("Download (3.4 MB, about 20 s)"), and the time left while it
   runs. A download that was cut off (Cancel, no connection, the game turned off) goes on where it stopped.
+- Since Beta 122 the game also has a list of what changed in every beta (the license page's Changelog button, and the one in Check for Updates). That is the pack's own
+  `Binaries/Changelog.txt`, a plain text file, not the announcements: add an entry for each beta before it is zipped.
 
 ## Good to know
 
