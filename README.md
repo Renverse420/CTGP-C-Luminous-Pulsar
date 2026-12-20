@@ -39,7 +39,12 @@ CTGP Revolution Classic and Luminous Redux
 - The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
 - Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. (AI)
 - Check for Updates button on the license page, which also shows your beta. (AI)
-- Go back to the beta your pack came with. (AI)
+- Changelog: a list of what changed in every beta, opened from the license page or Check for Updates. (AI)
+
+### Luminous Launcher
+
+- Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Not tried on a real Wii yet. (Based on the Retro Rewind Team's launcher, changed for this pack with AI)
+- Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution, and it has the same save file choices. (AI; saving on the SD card ported from Retro Rewind)
 
 ### Time Trials
 
@@ -80,8 +85,9 @@ CTGP Revolution Classic and Luminous Redux
 - Direct Connection rooms of 3 or more dropping players.
 - The whole room breaking up when one player's Dolphin closes.
 - Worldwide rooms getting stuck after a race.
-- Korean discs: crash after every worldwide race, and network errors not showing.
+- Crash at the start of online races on real consoles.
+- Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
 - Speedometer Decimals going back to 0.
 - The battle score overlapping with the MKW-SP speedometer.
 - New cups showing gold trophies on older saves.
-- The game uses less memory while starting.
+- The game uses less memory while starting, in menus and in races, and the main menu loads faster.
