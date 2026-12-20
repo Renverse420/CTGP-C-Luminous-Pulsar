@@ -37,7 +37,10 @@ void BeforeSELECTSend(RKNet::PacketHolder<PulSELECT>* packetHolder, PulSELECT* s
         src->playersData[0].courseVote = vanillaVote;
         src->playersData[1].courseVote = vanillaVote;
     }
-    else len = sizeof(PulSELECT);
+    //A friend room's battles, too (2026-12-20): Combo Change After Vote needs the part after the game's. For older betas it changes nothing: the arenas' ids
+    //are the same in both parts
+    const RKNet::RoomType roomType = RKNet::Controller::sInstance->roomType;
+    if (system->IsContext(PULSAR_CT) || roomType == RKNet::ROOMTYPE_FROOM_HOST || roomType == RKNet::ROOMTYPE_FROOM_NONHOST) len = sizeof(PulSELECT);
     const RKSYS::Mgr* save = RKSYS::Mgr::sInstance;
     const RKSYS::LicenseMgr& license = save->licenses[save->curLicenseId];
     src->vr = license.vr.points;
@@ -70,6 +73,8 @@ static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
         */
         src->voteVariantIdx[0] = 0;
         src->voteVariantIdx[1] = 0;
+        src->allowChangeComboStatus = SELECT_COMBO_DISABLED;
+        src->comboMark = 0;
         src->blockedTrackCount = 0;
         src->curBlockingArrayIdx = 0;
         for (u32 i = 0; i < MAX_TRACK_BLOCKING; ++i) {
@@ -419,11 +424,12 @@ void InitPatch() {
     select->toSendPacket.voteVariantIdx[0] = 0;
     select->toSendPacket.voteVariantIdx[1] = 0;
     const Settings::Mgr& settings = Settings::Mgr::Get();
-    bool allowChangeCombo;
+    bool allowChangeCombo; //Combo Change After Vote: the room goes by its host's. In a worldwide only Online TT's have it
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     if (controller->roomType == RKNet::ROOMTYPE_VS_REGIONAL || controller->roomType == RKNet::ROOMTYPE_JOINING_REGIONAL) allowChangeCombo = true;
-    else allowChangeCombo = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO);
-    select->toSendPacket.allowChangeComboStatus = allowChangeCombo;
+    else allowChangeCombo = System::sInstance->IsContext(PULSAR_MODE_OTT) && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO);
+    select->toSendPacket.allowChangeComboStatus = allowChangeCombo; //in the other modes once everyone in the room is known to have it too (OnlineTT.cpp, OfferCombo)
+    select->toSendPacket.comboMark = comboAfterVoteMark;
     select->toSendPacket.koPerRace = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_KOPERRACE) + 1;
     select->toSendPacket.racesPerKO = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_RACESPERKO) + 1;
     for (int aid = 0; aid < 12; ++aid) {
@@ -434,6 +440,8 @@ void InitPatch() {
         cur.voteVariantIdx[1] = 0;
         cur.vr = 0;
         cur.br = 0;
+        cur.allowChangeComboStatus = SELECT_COMBO_DISABLED; //the packets' memory comes as it is
+        cur.comboMark = 0;
         reinterpret_cast<RKNet::SELECTHandler*>(select)->ResetPacket(select->receivedPackets[aid]);
     }
     //The late join (DirectJoin/LateJoin.hpp): at the first vote of a console that came into the room's races halfway, the points it

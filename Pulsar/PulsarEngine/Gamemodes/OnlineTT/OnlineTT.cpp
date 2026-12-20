@@ -23,6 +23,9 @@
 #include <Gamemodes/OnlineTT/OnlineTT.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Settings/Settings.hpp>
+#include <UI/ChangeCombo/ChangeCombo.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
+#include <core/rvl/OS/OS.hpp>
 
 namespace Pulsar {
 
@@ -169,151 +172,201 @@ kmCall(0x805b15e0, EnableOpacityFunctionality);
 // }
 // kmCall(0x80595ad4, PreventBurnOuts);
 
-static void SELECTStageMgrBeforeControlUpdate(Pages::SELECTStageMgr* stageMgr) {
-    static int waitFrames = 0;  // ← Add a static counter so we can perform a fallback
+//---------------- Combo Change After Vote ----------------
 
-    System* system = System::sInstance;
+/*
+The host's setting; every room follows it: the host's SELECT packets say if this vote has it, and in the same byte every console says how far it is
+(Network::SELECTComboStatus). It was made for Online TT and only ran there, while the host page offers it for every Game Mode since 2026-12-10: in a Normal,
+KO, Mogi or Battle room it did nothing (the user, 2026-12-20: "did not activate when it was enabled properly according to some players"). Now it runs in every friend room mode, and as before in Online TT's worldwides.
+An older beta in the room only knows it in Online TT: in the other modes the host offers it only while everyone's packets have the mark (comboAfterVoteMark),
+or that console would go on to the race alone
+*/
+
+static SectionId sectionAfterVote = SECTION_NONE; //the race's, as the vote page asked for it
+static u64 voteEnd = 0, startGiven = 0; //OS time
+static const u32 mostSelection = 25; //seconds from the vote's end: 10 on the clock, then the pages pick by themselves. Who isn't done then keeps the old combo
+static const u32 mostStart = 10; //seconds the host waits for the others to leave for the race
+
+static u32 SecondsSince(u64 time) { return OS::TicksToMilliseconds(OS::GetTime() - time) / 1000; }
+
+static const RKNet::ControllerSub& GetSub() {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    return controller->subs[controller->currentSub];
+}
+
+static bool IsFriendRoom() {
+    const RKNet::RoomType type = RKNet::Controller::sInstance->roomType;
+    return type == RKNet::ROOMTYPE_FROOM_HOST || type == RKNet::ROOMTYPE_FROOM_NONHOST;
+}
+
+static const Network::PulSELECT& GetHostPacket() {
+    const RKNet::ControllerSub& sub = GetSub();
+    const Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
+    return sub.hostAid == sub.localAid || sub.hostAid >= 12 ? handler.toSendPacket : handler.receivedPackets[sub.hostAid];
+}
+
+//As the vote ends: does its host have it? An older beta's host says so in every mode, but goes on to the race in all but Online TT
+static bool IsComboOffered() {
+    const Network::PulSELECT& host = GetHostPacket();
+    if (host.allowChangeComboStatus == Network::SELECT_COMBO_DISABLED) return false;
+    return System::sInstance->IsContext(PULSAR_MODE_OTT) || (IsFriendRoom() && host.comboMark == Network::comboAfterVoteMark);
+}
+
+//The host, during the vote: if this one has it. In Online TT InitPatch (PulSELECT.cpp) has already said so
+static void OfferCombo() {
+    if (RKNet::SELECTHandler::sInstance == nullptr) return;
+    const RKNet::ControllerSub& sub = GetSub();
+    if (sub.hostAid != sub.localAid || !IsFriendRoom() || System::sInstance->IsContext(PULSAR_MODE_OTT)) return;
+    Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
+    bool isOffered = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO) == OTTSETTING_COMBO_ENABLED;
+    for (u32 aid = 0; aid < 12; ++aid) {
+        if (aid == sub.localAid || (sub.availableAids >> aid & 1) == 0) continue;
+        if (handler.receivedPackets[aid].comboMark != Network::comboAfterVoteMark) isOffered = false;
+    }
+    handler.toSendPacket.allowChangeComboStatus = isOffered ? Network::SELECT_COMBO_ENABLED : Network::SELECT_COMBO_DISABLED;
+}
+
+//Every frame after the vote (twice per frame on the "please wait" screen, which is this page once more): to the next state
+static void UpdateCombo(Mgr& mgr) {
+    const RKNet::ControllerSub& sub = GetSub();
+    Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
+    const u32 others = sub.availableAids & ~(1 << sub.localAid);
+    mgr.aidsInRace |= handler.hasNewRACEHEADER_1; //whoever sends race packets has gone on
+    const bool isHost = sub.hostAid == sub.localAid;
+    bool isEveryoneDone = true, isEveryoneWaiting = true;
+    for (u32 aid = 0; aid < 12; ++aid) {
+        if ((others & ~mgr.aidsInRace & (1 << aid)) == 0) continue;
+        const u8 status = handler.receivedPackets[aid].allowChangeComboStatus;
+        if (status < Network::SELECT_COMBO_SELECTED) isEveryoneDone = false;
+        if (status < Network::SELECT_COMBO_WAITING_FOR_START) isEveryoneWaiting = false;
+    }
+    if (mgr.voteState == COMBO_SELECTED && isEveryoneDone) {
+        mgr.voteState = WAITING_FOR_START;
+        handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_WAITING_FOR_START;
+    }
+    if (isHost) {
+        if (mgr.voteState < HOST_START && (mgr.voteState == WAITING_FOR_START && isEveryoneWaiting || SecondsSince(voteEnd) >= mostSelection)) {
+            mgr.voteState = HOST_START;
+            startGiven = OS::GetTime();
+            handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_HOST_START;
+        }
+        //its packets have to go on until the others have read that. Not "everyone available": a knocked out host isn't one of them itself, and who has left
+        //the room meanwhile still counts as in the race
+        if (mgr.voteState == HOST_START && ((others & ~mgr.aidsInRace) == 0 || SecondsSince(startGiven) >= mostStart)) mgr.voteState = SELECT_READY;
+    }
+    else if (others == 0 || GetHostPacket().allowChangeComboStatus == Network::SELECT_COMBO_HOST_START || (mgr.aidsInRace >> sub.hostAid & 1) != 0) mgr.voteState = SELECT_READY;
+}
+
+static void SELECTStageMgrBeforeControlUpdate(Pages::SELECTStageMgr* stageMgr) {
+    Mgr& mgr = System::sInstance->ottMgr;
     const Pages::SELECTStageMgr::Status old = stageMgr->status;
-    if (system->ottMgr.voteState == COMBO_SELECTION) stageMgr->status = Pages::SELECTStageMgr::STATUS_VR_PAGE;  // so that the countdown shows
+    if (mgr.voteState == COMBO_SELECTION) stageMgr->status = Pages::SELECTStageMgr::STATUS_VR_PAGE;  // so that the countdown shows
     stageMgr->Pages::SELECTStageMgr::BeforeControlUpdate();
-    if (system->ottMgr.voteState != COMBO_SELECTION && system->ottMgr.voteState != COMBO_NONE) {
+    if (mgr.voteState != COMBO_SELECTION && mgr.voteState != COMBO_NONE) {
         stageMgr->status = Pages::SELECTStageMgr::STATUS_DISCONNECT_NO_MSG;
     } else {
         stageMgr->status = old;
     }
 
-    if (system->IsContext(PULSAR_MODE_OTT)) {
-        const RKNet::Controller* controller = RKNet::Controller::sInstance;
-        const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-        Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
-        Network::PulSELECT* hostSelect;
-        const u8 hostAid = sub.hostAid;
-        const u8 localAid = sub.localAid;
-        if (hostAid == localAid)
-            hostSelect = &handler.toSendPacket;
-        else
-            hostSelect = &handler.receivedPackets[hostAid];
-
-        if (hostSelect->allowChangeComboStatus > 0) {
-            bool hasReceivedEveryone = true;
-            bool isEveryoneWaiting = true;
-            // bool isEveryoneInRace = true;
-
-            for (int aid = 0; aid < 12; ++aid) {
-                u32 bit = 1 << aid;
-                if ((bit & sub.availableAids) == 0) continue;
-                if (aid == localAid) continue;
-                if (bit & handler.hasNewRACEHEADER_1) system->ottMgr.aidsInRace |= bit;
-                if (system->ottMgr.voteState == COMBO_SELECTED) {
-                    if (handler.receivedPackets[aid].allowChangeComboStatus < Network::SELECT_COMBO_SELECTED) hasReceivedEveryone = false;
-                }
-                if (hostAid == localAid) {
-                    if (system->ottMgr.voteState == WAITING_FOR_START) {
-                        if (handler.receivedPackets[aid].allowChangeComboStatus < Network::SELECT_COMBO_WAITING_FOR_START) isEveryoneWaiting = false;
-                    }
-                    /*
-                    else if(system->ottMgr.voteState == HOST_START) {
-                        if(Network::GetLastRecvSECTIONSize(aid, Network::PulRH1::idx) == 0) isEveryoneInRace = false;
-                    }
-                    */
-                }
-            }
-
-            if (hasReceivedEveryone && system->ottMgr.voteState == COMBO_SELECTED) {
-                system->ottMgr.voteState = WAITING_FOR_START;
-                handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_WAITING_FOR_START;
-            }
-            if (hostAid == sub.localAid) {
-                if (system->ottMgr.voteState == WAITING_FOR_START) {
-                    if (isEveryoneWaiting) {
-                        waitFrames = 0;  // Reset our fallback counter if all players appear ready
-                        system->ottMgr.voteState = HOST_START;
-                        handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_HOST_START;
-                    } else {
-                        // Not everyone is done. Increment & check our fallback timer.
-                        ++waitFrames;
-                        if (waitFrames > 600) {  // ~10 seconds at 60fps
-                            // Force the next state to avoid getting stuck forever.
-                            system->ottMgr.voteState = HOST_START;
-                            handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_HOST_START;
-                        }
-                    }
-                }
-                if ((system->ottMgr.aidsInRace | (1 << sub.localAid)) == sub.availableAids && system->ottMgr.voteState == HOST_START) system->ottMgr.voteState = SELECT_READY;
-            } else if (hostSelect->allowChangeComboStatus == Network::SELECT_COMBO_HOST_START)
-                system->ottMgr.voteState = SELECT_READY;
-        }
-
-        if (system->ottMgr.voteState == SELECT_READY) {
-            stageMgr->PrepareRace();
-            const SectionId id = static_cast<SectionId>(SectionMgr::sInstance->curSection->sectionId + 0x10);
-            stageMgr->ChangeSectionBySceneChange(id, 0, 0.0f);
-        }
+    if (mgr.voteState == COMBO_NONE) {
+        OfferCombo();
+        return;
+    }
+    if (mgr.voteState < SELECT_READY) UpdateCombo(mgr);
+    if (mgr.voteState == SELECT_READY) {
+        mgr.voteState = COMBO_LEFT; //once
+        //The vote's end has set the race up already (and counted it): again, for the combos picked since
+        const u8 raceNumber = Racedata::sInstance->menusScenario.settings.raceNumber;
+        stageMgr->PrepareRace();
+        Racedata::sInstance->menusScenario.settings.raceNumber = raceNumber;
+        if (UI::ExtendedTeamManager::IsActivated()) UI::ExtendedTeamManager::sInstance->VotePageSync(); //as SELECTStageMgr_PrepareRace
+        stageMgr->ChangeSectionBySceneChange(sectionAfterVote, 0, 0.0f);
     }
 }
 
 kmWritePointer(0x808C06E4, SELECTStageMgrBeforeControlUpdate);
 
-static void PreventVoteChangeSection(Pages::Vote& vote, SectionId id, float delay) {
-    static int frameCounter = 0;  // Added frame counter
-    frameCounter++;  // Increment frame counter
+//The character and vehicle pages as if they had never been used: Random on them (Start) locks their buttons, and they may have been used before the vote
+static void FreeComboPages() {
+    Section* section = SectionMgr::sInstance->curSection;
+    UI::ExpCharacterSelect* characterSelect = section->Get<UI::ExpCharacterSelect>();
+    if (characterSelect != nullptr) {
+        characterSelect->rouletteCounter = -1;
+        characterSelect->controlsManipulatorManager.inaccessible = false;
+    }
+    UI::ExpKartSelect* kartSelect = section->Get<UI::ExpKartSelect>();
+    if (kartSelect != nullptr) {
+        kartSelect->rouletteCounter = -1;
+        kartSelect->controlsManipulatorManager.inaccessible = false;
+    }
+    UI::ExpBattleKartSelect* battleKartSelect = section->Get<UI::ExpBattleKartSelect>();
+    if (battleKartSelect != nullptr) {
+        battleKartSelect->selectedKart = -1;
+        battleKartSelect->controlsManipulatorManager.inaccessible = false;
+    }
+    UI::ExpMultiKartSelect* multiKartSelect = section->Get<UI::ExpMultiKartSelect>();
+    if (multiKartSelect != nullptr) {
+        multiKartSelect->rouletteCounter = -1;
+        multiKartSelect->controlsManipulatorManager.inaccessible = false;
+    }
+    Pages::DriftSelect* driftSelect = section->Get<Pages::DriftSelect>();
+    if (driftSelect != nullptr) driftSelect->controlsManipulatorManager.inaccessible = false;
+    Pages::MultiDriftSelect* multiDriftSelect = section->Get<Pages::MultiDriftSelect>();
+    if (multiDriftSelect != nullptr) multiDriftSelect->controlsManipulatorManager.inaccessible = false;
+}
 
-    if (frameCounter >= 600) {  // Check if 600 frames have passed
-        System* system = System::sInstance;
-        system->ottMgr.voteState = COMBO_SELECTED;  // Trigger combo selection automatically
-        vote.EndStateAnimated(0, delay);
-        frameCounter = 0;  // Reset frame counter
+//The vote page's end, where it goes to the race
+static void PreventVoteChangeSection(Pages::Vote& vote, SectionId id, float delay) {
+    System* system = System::sInstance;
+    Mgr& mgr = system->ottMgr;
+    mgr.Reset();
+    if (!IsComboOffered()) {
+        vote.ChangeSectionBySceneChange(id, 0, delay);
         return;
     }
-
-    System* system = System::sInstance;
-    system->ottMgr.Reset();
-    if (system->IsContext(PULSAR_MODE_OTT)) {
-        RKNet::Controller* controller = RKNet::Controller::sInstance;
-        RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-        Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
-        const Network::PulSELECT* select;
-        const u8 hostAid = sub.hostAid;
-        if (hostAid == sub.localAid)
-            select = &handler.toSendPacket;
-        else
-            select = &handler.receivedPackets[hostAid];
-        if (select->allowChangeComboStatus > 0) {
-            Pages::SELECTStageMgr* page = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
-            page->countdown.SetInitial(10.0f);
-            page->countdown.isActive = true;
-            page->timerControl.Reset();
-            if (system->IsContext(PULSAR_MODE_KO) && system->koMgr->isSpectating) {
-                handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTED;
-                system->ottMgr.voteState = COMBO_SELECTED;
-            } else {
-                system->ottMgr.voteState = COMBO_SELECTION;
-                handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTING;
-                page->AddPageLayer(PAGE_CHARACTER_SELECT, 0);
-            }
-            vote.EndStateAnimated(0, delay);
-            return;
-        }
+    sectionAfterVote = id;
+    voteEnd = OS::GetTime();
+    Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
+    Pages::SELECTStageMgr* page = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
+    page->countdown.SetInitial(10.0f);
+    page->countdown.isActive = true;
+    page->timerControl.Reset();
+    if (system->IsContext(PULSAR_MODE_KO) && system->koMgr->isSpectating) {
+        handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTED;
+        mgr.voteState = COMBO_SELECTED;
+    } else {
+        mgr.voteState = COMBO_SELECTION;
+        handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTING;
+        FreeComboPages();
+        page->AddPageLayer(PAGE_CHARACTER_SELECT, 0);
     }
-    vote.ChangeSectionBySceneChange(id, 0, delay);
+    vote.EndStateAnimated(0, delay);
 }
 kmCall(0x80643da0, PreventVoteChangeSection);
 
-static void FixAfterDrift(Pages::Menu& menu, PageId id, PushButton& button) {  // menu is either drift or multidrift
-    System* system = System::sInstance;
-    if (system->IsContext(PULSAR_MODE_OTT) && system->ottMgr.voteState == COMBO_SELECTION) {
-        system->ottMgr.voteState = COMBO_SELECTED;
-        Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
-        handler.toSendPacket.playersData[0].character = SectionMgr::sInstance->sectionParams->characters[0];
-        handler.toSendPacket.playersData[0].kart = SectionMgr::sInstance->sectionParams->karts[0];
-        handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTED;
+bool OnComboPicked() {
+    Mgr& mgr = System::sInstance->ottMgr;
+    if (mgr.voteState != COMBO_SELECTION) return false;
+    mgr.voteState = COMBO_SELECTED;
+    Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
+    const SectionParams* params = SectionMgr::sInstance->sectionParams;
+    for (u32 i = 0; i < params->localPlayerCount && i < 2; ++i) {
+        handler.toSendPacket.playersData[i].character = params->characters[i];
+        handler.toSendPacket.playersData[i].kart = params->karts[i];
+    }
+    handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTED; //after the combos: the network thread may send it at any moment
+    return true;
+}
+
+static void FixAfterDrift(Pages::Menu& menu, PageId id, PushButton& button) {  // the drift page of a console with one player; two: CommonUI.cpp
+    if (OnComboPicked()) {
         menu.EndStateAnimated(0, 0.0f);
-        menu.LoadNextPageById(PAGE_SELECT_STAGE_MGR, button);
-        return;
+        id = PAGE_SELECT_STAGE_MGR; //once more: its "please wait" screen
     }
     menu.LoadNextPageById(id, button);
 }
-kmCall(0x8084e698, FixAfterDrift);
+kmCall(0x8084e698, FixAfterDrift); //on to the cup select
+kmCall(0x8084e684, FixAfterDrift); //a battle's: to the arenas
 // kmCall(0x8084b7d4, FixAfterDrift);
 
 //OPTIONS

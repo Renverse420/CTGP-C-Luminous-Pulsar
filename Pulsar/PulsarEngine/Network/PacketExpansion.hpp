@@ -101,7 +101,7 @@ struct PulSELECT : public RKNet::SELECTPacket {
     // Track blocking sync for regional rooms (late joiner support)
     u8 blockedTrackCount;  // Number of valid entries in blockedTracks
     u8 curBlockingArrayIdx;  // Current write index in circular buffer
-    u8 blockingPadding;
+    u8 comboMark; //comboAfterVoteMark: this console can pick its combo after the vote in every mode. Was padding: an older beta has whatever was there
     u16 blockedTracks[12];  // PulsarId array (up to MAX_TRACK_BLOCKING tracks)
 
     //the sender's license's VR and BR, up to 1,000,000 (Network/Rating/PlayerRating.hpp); 0 = it sent none
@@ -110,6 +110,7 @@ struct PulSELECT : public RKNet::SELECTPacket {
 };
 
 const u8 liveGameModeMark = 0xA0; //PulROOM::liveGameMode's high 4 bits
+const u8 comboAfterVoteMark = 0xC5; //PulSELECT::comboMark
 
 struct PulRACEDATA : public RKNet::RACEDATAPacket {};
 struct PulUSER : public     RKNet::USERPacket {};

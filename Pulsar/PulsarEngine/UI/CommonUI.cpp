@@ -39,17 +39,10 @@ kmBranch(0x808561dc, TTSplitsGetNextPage);
 
 void LoadCorrectPageAfterMultiDrift(Pages::MultiDriftSelect* page, u32 animDirection, float animLength) {
     page->EndStateAnimated(animLength, animDirection);
-    System* system = System::sInstance;
     SectionMgr* sectionMgr = SectionMgr::sInstance;
-    if(system->ottVoteState == OTT::COMBO_SELECTION) {
-        system->ottVoteState = OTT::COMBO_SELECTED;
-        Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
-        for(int i = 0; i < 2; ++i) {
-            handler.toSendPacket.playersData[i].character = sectionMgr->sectionParams->characters[i];
-            handler.toSendPacket.playersData[i].kart = sectionMgr->sectionParams->karts[i];
-        }
-        handler.toSendPacket.allowChangeComboStatus = Network::SELECT_COMBO_SELECTED;
-    }
+    //Combo Change After Vote: until Beta 131 this looked at a variable nothing set, so a console with two players went to the track select from here, never
+    //said it was done, and the whole room waited for it
+    if(OTT::OnComboPicked()) page->nextPageId = PAGE_SELECT_STAGE_MGR; //"please wait", as with one player (OnlineTT.cpp, FixAfterDrift)
     else if(sectionMgr->curSection->Get<Pages::VR>() != nullptr && page->nextPageId == static_cast<PageId>(PULPAGE_SETTINGS)) {
         ExpSection::GetSection()->CreateAndInitPage(*ExpSection::GetSection(), PULPAGE_SETTINGS);
         return;
