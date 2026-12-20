@@ -89,7 +89,7 @@ static void WidenLink(wchar_t* to, const char* link) {
     *to = 0;
 }
 
-static bool IsConsole() { return Storage::GetHandoff()->device == DEVICE_RIIVOLUTION; }
+static bool IsConsole() { return Storage::IsOnCard(); } //(the launcher's SD card in Dolphin counts as one: the same way is taken there)
 
 static bool HasFailedStart() {
     const Handoff* handoff = Storage::GetHandoff();

@@ -14,7 +14,8 @@ What is different for this code then (and only then: with Riivolution or Dolphin
     the SD card          There is no Riivolution to ask for files: settings, ghosts and all else go through runtime-ext's SD card functions (IO/SDIO).
     the save             Riivolution redirects the save's folder to the SD card (<savegame> in the XML). The launcher only hands over the folder's
                          name, and the save file is read and written there by this code (IO/SaveOnSD.cpp).
-    a restart            Update/Restart can't bring the launcher's part back: the player restarts by hand.
+    a restart            Update/Restart can't bring the launcher's part back into the game's program. It starts the launcher's own program instead, which then
+                         starts the game as it did the first time (Restart.cpp).
 
 The launcher's source has the other half of every address and struct here: shared/packblock.h, runtime-ext/base.ld, runtime-ext/source/main.c.
 */
@@ -28,8 +29,13 @@ struct Block {
     u32 magic;
     u32 version;
     const char* saveFolder; //of the XML's <savegame>, its variables filled in: "/riivolution/save/RetroWFC_NoVR/RMCP". nullptr: the console's own save
-    u32 flags; //none yet
-    u32 reserved[4];
+    u32 flags; //flagRestarted
+    //For Update/Restart (a launcher from 0.9.1 on; nullptr before): the launcher's own program on the card, "/apps/LuminousLauncher/boot.dol", and the note
+    //to leave there so that it starts the game again at once
+    const char* launcherDol;
+    const char* restartNote;
+    u32 reserved[2];
+    static const u32 flagRestarted = 1; //this start was asked for by the game (the note was there)
 }; //0x20
 size_assert(Block, 0x20);
 
