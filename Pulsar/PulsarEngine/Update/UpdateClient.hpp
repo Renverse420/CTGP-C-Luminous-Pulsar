@@ -54,12 +54,12 @@ public:
     //What changed in the betas between this one and the newest, newest first (djserver.py's PAST, since Beta 103): the window shows each on a page of
     //its own after the newest beta's. Only what the server still has, maxOlder at most; a server from before PAST gives none
     static const u32 maxOlder = 9;
-    struct Note {
-        char name[nameMax + 1];
-        char text[longTextMax + 1];
+    struct OlderNote {
+        const char* name;
+        const char* text;
     };
     static u32 GetOlderCount(); //that came with the news GetNews gives
-    static const Note& GetOlder(u32 index); //0: the beta just before the newest one
+    static OlderNote GetOlder(u32 index); //0: the beta just before the newest one; "" twice past the count. Good until the next check has ended
 
     enum DownloadState {
         DOWNLOAD_NONE,
