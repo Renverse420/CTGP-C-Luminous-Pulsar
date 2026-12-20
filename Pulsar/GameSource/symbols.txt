@@ -3077,3 +3077,9 @@ btm_remove_acl = 0x801396c4
 #My Stuff (IO/MyStuff.cpp)
 DVDConvertPathToEntryNum2nd = 0x8015df50
 DVDFastOpen2nd = 0x8015e258
+#The save file on the SD card (IO/SaveOnSD.cpp): NandMgr's functions from their second instruction on
+NandReadRKSYS2nd = 0x8052c0b4
+NandCheckRKSYSLength2nd = 0x8052c210
+NandWriteToRKSYS2nd = 0x8052c2d4
+NandCreateRKSYS2nd = 0x8052c690
+NandDeleteRKSYS2nd = 0x8052c7e8

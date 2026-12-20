@@ -6,6 +6,7 @@
 #include <Update/UpdateState.hpp>
 #include <Update/UpdateStorage.hpp>
 #include <IO/MyStuff.hpp>
+#include <Launcher.hpp>
 
 extern "C" s32 DVDConvertPathToEntryNum2nd(const char* path); //8015df50, DVD::ConvertPathToEntryNum's second instruction
 extern "C" s32 IOSOpen2nd(const char* path, u32 mode); //801938fc, IOS_Open's second instruction
@@ -26,11 +27,15 @@ u32 GetMode() {
 }
 
 //The game's own lookup: DVD::ConvertPathToEntryNum's first instruction, then the rest of it
-static asm s32 Lookup(register const char* path) {
+static asm s32 GameLookup(register const char* path) {
     nofralloc
     stwu r1, -0x30(r1)
     b DVDConvertPathToEntryNum2nd
 }
+
+//The lookup this one took the place of. Started by the launcher (Launcher.hpp), that is the launcher's: the function's start was its jump, and the
+//second instruction is no longer the game's. It finds the pack's files on the SD card, then asks the game
+static s32 Lookup(const char* path) { return Launcher::IsThere() ? Launcher::ConvertPathToEntryNum(path) : GameLookup(path); }
 
 s32 GetEntryNumWithout(const char* path) { return Lookup(path); }
 
@@ -122,16 +127,20 @@ void ReadEarly() {
     static bool isRead = false;
     if(isRead || Settings::Mgr::IsLoaded()) return;
     isRead = true;
-    const Update::Handoff* handoff = Update::Storage::GetHandoff();
-    if(handoff == nullptr || handoff->device == Update::DEVICE_NONE) return;
-    const bool isRiivolution = handoff->device == Update::DEVICE_RIIVOLUTION;
-    alignas(0x20) char path[IOS::ipcMaxPath];
-    strcpy(path, isRiivolution ? "file/LumRedux/Settings.pul" : "/shared2/Pulsar/LumRedux/Settings.pul");
-    const s32 fd = OpenFix(path, isRiivolution ? 0 : IOS::MODE_READ); //Riivolution's modes count from 0
-    if(fd < 0) return;
     alignas(0x20) u8 start[0x100];
-    const s32 size = IOS::Read(fd, start, sizeof(start));
-    IOS::Close(fd);
+    s32 size;
+    if(Launcher::IsThere()) size = Launcher::ReadFile("/LumRedux/Settings.pul", start, sizeof(start)); //on the SD card, as with Riivolution (IO's SDIO)
+    else {
+        const Update::Handoff* handoff = Update::Storage::GetHandoff();
+        if(handoff == nullptr || handoff->device == Update::DEVICE_NONE) return;
+        const bool isRiivolution = handoff->device == Update::DEVICE_RIIVOLUTION;
+        alignas(0x20) char path[IOS::ipcMaxPath];
+        strcpy(path, isRiivolution ? "file/LumRedux/Settings.pul" : "/shared2/Pulsar/LumRedux/Settings.pul");
+        const s32 fd = OpenFix(path, isRiivolution ? 0 : IOS::MODE_READ); //Riivolution's modes count from 0
+        if(fd < 0) return;
+        size = IOS::Read(fd, start, sizeof(start));
+        IOS::Close(fd);
+    }
     const Settings::BinaryHeader& header = *reinterpret_cast<const Settings::BinaryHeader*>(start);
     static const u32 binaryMagic = 0x50554C50; //'PULP', Settings::Binary's
     static const u32 binaryVersion = 4;
