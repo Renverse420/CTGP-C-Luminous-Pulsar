@@ -6,6 +6,7 @@
 #include <UI/EventTable/EventTable.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
+#include <Gamemodes/OnlineTT/OnlineTT.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 
 namespace Pulsar {
@@ -47,18 +48,13 @@ void ExpVR::OnInit() {
     this->InitControlGroup(0x13);
     VR::OnInit();
 
-    const System* system = System::sInstance;
-    bool isKOd = false;
-    if(system->IsContext(PULSAR_MODE_OTT) || system->IsContext(PULSAR_MODE_KO) && system->koMgr->isSpectating) isKOd = true;
-
     this->AddControl(0xF, this->randomComboButton, 0);
     this->randomComboButton.isHidden = true;
     this->randomComboButton.Load(UI::buttonFolder, "PULiMemberConfirmButton", "Random", 0, 0, true);
     this->randomComboButton.SetOnClickHandler(this->onRandomComboClick, 0);
 
     this->AddControl(0x10, this->changeComboButton, 0);
-    this->changeComboButton.isHidden = isKOd;
-    this->changeComboButton.Load(UI::buttonFolder, "PULiMemberConfirmButton", "Change", 1, 0, isKOd);
+    this->changeComboButton.Load(UI::buttonFolder, "PULiMemberConfirmButton", "Change", 1, 0, false); //OnActivate hides it
     this->changeComboButton.SetOnClickHandler(this->onChangeComboClick, 0);
     //this->changeComboButton.manipulator.SetAction(START_PRESS, this->changeComboButton.onClickHandlerObj, 0);
 
@@ -114,6 +110,18 @@ void ExpVR::OnInit() {
         multiDriftPage->timer = timer;
     }
 
+}
+
+//The Change Combo button: not for who is knocked out, nor in an Online TT whose combos change after the vote instead (with the host's Combo Change After Vote
+//on, and in every worldwide). Until Beta 133 no Online TT had it, so with that setting off nobody could change there at all
+void ExpVR::OnActivate() {
+    VR::OnActivate();
+    const System* system = System::sInstance;
+    const bool isKOd = system->IsContext(PULSAR_MODE_KO) && system->koMgr->isSpectating;
+    const bool isHidden = isKOd || (system->IsContext(PULSAR_MODE_OTT) && OTT::IsComboOffered());
+    this->changeComboButton.isHidden = isHidden;
+    this->changeComboButton.manipulator.inaccessible = isHidden;
+    this->changeComboButton.SetPlayerBitfield(isHidden ? 0 : 1);
 }
 
 static void RandomizeCombo() {

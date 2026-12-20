@@ -27,7 +27,7 @@ public:
     void OnInit() override;
 
     void OnButtonSelect(PushButton& button, u32 hudSlotId);
-    void OnActivate() override;
+    void OnActivate() override; //VR::OnActivate, then whether the Change Combo button shows
     void AfterControlUpdate() override; //VR::AfterControlUpdate, then the Event Table's hint and Z or - opening it (UI/EventTable)
     void SetEventTableUp(bool isUp); //while the Event Table is over this page, its controls are hidden, then shown as they were
     s32 rouletteCounter;
