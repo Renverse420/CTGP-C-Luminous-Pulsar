@@ -2620,6 +2620,7 @@ RequestUnpause__Q25Pages12RacePauseMgrFv = 0x80860100
 Update__12MenuModelMgrFv = 0x8059e4a8
 Update__18MenuDriverModelMgrFv = 0x808307b0
 Load__16MenuKartModelMgrFv = 0x80832d00
+Reset__16MenuKartModelMgrFUc = 0x808332e8
 DVDCreate = 0x8052a1b0
 __dt__15MenuDriverModelFv = 0x80830708
 __dt__18ModelTransformatorFv = 0x80556774
