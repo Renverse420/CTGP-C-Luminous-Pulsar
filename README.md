@@ -49,7 +49,7 @@ CTGP Revolution Classic and Luminous Redux
 - Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution, and it has the same save file choices. (AI; saving on the SD card ported from Retro Rewind)
 - A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it. (AI)
 - A screen in the pack's look. (AI)
-- A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. (AI)
+- A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its settings. (AI)
 
 ### Time Trials
 
