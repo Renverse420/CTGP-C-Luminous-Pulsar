@@ -177,9 +177,10 @@ kmCall(0x805b15e0, EnableOpacityFunctionality);
 /*
 The host's setting; every room follows it: the host's SELECT packets say if this vote has it, and in the same byte every console says how far it is
 (Network::SELECTComboStatus). It was made for Online TT and only ran there, while the host page offers it for every Game Mode since 2026-12-10: in a Normal,
-KO, Mogi or Battle room it did nothing (the user, 2026-12-20: "did not activate when it was enabled properly according to some players"). Now it runs in every friend room mode, and as before in Online TT's worldwides.
-An older beta in the room only knows it in Online TT: in the other modes the host offers it only while everyone's packets have the mark (comboAfterVoteMark),
-or that console would go on to the race alone
+KO, Mogi or Battle room it did nothing (the user, 2026-12-20: "did not activate when it was enabled properly according to some players"). From Beta 132 it
+ran in every friend room mode (the host offering it there only while everyone's packets had the mark, comboAfterVoteMark, as an older beta knows it in
+Online TT only). Since 2026-12-21 (Beta 142) it is Online TT's again, in its rooms and worldwides, with Beta 132's fixes (two players on a console, the
+time limits, a host knocked out); a guest of a Beta 132-141 host that offers it in another mode still goes along (IsComboOffered)
 */
 
 static SectionId sectionAfterVote = SECTION_NONE; //the race's, as the vote page asked for it
@@ -212,19 +213,9 @@ bool IsComboOffered() {
     return System::sInstance->IsContext(PULSAR_MODE_OTT) || (IsFriendRoom() && host.comboMark == Network::comboAfterVoteMark);
 }
 
-//The host, during the vote: if this one has it. In Online TT InitPatch (PulSELECT.cpp) has already said so
-static void OfferCombo() {
-    if (RKNet::SELECTHandler::sInstance == nullptr) return;
-    const RKNet::ControllerSub& sub = GetSub();
-    if (sub.hostAid != sub.localAid || !IsFriendRoom() || System::sInstance->IsContext(PULSAR_MODE_OTT)) return;
-    Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
-    bool isOffered = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO) == OTTSETTING_COMBO_ENABLED;
-    for (u32 aid = 0; aid < 12; ++aid) {
-        if (aid == sub.localAid || (sub.availableAids >> aid & 1) == 0) continue;
-        if (handler.receivedPackets[aid].comboMark != Network::comboAfterVoteMark) isOffered = false;
-    }
-    handler.toSendPacket.allowChangeComboStatus = isOffered ? Network::SELECT_COMBO_ENABLED : Network::SELECT_COMBO_DISABLED;
-}
+//Since 2026-12-21 a host offers it in Online TT only (the user: "make change combo after vote only show up for online tt"; the host page shows
+//its row only for Online TT): InitPatch (PulSELECT.cpp) decides it, from the setting there, and a host in any other mode never offers it. A guest
+//still follows a host that does (Betas 132-141 offered it in every friend room mode), so nobody goes on to the race alone
 
 //Every frame after the vote (twice per frame on the "please wait" screen, which is this page once more): to the next state
 static void UpdateCombo(Mgr& mgr) {
@@ -268,10 +259,7 @@ static void SELECTStageMgrBeforeControlUpdate(Pages::SELECTStageMgr* stageMgr) {
         stageMgr->status = old;
     }
 
-    if (mgr.voteState == COMBO_NONE) {
-        OfferCombo();
-        return;
-    }
+    if (mgr.voteState == COMBO_NONE) return;
     if (mgr.voteState < SELECT_READY) UpdateCombo(mgr);
     if (mgr.voteState == SELECT_READY) {
         mgr.voteState = COMBO_LEFT; //once

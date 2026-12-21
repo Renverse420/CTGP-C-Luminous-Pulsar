@@ -456,7 +456,7 @@ void InitPatch() {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     if (controller->roomType == RKNet::ROOMTYPE_VS_REGIONAL || controller->roomType == RKNet::ROOMTYPE_JOINING_REGIONAL) allowChangeCombo = true;
     else allowChangeCombo = System::sInstance->IsContext(PULSAR_MODE_OTT) && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO);
-    select->toSendPacket.allowChangeComboStatus = allowChangeCombo; //in the other modes once everyone in the room is known to have it too (OnlineTT.cpp, OfferCombo)
+    select->toSendPacket.allowChangeComboStatus = allowChangeCombo; //Online TT's only since 2026-12-21: in the other modes it stays off (OnlineTT.cpp)
     select->toSendPacket.comboMark = comboAfterVoteMark;
     select->toSendPacket.koPerRace = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_KOPERRACE) + 1;
     select->toSendPacket.racesPerKO = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_RACESPERKO) + 1;
