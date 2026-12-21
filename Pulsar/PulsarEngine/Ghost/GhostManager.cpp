@@ -3,6 +3,7 @@
 #include <Settings/Settings.hpp>
 #include <IO/IO.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
 
 namespace Pulsar {
 namespace Ghosts {
@@ -440,6 +441,22 @@ kmCall(0x80639e54, SetCorrectGhostRaceSlot);
 kmCall(0x80639fb0, SetCorrectGhostRaceSlot);
 
 kmWrite32(0x8085b260, 0x60000000); //nop the check that replaces the currently raced ghost ONLY if it's a new best time and your pb
+
+/*A ghost group's two lists (GhostGroup's constructor: the ghosts, 32 of 216 bytes for most groups, and their flags) come from the scene's
+MEM2 heap, and nothing checks that they came. The online menu's and the friend room's ghost page (GhostManager::OnInit, a page of every
+online menu section) once got no list for a staff ghost group, and the save thread (RKSYS::Mgr::LoadGhostGroup, GhostGroup::DisableGhostData)
+then wrote through it to address 0: Crash.pul of 2026-12-21 (RMCE, a DSI on the task thread, said to be during a battle's vote). So a group
+without its lists is loaded as an empty one: with a count of 0 the load, GetGhostData and DisableGhostData leave it alone. Every group load
+goes through RKSYSRequester::HandleRequest's two calls*/
+static void LoadGhostGroupIfListed(RKSYS::Mgr& rksys, u32 licenseIdx, GhostGroup& group) {
+    if(group.files == nullptr || group.hasLoaded == nullptr) {
+        OS::Report("Ghosts: a ghost group (type %d) has no lists (no memory for them), it stays empty\n", group.ghostType);
+        group.count = 0;
+    }
+    rksys.LoadGhostGroupAsync(licenseIdx, group);
+}
+kmCall(0x80621184, LoadGhostGroupIfListed);
+kmCall(0x8062119c, LoadGhostGroupIfListed);
 }//namespace Ghosts
 }//namespace Pulsar
 

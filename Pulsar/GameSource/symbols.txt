@@ -926,6 +926,7 @@ GetDistancetravelledwhilein1stplace__Q25RKSYS10LicenseMgrCFv = 0x8054789c
 #RKSYSMgr
 CheckLicenseMagic__Q25RKSYS3MgrCFUc = 0x80544d10
 sInstance__Q25RKSYS3Mgr = 0x809bd748
+LoadGhostGroupAsync__Q25RKSYS3MgrFUiR10GhostGroup = 0x80549dac
 
 #random
 __ct__6RandomFv = 0x80555464
