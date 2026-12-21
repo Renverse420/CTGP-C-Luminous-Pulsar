@@ -25,8 +25,8 @@ struct TeamNumbers {
 static const u32 BMG_RED_NUMBER = 1900;
 static const u32 BMG_BLUE_NUMBER = 1901;
 //while a race loads (its heap takes no allocations later): the race's copy for a team, made for the first control that asks; nullptr
-//for red, blue, no team, or no room
-TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control);
+//for red, blue, no team, or no room. keepFree: none is made if the race's heap would have less than that left (the HUD's team totals)
+TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control, u32 keepFree = 0);
 //after each message in the blue number font: the control's glyphs on the team's copy (recolored the first time); false if it can't
 bool ShowTeamNumbers(LayoutUIControl& control, TeamNumbers* numbers, ExtendedTeamID team);
 //a new race (Racedata::InitRace): the last race's copies of the item rings' colors are gone with its heap (ExtendedTeamBattle.cpp)

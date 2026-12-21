@@ -108,6 +108,10 @@ private:
     float edgeX; //rightmost the number's glyphs may end: the right edge of the screen, less a margin
 };
 
+//the MKW-SP speedometer is on this race's HUD (one speedometer, the MKW-SP option): its SPEED line is under the timer, where the game's
+//team score is (which it moves down, MoveHudForSP), and the Extended Teams battles' team totals (ExtendedTeamTotals.cpp)
+bool IsSPSpeedometerShown();
+
 }//namespace UI
 }//namespace Pulsar
 
