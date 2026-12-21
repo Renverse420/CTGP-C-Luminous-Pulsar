@@ -100,7 +100,14 @@ public:
     static void Create(Page& page, u32 index, u32 count);
 private:
     void Load(u8 id);
+    //the number centered over km/h every frame, as the classic speedometer's (2026-12-21)
+    void PlaceNumber(const u32* chars, u32 count, u32 decimals);
+    nw4r::lyt::Pane* textPane; //speedometer_spd: its text right-aligned on its right edge
+    nw4r::lyt::Pane* kmhPane; //speedometer_kmh
+    float layoutKmhCenterX; //km/h's middle as the brlyt places it, read in Load: the race HUD runs Init twice, and km/h may have moved by then
+    float edgeX; //rightmost the number's glyphs may end: the right edge of the screen, less a margin
 };
+
 }//namespace UI
 }//namespace Pulsar
 

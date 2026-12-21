@@ -526,15 +526,69 @@ void CtrlRaceSpeedoKazuki::Create(Page& page, u32 index, u32 count) {
 }
 static CustomCtrlBuilder SOMKAZUKI(CtrlRaceSpeedoKazuki::Count, CtrlRaceSpeedoKazuki::Create);
 
+//a pane's horizontal middle and where to put it for a given middle, by its origin (origin % 3: 0 left, 1 middle, 2 right)
+static float GetPaneCenterX(const nw4r::lyt::Pane& pane) {
+    return pane.trans.x + static_cast<float>(1 - static_cast<int>(pane.origin % 3)) * pane.size.x * pane.scale.x / 2.0f;
+}
+
 void CtrlRaceSpeedoKazuki::Load(u8 id) {
     this->hudSlotId = id;
     ControlLoader loader(this);
     const char* anims[] ={ nullptr, nullptr };
     loader.Load(UI::raceFolder, "speedometer", "CtrlSpeedometer_1_0", anims); //speedometer.brctr on speedometer_layout.brlyt
+    const nw4r::lyt::Pane* kmh = this->layout.GetPaneByName("speedometer_kmh");
+    this->layoutKmhCenterX = kmh != nullptr ? GetPaneCenterX(*kmh) : 0.0f;
 }
 
 void CtrlRaceSpeedoKazuki::Init() {
-    LayoutUIControl::Init();
+    LayoutUIControl::Init(); //runs CtrlRaceBase::InitSelf, which takes race_null over
+    this->textPane = this->layout.GetPaneByName("speedometer_spd");
+    this->kmhPane = this->layout.GetPaneByName("speedometer_kmh");
+    //the right edge of the screen, less the speedometers' margin, in the coordinates of the panes under race_null: the control is drawn at its
+    //brctr variant's position and scale (4:3 or 16:9 set), and race_null's x is always 0 (CtrlRaceBase moves it itself)
+    const PositionAndScale& placement = this->positionAndscale[1];
+    const float screenHalfWidth = SystemManager::sInstance->isWideScreen == 1 ? 416.0f : 304.0f; //same test ControlLoader uses to pick the brctr set
+    float x = (screenHalfWidth - SOM_RIGHT_MARGIN - placement.position.x) / (placement.scale.x > 0.0f ? placement.scale.x : 1.0f);
+    if(this->pane != nullptr && this->pane->scale.x != 0.0f) x /= this->pane->scale.x;
+    this->edgeX = x;
+}
+
+/*The number centered over km/h, as the classic speedometer's is (PlaceClassicSpeedo): what is drawn of it, from the first glyph's left edge to
+the last one's right edge, whatever its length. The text pane keeps Kazuki's right-aligned text and moves instead: the game puts the line's end
+(its last advance) on the pane's right edge. Each glyph's drawn columns, from the pen: kart_kanji_font's circled numbers (left bearing, glyph
+width and advance from its CWDH, the columns that have ink measured on the sheet, 2026-12-21), by character: 0-9, blank, dot. The scale is the
+text pane's font size over the font's width (42 texels).
+km/h stays where the layout puts it, unless the widest number the decimals show (3 digits before the dot) would then end past the right edge of
+the screen (Kazuki's place in 4:3 is close to it): then km/h and the number move left as much, so the speedometer holds still as the speed
+changes, as the left classic one does next to the race position*/
+static const float KZ_FONT_WIDTH = 42.0f; //kart_kanji_font's width (FINF)
+static const u8 kzInkLeft[12] = { 1, 17, 1, 4, 1, 1, 1, 1, 1, 1, 0, 4 }; //first drawn column, from the pen
+static const u8 kzInkRight[12] = { 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 0, 19 }; //after the last drawn column, from the pen
+static const u8 kzAdvance[12] = { 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 0, 20 };
+//in font texels: the line's width (its advances) and how much of it is not drawn before the first and after the last glyph
+static void GetKazukiExtent(const u32* chars, u32 count, float& width, float& lead, float& trail) {
+    width = 0.0f;
+    for(u32 i = 0; i < count; ++i) width += kzAdvance[chars[i]];
+    lead = kzInkLeft[chars[0]];
+    trail = static_cast<float>(kzAdvance[chars[count - 1]]) - kzInkRight[chars[count - 1]];
+}
+void CtrlRaceSpeedoKazuki::PlaceNumber(const u32* chars, u32 count, u32 decimals) {
+    if(this->textPane == nullptr || this->kmhPane == nullptr || count == 0) return;
+    const float scale = static_cast<const nw4r::lyt::TextBox*>(this->textPane)->fontSizeX / KZ_FONT_WIDTH;
+    float width, lead, trail;
+
+    u32 widest[7];
+    const u32 widestCount = GetSpeedChars(888888, decimals, widest);
+    GetKazukiExtent(widest, widestCount, width, lead, trail);
+    float kmhCenter = this->layoutKmhCenterX;
+    const float widestHalf = (width - lead - trail) * scale / 2.0f;
+    if(kmhCenter + widestHalf > this->edgeX) kmhCenter = this->edgeX - widestHalf;
+    this->kmhPane->trans.x += kmhCenter - GetPaneCenterX(*this->kmhPane);
+
+    GetKazukiExtent(chars, count, width, lead, trail);
+    const float lineEnd = kmhCenter + (width - lead + trail) * scale / 2.0f; //the drawn part, from lineEnd - (width - lead) to lineEnd - trail
+    const float paneWidth = this->textPane->size.x * this->textPane->scale.x;
+    this->textPane->trans.x = lineEnd - static_cast<float>(2 - static_cast<int>(this->textPane->origin % 3)) * paneWidth / 2.0f;
 }
 
 //the speed as the other speedometers show it (Speedometer Decimals, the kart's speed up to its limit), in the circled numbers
@@ -557,6 +611,7 @@ void CtrlRaceSpeedoKazuki::OnUpdate() {
     else decimals = 0;
     u32 chars[7];
     const u32 count = GetSpeedChars(static_cast<u32>(speed * 1000.0f), decimals, chars);
+    this->PlaceNumber(chars, count, decimals);
     wchar_t text[8];
     for(u32 i = 0; i < count; ++i) text[i] = chars[i] == DOT_FRAME ? 0x246B : static_cast<wchar_t>(0x2460 + chars[i]);
     text[count] = 0;
