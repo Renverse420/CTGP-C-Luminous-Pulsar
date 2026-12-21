@@ -23,6 +23,9 @@ static u8 GetSpeedoSetting() {
     return Settings::Params::GetValidScrollerValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER - Settings::Params::maxRadioCount,
         Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER));
 }
+bool IsSPSpeedometerShown() {
+    return GetSpeedoCount() == 1 && GetSpeedoSetting() == RACESETTING_SOM_SP;
+}
 u32 CtrlRaceSpeedo::Count() {
     const u32 count = GetSpeedoCount();
     return count == 1 && GetSpeedoSetting() == RACESETTING_SOM_KAZUKI ? 0 : count; //Kazuki's is CtrlRaceSpeedoKazuki (end of this file)

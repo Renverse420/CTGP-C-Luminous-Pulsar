@@ -1067,14 +1067,19 @@ static const NumberSheets* GetNumberSheets(const Text::GameFont* font) {
 //while a race loads (the race's heaps take no allocations later; the RootScene's MEM2 heap, tried first, had no room in a race)
 static const u32 teamNumbersHead = 0x80; //sizeof(TeamNumbers) rounded up to 0x20, the copy's start in their block
 static_assert(sizeof(TeamNumbers) <= teamNumbersHead, "TeamNumbers: the copy starts after it");
-TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control) {
+TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control, u32 keepFree) {
     if(team >= TEAM_COUNT || team == TEAM_RED || team == TEAM_BLUE) return nullptr; //the game's own fonts
     if(teamNumbers[team] != nullptr) return teamNumbers[team];
     const NumberSheets* sheets = GetNumberSheets(GetNumberFont(control));
     const GameScene* scene = GameScene::GetCurrent();
     if(sheets == nullptr || scene == nullptr) { OS::Report("Extended Teams: no number font for the team colors\n"); return nullptr; }
     const u32 size = sheets->sheetSize * sheets->sheetNum;
-    u8* block = EGG::Heap::alloc<u8>(teamNumbersHead + size, 0x20, scene->structsHeaps.heaps[1]);
+    EGG::Heap* heap = scene->structsHeaps.heaps[1];
+    if(keepFree != 0 && heap->getAllocatableSize(0x20) < teamNumbersHead + size + keepFree) {
+        OS::Report("Extended Teams: team %d's numbers left out, %d bytes free in the race's heap\n", team, heap->getAllocatableSize(0x20));
+        return nullptr;
+    }
+    u8* block = EGG::Heap::alloc<u8>(teamNumbersHead + size, 0x20, heap);
     if(block == nullptr) { OS::Report("Extended Teams: no memory for the team colors' numbers\n"); return nullptr; }
     TeamNumbers* numbers = reinterpret_cast<TeamNumbers*>(block);
     numbers->image = block + teamNumbersHead;
