@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21: Luminous Redux Beta 136
+
+### Luminous Launcher
+- **Launcher 0.13.0 installs its own Wii Menu channel** (Beta 136): its settings (B during the countdown) have an entry **Wii Menu channel** that installs the channel for a Wii or a Wii U from the SD card's `wad/LuminousLauncher`, when the launcher was started from the Homebrew Channel. Launchers from 0.11.0 on update themselves to 0.13.0 with this beta. Its source and release: [Renverse420/rr-launcher](https://github.com/Renverse420/rr-launcher), branch `pulsar-packs`, [luminous-v0.13.0](https://github.com/Renverse420/rr-launcher/releases/tag/luminous-v0.13.0). Beta 136 changes no code here: the beta is the launcher's.
+- Tested in Dolphin, which can't install a homebrew channel this way: the install itself is still to be proven on a console.
+
 ## 2026-12-21: Luminous Redux Beta 135
 
 ### Friend rooms
