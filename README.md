@@ -33,7 +33,7 @@ CTGP Revolution Classic and Luminous Redux
 ### Teams
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
-- Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, with team attack on. (AI, modeled on Retro Rewind's battles without teams)
+- Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (AI, modeled on Retro Rewind's battles without teams)
 - Balloons, battle points and team totals in your team's color. (AI)
 
 ### In-game updater
@@ -87,6 +87,8 @@ CTGP Revolution Classic and Luminous Redux
 - Crash when the random button picked a track with a variant.
 - Crash in the worldwide battle vote.
 - The voting screen showing only one player in Extended Teams battles.
+- The vote's arena select showing the character without a vehicle in Extended Teams battles.
+- A random crash while a menu showed a character on a vehicle.
 - Direct Connection rooms of 3 or more dropping players.
 - The whole room breaking up when one player's Dolphin closes.
 - Worldwide rooms getting stuck after a race.
