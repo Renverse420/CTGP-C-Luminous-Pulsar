@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21: Luminous Redux Beta 135
+
+### Friend rooms
+- **A player who joins a room's races halfway races at 150cc** like everyone else (Beta 135). Since late join came in (Beta 109), such a player raced at 100cc to the end of that Grand Prix: a friend room's later races take the engine class kept from the GP's first vote, which a late console never saw, and its race kept the 100cc of the live view's set-up. The late console now takes the vote's engine class, the host's (`Network/PulSELECT.cpp`, `KeepGPEngineClass`), and the live view reads it from the race headers of custom tracks too (`Network/PulRH1.cpp`). Tested in Dolphin with three consoles in a Direct Connection room.
+
+### Luminous Launcher
+- The beta zips carry the **Luminous Launcher Channel**, a Wii Menu channel that starts the launcher from the SD card: `wad/LuminousLauncher`, one WAD for the Wii and one for the Wii U, since Beta 134's zip. `DirectJoinServer/announce.ps1` leaves them out of what games download. The Wii U one has been tried on a Wii U. Its source: [Renverse420/rr-launcher](https://github.com/Renverse420/rr-launcher), branch `pulsar-packs` (`forwarder/`).
+
 ## 2026-12-20: Luminous Redux Betas 128 to 134
 
 ### Friend rooms
