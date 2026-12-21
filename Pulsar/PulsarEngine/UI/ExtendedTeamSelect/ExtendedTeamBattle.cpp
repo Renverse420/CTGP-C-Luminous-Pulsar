@@ -16,6 +16,7 @@
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
+#include <MarioKartWii/Item/Obj/ItemObj.hpp>
 
 class ObjBalloon { //a battle balloon (no header of its own)
 public:
@@ -518,6 +519,189 @@ static EGG::Heap* MenuKartHeapAndColors(ArchiveMgr* mgr, u8 hudSlotId) {
     return mgr->GetKartLoaderHeap(hudSlotId);
 }
 kmCall(0x80832df0, MenuKartHeapAndColors);
+
+/*
+    The team rings around items (2026-12-21, the user: "can you make the team's items also have the border around the item so you can
+    tell whos item it is just like regular battle, rn there is none"). In the game's red and blue battles a banana, green shell or red
+    shell has a ring around it in its owner's team color ("item_light" of Race/Common.szs: a model with a red and a blue color animation,
+    a one-second shimmer), and only the owner's teammates see it: each screen shows it if its player is in the owner's team. The items
+    load the ring as they are made (their InitSelf) when the item manager's team switch is on; each time an item is placed or thrown
+    (Item::Obj, 8079e38c, from Spawn and from a received item) the game plays the red animation for team 0 and the blue one for any
+    other team, and shows the ring on the screens of the owner's team. An Extended Teams battle has no game teams, the switch is off: no
+    rings. Now in such a battle, online and offline:
+    - the three InitSelf see the switch on (BananaRingMode...), so the rings are made, as for a game team battle;
+    - at 8079e38c the owner's team and each screen's player's team read as 3 + their Extended Teams team (BattleTeamAt, as the
+      teammate checks above), so a ring shows on the screens of the owner's teammates only, as in the game;
+    - its color: the red team plays the game's red animation, the blue team its blue one, any other team a copy of the red one in the
+      team's color (MakeRingColors: the shimmer's two colors, TevColor0 and TevColor1, recolored; the copy runs from the animation to the
+      end of its file, whose string table names it, ~1 KB a team in play, from the race's MEM2 heap as its first ring loads). An item's
+      ring has an animation object for each animation it linked: its blue one is pointed at the team's copy before it plays
+      (PlayRingColor; same frames and same material, only the colors differ), and back at the game's for the blue team.
+    The ring's color is the team's color as the team screens show it (ExtendedTeamSelect::GetTeamColor).
+*/
+static const u32 ringRedAnm = 0; //Item::Obj::LoadItemLight's animations: 0 item_light_red, 1 item_light_blue (both CLR0), 2 item_light (CHR0)
+static const u32 ringBlueAnm = 1;
+static const u32 anmClrResOffset = 0x2c; //nw4r::g3d::AnmObjMatClrRes: the CLR0 it plays (its ResAnmClr), as AnmObjMatClrRes::Construct sets it
+static const u32 ringCopyMax = 0x2000; //the animation and the rest of its file: 0x3a4 bytes in the game's item_light.brres
+
+struct RingColors {
+    const u8* red; //this race's game animations, as its first ring linked them
+    const u8* blue;
+    u8* teams[TEAM_COUNT]; //the copies; none for red and blue
+};
+static RingColors ringColors;
+
+//Racedata::InitRace (ExtendedTeamSelectMisc.cpp): a new race; the last one's copies went with its heap
+void ForgetItemRingColors() {
+    memset(&ringColors, 0, sizeof(ringColors));
+}
+
+static const u8* GetRingAnimation(const ModelDirector& ring, u32 anm) {
+    if(ring.modelTransformator == nullptr) return nullptr;
+    const nw4r::g3d::AnmObj* obj = ring.modelTransformator->GetAnmObjByIdx(anm);
+    if(obj == nullptr) return nullptr;
+    const u8* clr = *reinterpret_cast<const u8* const*>(reinterpret_cast<const u8*>(obj) + anmClrResOffset);
+    if(clr == nullptr || memcmp(clr, "CLR0", 4) != 0) return nullptr;
+    return clr;
+}
+
+//one of the shimmer's colors (RGBA, alpha kept) for the team: a part of its color (base), a little toward white at the shimmer's highs
+//(shimmer 0 to 1)
+static u32 RingColor(u32 color, const u8 team[3], float base, float toWhite, float shimmer) {
+    u32 out = color & 0xFF;
+    for(int c = 0; c < 3; ++c) {
+        const float own = team[c] * base;
+        float v = own + (255.0f - own) * toWhite * shimmer;
+        if(v > 255.0f) v = 255.0f;
+        out |= static_cast<u32>(v) << (24 - c * 8);
+    }
+    return out;
+}
+
+/*
+    A copy of the red animation, recolored: CLR0 v4, +0x10 its materials' index group (from the CLR0), +0x20 its frame count; an index
+    group: count at +4, then count + 1 entries of 16 bytes (the first a root), each with its data at +0xc (from the group). A material:
+    flags at +4, 2 bits a target (present, constant), then for each present target a mask and a constant color or the offset (from that
+    field) of frame count + 1 colors. The game's red ring: TevColor0 (4) a bright red, TevColor1 (5) a darker one, both shimmering by
+    their green; drawn as TevColor0 + texture * TevColor1, the texture also its opacity. Here TevColor0 is 70% of the team's color and
+    TevColor1 what brings the ring's middle to the color itself (at most 50%), both a little toward white as the red one's green rises:
+    the ring keeps the team's hue. (The game's own mix, 100% and 85%, made orange, gold and olive rings yellow: the sum saturates)
+*/
+static void RecolorRing(u8* clr, ExtendedTeamID team) {
+    u8 color[3];
+    ExtendedTeamSelect::GetTeamColor(team, color[0], color[1], color[2]);
+    float fill = 0.5f;
+    for(int c = 0; c < 3; ++c) {
+        if(color[c] == 0) continue;
+        const float f = (255.0f - 0.7f * color[c]) / color[c];
+        if(f < fill) fill = f;
+    }
+    const u32 frames = *reinterpret_cast<const u16*>(clr + 0x20) + 1;
+    const u8* group = clr + ReadS32(clr + 0x10);
+    const u32 count = static_cast<u32>(ReadS32(group + 4));
+    for(u32 m = 1; m <= count; ++m) {
+        u8* material = const_cast<u8*>(group) + ReadS32(group + 8 + m * 16 + 12);
+        const u32 flags = static_cast<u32>(ReadS32(material + 4));
+        u8* target = material + 8;
+        for(u32 t = 0; t < 11; ++t) {
+            const u32 bits = (flags >> (t * 2)) & 3;
+            if((bits & 1) == 0) continue;
+            if((bits & 2) == 0 && (t == 4 || t == 5)) {
+                u32* colors = reinterpret_cast<u32*>(target + 4 + ReadS32(target + 4));
+                u32 low = 255, high = 0;
+                for(u32 f = 0; f < frames; ++f) {
+                    const u32 g = (colors[f] >> 16) & 0xFF;
+                    if(g < low) low = g;
+                    if(g > high) high = g;
+                }
+                for(u32 f = 0; f < frames; ++f) {
+                    const u32 g = (colors[f] >> 16) & 0xFF;
+                    const float shimmer = high > low ? static_cast<float>(g - low) / static_cast<float>(high - low) : 0.0f;
+                    colors[f] = t == 4 ? RingColor(colors[f], color, 0.7f, 0.2f, shimmer) : RingColor(colors[f], color, fill, 0.15f, shimmer);
+                }
+            }
+            target += 8;
+        }
+    }
+}
+
+//the first ring of a race: the game's two animations, and a copy for each team in play that isn't red or blue
+static void MakeRingColors(const u8* red, const u8* blue) {
+    ForgetItemRingColors();
+    ringColors.red = red;
+    ringColors.blue = blue;
+    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
+    const GameScene* scene = GameScene::GetCurrent();
+    if(manager == nullptr || scene == nullptr) return;
+    const u8* file = red + ReadS32(red + 0xc); //CLR0 +0xc: its BRRES, from the CLR0
+    if(memcmp(file, "bres", 4) != 0) return;
+    const u32 size = static_cast<u32>(file + ReadS32(file + 8) - red);
+    if(size < static_cast<u32>(ReadS32(red + 4)) || size > ringCopyMax) return;
+    bool inPlay[TEAM_COUNT] ={ false };
+    const u32 playerCount = Racedata::sInstance->racesScenario.playerCount;
+    for(u32 i = 0; i < playerCount && i < 12; ++i) {
+        const ExtendedTeamID team = manager->GetPlayerTeam(i);
+        if(team < TEAM_COUNT) inPlay[team] = true;
+    }
+    for(u32 t = 0; t < TEAM_COUNT; ++t) {
+        if(!inPlay[t] || t == TEAM_RED || t == TEAM_BLUE) continue;
+        u8* copy = EGG::Heap::alloc<u8>(size, 0x20, scene->structsHeaps.heaps[1]);
+        if(copy == nullptr) { OS::Report("Extended Teams: no memory for team %d's item rings\n", t); continue; }
+        memcpy(copy, red, size);
+        *reinterpret_cast<s32*>(copy + 0xc) = static_cast<s32>(file - copy); //its BRRES is still the game's file
+        RecolorRing(copy, static_cast<ExtendedTeamID>(t));
+        ringColors.teams[t] = copy;
+    }
+}
+
+//the three InitSelf's Item::Obj::LoadItemLight (banana, red shell, green shell): in an Extended Teams battle, the race's colors as its
+//first ring is loaded
+static void LoadItemRing(Item::Obj& item) {
+    item.LoadItemLight();
+    if(item.item_light == nullptr || !ExtendedTeamManager::IsBattleActivated()) return;
+    const u8* red = GetRingAnimation(*item.item_light, ringRedAnm);
+    const u8* blue = GetRingAnimation(*item.item_light, ringBlueAnm);
+    if(red != nullptr && blue != nullptr && (red != ringColors.red || blue != ringColors.blue)) MakeRingColors(red, blue);
+}
+kmCall(0x807a40b4, LoadItemRing);
+kmCall(0x807ab3d0, LoadItemRing);
+kmCall(0x807aeff8, LoadItemRing);
+
+TEAM_LOAD(BananaRingMode, 0x807a4088, r0, r4, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(RedShellRingMode, 0x807ab3a4, r0, r4, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(GreenShellRingMode, 0x807aefcc, r0, r4, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(RingOwnerTeam, 0x8079e3e4, r30, r4, 244, BattleTeamAt) //the ring's color (0 red, else blue) and whose screens show it
+TEAM_LOAD(RingScreenTeam, 0x8079e450, r0, r3, 244, BattleTeamAt) //a screen's player
+
+//8079e38c's play of the ring's color (ModelTransformator::PlayAnmNoBlend, r29 the item): the owner's team's in an Extended Teams battle
+static void PlayRingColor(ModelTransformator& transformator, u32 anm, const Item::Obj& item, float frame, float rate) {
+    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
+    if(manager != nullptr && item.playerUsedItemId < 12 && ExtendedTeamManager::IsBattleActivated()) {
+        const ExtendedTeamID team = manager->GetPlayerTeam(item.playerUsedItemId);
+        if(team == TEAM_RED) anm = ringRedAnm;
+        else if(team < TEAM_COUNT) {
+            anm = ringBlueAnm;
+            const u8* clr = team == TEAM_BLUE ? ringColors.blue : ringColors.teams[team];
+            nw4r::g3d::AnmObj* obj = nullptr;
+            if(clr != nullptr) obj = transformator.GetAnmObjByIdx(ringBlueAnm);
+            if(obj != nullptr) {
+                const u8*& playing = *reinterpret_cast<const u8**>(reinterpret_cast<u8*>(obj) + anmClrResOffset);
+                bool isOurs = playing == ringColors.blue;
+                for(u32 t = 0; t < TEAM_COUNT && !isOurs; ++t) isOurs = ringColors.teams[t] != nullptr && playing == ringColors.teams[t];
+                if(isOurs) playing = clr; //only an animation object this race's rings have: never anything else
+            }
+        }
+    }
+    transformator.PlayAnmNoBlend(anm, frame, rate);
+}
+asmFunc PlayRingColorCall() {
+    ASM(
+        nofralloc;
+        mr r5, r29;
+        b PlayRingColor;
+    )
+}
+kmCall(0x8079e3f4, PlayRingColorCall);
 
 /*
     The balloons in the teams' colors. The game makes all of a balloon battle's balloons as the race starts (RaceBalloonManager, 10 per

@@ -25,6 +25,7 @@ namespace UI {
 //break Mirror, so only the extended teams part is kept
 void Racedata_InitRace(Racedata *racedata) {
     racedata->InitRace();
+    ForgetItemRingColors(); //the items are made after this, with the race's own rings (ExtendedTeamBattle.cpp)
 
     const RacedataSettings &settings = racedata->menusScenario.settings;
     if (settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG) && ExtendedTeamManager::IsActivated()) {

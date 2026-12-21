@@ -29,6 +29,8 @@ static const u32 BMG_BLUE_NUMBER = 1901;
 TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control);
 //after each message in the blue number font: the control's glyphs on the team's copy (recolored the first time); false if it can't
 bool ShowTeamNumbers(LayoutUIControl& control, TeamNumbers* numbers, ExtendedTeamID team);
+//a new race (Racedata::InitRace): the last race's copies of the item rings' colors are gone with its heap (ExtendedTeamBattle.cpp)
+void ForgetItemRingColors();
 
 class ExtendedTeamSelect : public Pages::MenuInteractable {
 public:
