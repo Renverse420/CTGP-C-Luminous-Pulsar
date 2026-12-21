@@ -297,7 +297,7 @@ enum HostSettings {
     SETTINGHOST_RADIO_WORLDWIDE = 5,
     SETTINGHOST_RADIO_OTTCHANGECOMBO = 6, //Combo Change After Vote: OTTSettingCombo, from the Online TT page
     SETTINGHOST_RADIO_OTTSOUNDS = 7, //Player and Position Sounds, from the Online TT page: 0 mutes them in Online TT races
-    SETTINGHOST_RADIO_NETCODE = 8, //Smooth Netcode: HostSettingNetcode, for every Game Mode
+    SETTINGHOST_RADIO_NETCODE = 8, //Smooth Netcode's byte (Betas 131-141): the host page has 8 radios again, nothing reads it
     SETTINGHOST_SCROLL_GP_RACES = 0 + Settings::Params::maxRadioCount,
     //the KO page's scrollers, from the KO page (Mgr::MoveSettings): the panel shows them above Races Per GP
     SETTINGHOST_SCROLL_KOPERRACE = 1 + Settings::Params::maxRadioCount, //KO per Race: KOSettingKOPerRace
@@ -321,9 +321,10 @@ enum HostSettingWorldwide {
     HOSTWORLDWIDE_OTT = 1 //start message 5 (PULSAR_STARTOTTWW)
 };
 
-//Smooth Netcode (SETTINGHOST_RADIO_NETCODE, 2026-12-20, the user: "make that new netcode change you made a host toggle thats in all the modes"): the
-//netcode of Betas 116 to 120 (Network/RaceSendRate.cpp, RemoteKarts.cpp) or the game's own, for everyone in the room. Enabled is 0: every file has had it
-//on until now. The room's start tells the others (PULSAR_GAMENETCODE); a worldwide that the room goes into keeps it, for this room's consoles
+//Smooth Netcode was a host setting from Beta 131 to Beta 142 (2026-12-20, the user: "make that new netcode change you made a host toggle thats in all
+//the modes"). Since 2026-12-21 it is no setting again, as before (the user: "make smooth netcode no longer a toggle just like it was before ... and
+//also make sure it works in worldwides"): Network/RaceSendRate.cpp and RemoteKarts.cpp are always on, in every room and worldwide. Its values stay
+//for the settings file's sake
 enum HostSettingNetcode {
     HOSTNETCODE_SMOOTH = 0, //Enabled
     HOSTNETCODE_GAME = 1 //Disabled

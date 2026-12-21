@@ -127,7 +127,6 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
             | isStartOPTWW << PULSAR_STARTOPTWW
             | isStartOTWW << PULSAR_STARTOTTWW
             | (gameMode == HOSTGAMEMODE_MOGI) << PULSAR_MOGI //for the start message's "MODE: MOGI" (ExpGlobe)
-            | (settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_NETCODE) == HOSTNETCODE_GAME) << PULSAR_GAMENETCODE //in every mode
             /*
                 The whole room follows the host here: extended teams replaces the vanilla
                 red/blue split, so it cannot be a per-player choice. It is also off for the
