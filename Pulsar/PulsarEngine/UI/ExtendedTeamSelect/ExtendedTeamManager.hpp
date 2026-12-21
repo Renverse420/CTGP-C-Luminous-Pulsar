@@ -210,7 +210,7 @@ public:
     }
 
     //a Balloon Battle or Coin Runners with Extended Teams, in a friend room or offline: played without the game's red and blue teams,
-    //with team attack on (ExtendedTeamBattle.cpp)
+    //with team attack off since 2026-12-21, the six teams being teams to the game's teammate checks (ExtendedTeamBattle.cpp)
     static bool IsBattleActivated() {
         const GameMode mode = Racedata::sInstance->menusScenario.settings.gamemode;
         //such a friend room's battle as a console that came in late watches it: the public rooms' live view, in a friend room

@@ -14,6 +14,8 @@
 #include <core/rvl/OS/OSCache.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <MarioKartWii/Archive/ArchiveMgr.hpp>
+#include <MarioKartWii/GlobalFunctions.hpp>
 
 class ObjBalloon { //a battle balloon (no header of its own)
 public:
@@ -32,7 +34,8 @@ namespace UI {
     itself was the game's red and blue one under the six teams' colors. Here an Extended Teams battle is played with no game teams
     at all and the six teams on top, as an Extended Teams VS race is:
     - nobody gets a red or blue team (GetBattleTeam), and the race's team switch is off (Racedata_InitRace, ExtendedTeamSelectMisc.cpp).
-      The game then protects nobody: every item and bump hits everyone, teammates included. That is team attack, on. The vote's
+      The game's own teammate checks then find nobody: team attack was on until 2026-12-21, when the user asked for it off (No team
+      attack, below: the checks see the six teams then). The vote's
       checks that red and blue both have a player would end the room then (TeamMissingCheck, VoteTeamMissingCheck), and the battle's own
       "everyone left is in one team" end would end it as it starts (OneTeamLeftCheck).
     - the battle runs in the friend VS race section instead of the battle one (RemapSectionId): its HUD, with the battle's
@@ -51,7 +54,7 @@ namespace UI {
     screen is skipped and the six teams are dealt as in offline Team VS, by the Offline Team Size setting; nobody gets a red or blue team
     (Racedata_InitRace, ExtendedTeamSelectMisc.cpp). The battle stays in its own section, with its own HUD and end menus, but its red and
     blue results are replaced by each player's points and the teams' totals (ExpSection::CreatePulPages, UI.cpp). The rest is as online:
-    team attack on, the teammate rules (the offline balloon battle's own functions), the balloons' colors.
+    team attack off (since 2026-12-21), the teammate rules (the offline balloon battle's own functions), the balloons' colors.
     Battles without Extended Teams are the game's.
 */
 
@@ -297,6 +300,224 @@ asmFunc CoinStealTeammates() {
         )
 }
 kmCall(0x80539b80, CoinStealTeammates);
+
+/*
+    No team attack (2026-12-21, the user: "can you turn team attack off in battle"): in an Extended Teams battle, online and offline,
+    teammates' items, fake item boxes, bumps, Bloopers, POWs, lightning and thunderclouds don't hurt each other, as in the game's own red
+    and blue team battles. Nobody has one of the game's teams there (TEAM_NONE, see the top), so the game's teammate checks never found
+    a teammate; and two switches turn them off altogether: the race's team mode (modeFlags 0x2) and the item manager's copy of it.
+    Only at the places that decide such a hit (Kart::Collision's three checks, Item::Obj::OnObjCollision, GessoMgr::ApplyBlooper,
+    PowMgr::DeployPow, ObjThunder::ApplyToPlayers and ObjKumo::OnFinishKill), the loads of those switches see them on, and the loads of
+    a player's team (Racedata's player + 0xcc, "lwz rX, 244(player)") see 3 + their Extended Teams team. Each check then finds teammates
+    the game's way: both have a team (not 2) and it's the same one. Everything else, the race's red and blue look included, stays as it was.
+    Every console decides the hits on its own karts: a player on an older beta still gets hit by teammates.
+*/
+static u32 BattleTeamAt(const u8* address) { //address: Racedata + player * 240 + 244
+    const u32 real = *reinterpret_cast<const u32*>(address);
+    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
+    if(manager == nullptr || !ExtendedTeamManager::IsBattleActivated()) return real;
+    const u32 offset = static_cast<u32>(address - 244 - reinterpret_cast<const u8*>(Racedata::sInstance));
+    if(offset % 240 != 0 || offset / 240 >= 12) return real; //the game's "no owner" (player 12) and anything that isn't a player
+    const ExtendedTeamID team = manager->GetPlayerTeam(offset / 240);
+    return team < TEAM_COUNT ? 3 + team : real;
+}
+static u32 BattleTeamModeAt(const u8* address) { //address: the race's modeFlags
+    const u32 real = *reinterpret_cast<const u32*>(address);
+    return ExtendedTeamManager::IsBattleActivated() ? real | 2 : real;
+}
+static u32 BattleItemTeamModeAt(const u8* address) { //address: the item manager's team mode byte
+    return ExtendedTeamManager::IsBattleActivated() ? 1 : *address;
+}
+
+//In place of "lwz/lbz dst, offset(base)": dst gets function(base + offset). Every other register is kept, the condition register, the count
+//register, XER and the link register too: a branch there and a branch back (kmPatchExitPoint), not a call. Two of the test battles hung
+//without that: some of these loads are inside the game's loops over the players, which count in CTR, and Item::PowMgr::DeployPow never
+//saves its return address, so a call from it (bl) made it return into itself once a POW was used. One line: the compiler takes an asm
+//body from a macro only on one line.
+#define TEAM_LOAD(name, address, dst, base, offset, function) asmFunc name() { ASM(nofralloc; stwu r1, -0xa0(r1); stw r0, 0x10(r1); mflr r0; stw r0, 0xa4(r1); mfcr r0; stw r0, 0xc(r1); mfctr r0; stw r0, 0x88(r1); mfxer r0; stw r0, 0x8c(r1); stmw r3, 0x14(r1); addi r3, base, offset; bl function; stw r3, 0x8(r1); lwz r0, 0x8c(r1); mtxer r0; lwz r0, 0x88(r1); mtctr r0; lwz r0, 0xc(r1); mtcrf 0xff, r0; lwz r0, 0xa4(r1); mtlr r0; lwz r0, 0x10(r1); lmw r3, 0x14(r1); lwz dst, 0x8(r1); addi r1, r1, 0xa0; blr;) } kmBranch(address, name); kmPatchExitPoint(name, (address) + 4);
+
+//Kart::Collision::CheckKartCollision (bumps), CheckItemCollision (items), HandleFibCollision (fake item boxes)
+TEAM_LOAD(KartBumpTeamMode, 0x8056fd24, r0, r29, 2960, BattleTeamModeAt)
+TEAM_LOAD(KartBumpTeam1, 0x8056fd88, r4, r3, 244, BattleTeamAt)
+TEAM_LOAD(KartBumpTeam2, 0x8056fda8, r0, r3, 244, BattleTeamAt)
+TEAM_LOAD(KartItemTeamMode, 0x80572618, r0, r5, 2960, BattleTeamModeAt)
+TEAM_LOAD(KartItemTeam1, 0x8057262c, r4, r4, 244, BattleTeamAt)
+TEAM_LOAD(KartItemTeam2, 0x8057264c, r0, r3, 244, BattleTeamAt)
+TEAM_LOAD(KartFibTeamMode, 0x80573290, r0, r5, 2960, BattleTeamModeAt)
+TEAM_LOAD(KartFibTeam1, 0x805732a4, r4, r4, 244, BattleTeamAt)
+TEAM_LOAD(KartFibTeam2, 0x805732c4, r0, r3, 244, BattleTeamAt)
+//Item::Obj::OnObjCollision: two teammates' items pass each other
+TEAM_LOAD(ItemItemTeamMode, 0x807a1428, r5, r5, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(ItemItemTeam1, 0x807a1484, r6, r3, 244, BattleTeamAt)
+TEAM_LOAD(ItemItemTeam2, 0x807a14a0, r3, r3, 244, BattleTeamAt)
+//Item::GessoMgr::ApplyBlooper: its two ways of choosing whom it inks
+TEAM_LOAD(BlooperTeam1, 0x807a97c0, r7, r4, 244, BattleTeamAt)
+TEAM_LOAD(BlooperTeam2, 0x807a97e0, r4, r4, 244, BattleTeamAt)
+TEAM_LOAD(BlooperTeamMode, 0x807a9850, r0, r29, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(BlooperTeam3, 0x807a987c, r5, r3, 244, BattleTeamAt)
+TEAM_LOAD(BlooperTeam4, 0x807a9898, r0, r3, 244, BattleTeamAt)
+//Item::ObjKumo::OnFinishKill: the thundercloud is passed on to an opponent only
+TEAM_LOAD(CloudTeam1, 0x807b0b9c, r7, r5, 244, BattleTeamAt)
+TEAM_LOAD(CloudTeam2, 0x807b0bb8, r0, r5, 244, BattleTeamAt)
+//Item::PowMgr::DeployPow and Item::ObjThunder::ApplyToPlayers
+TEAM_LOAD(PowTeamMode, 0x807b1e68, r6, r8, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(PowTeam1, 0x807b1e84, r30, r6, 244, BattleTeamAt)
+TEAM_LOAD(PowTeam2, 0x807b1e9c, r6, r6, 244, BattleTeamAt)
+TEAM_LOAD(LightningTeamMode, 0x807b7c60, r0, r30, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(LightningTeam1, 0x807b7c74, r4, r3, 244, BattleTeamAt)
+TEAM_LOAD(LightningTeam2, 0x807b7c94, r0, r3, 244, BattleTeamAt)
+
+/*
+    The vehicles in the teams' colors (2026-12-21, the user: "can you make the vehicle colors match extended teams colors in battle").
+    The game's battles have a red and a blue file of each battle vehicle (Race/Kart/ldf_kart_red-fk.szs, ..._blue-fk.szs; in the menus
+    Scene/Model/Kart/fk-allkart_BT.szs with ldf_kart_red.brres, ldf_kart_blue.brres...): in an Extended Teams battle, where nobody has a
+    red or blue team, every racer now gets the red file, whose team parts are then painted in the racer's team color right after it is
+    loaded. Only two textures of a vehicle differ between red, blue and the plain one, "body" and "tire" (every battle vehicle, every
+    driver, Miis too; the menus' files also have "body_red.0" and so on), all CMPR: each 4x4 block's two colors are repainted, the pixels
+    in between follow them. A color is a team part when red leads it (orange too): its gray part stays, its color part takes the
+    team's color. Every console paints every racer's vehicle by the racers' teams, which all consoles know alike.
+    In the friend room's vote the player's own vehicle is painted too. Before, the vote showed the driver alone in an Extended Teams
+    battle (the user's "also model looks broken", Funky Kong standing on the arena select): the vote's preview takes the vote's team
+    (SELECTStageMgr::infos), none here, so it loaded the plain archive (fk-allkart.szs) while a battle always looks for a red or blue
+    vehicle in it (MenuModelBRRESHandle::BindKartBRRES: "ldf_kart_red.brres" for every team but blue), and found none.
+*/
+static const u32 recoloredMark = 0x4C554D00; //"LUM" + the team, in the texture header's padding (0x3c): a texture is painted once only
+
+static u16 RecolorRGB565(u16 color, const u8 team[3]) {
+    const u32 r5 = color >> 11, g6 = (color >> 5) & 0x3f, b5 = color & 0x1f;
+    const s32 r = (r5 << 3) | (r5 >> 2), g = (g6 << 2) | (g6 >> 4), b = (b5 << 3) | (b5 >> 2);
+    const s32 otherMost = g > b ? g : b;
+    if(r - otherMost < 24) return color; //not a team part: gray, white, black, metal, the driver's own colors
+    const s32 least = g < b ? g : b;
+    const s32 amount = r - least; //the color part; the gray part is least
+    s32 channels[3];
+    for(int i = 0; i < 3; ++i) {
+        s32 value = least + (amount * team[i] + 127) / 255;
+        channels[i] = value > 255 ? 255 : value;
+    }
+    const u32 nr = (channels[0] * 31 + 127) / 255, ng = (channels[1] * 63 + 127) / 255, nb = (channels[2] * 31 + 127) / 255;
+    return static_cast<u16>(nr << 11 | ng << 5 | nb);
+}
+
+//CMPR: 8-byte blocks, two RGB565 colors then 2 bits a pixel. c0 > c1 means 4 colors (2 of them in between), c0 <= c1 means 3 and a
+//transparent one: so the painted colors keep their order, or swap places with the pixels' choices swapped with them
+static void RecolorCMPR(u8* data, u32 width, u32 height, const u8 team[3]) {
+    const u32 blocks = (width / 4) * (height / 4);
+    for(u32 i = 0; i < blocks; ++i) {
+        u8* block = data + i * 8;
+        const u16 c0 = static_cast<u16>(block[0] << 8 | block[1]);
+        const u16 c1 = static_cast<u16>(block[2] << 8 | block[3]);
+        u16 n0 = RecolorRGB565(c0, team);
+        u16 n1 = RecolorRGB565(c1, team);
+        if(n0 == c0 && n1 == c1) continue;
+        u32 choices = static_cast<u32>(block[4]) << 24 | static_cast<u32>(block[5]) << 16 | static_cast<u32>(block[6]) << 8 | block[7];
+        if(c0 > c1) {
+            if(n0 < n1) { const u16 n = n0; n0 = n1; n1 = n; choices ^= 0x55555555; } //0 <-> 1, 2 <-> 3
+            else if(n0 == n1) choices = 0; //one color: all pixels c0 (3 is transparent once they are equal)
+        }
+        else if(n0 > n1) { const u16 n = n0; n0 = n1; n1 = n; choices ^= (~choices >> 1) & 0x55555555; } //0 <-> 1, 2 and 3 stay
+        block[0] = n0 >> 8; block[1] = n0 & 0xff; block[2] = n1 >> 8; block[3] = n1 & 0xff;
+        block[4] = choices >> 24; block[5] = (choices >> 16) & 0xff; block[6] = (choices >> 8) & 0xff; block[7] = choices & 0xff;
+    }
+}
+
+static s32 ReadS32(const u8* p) { return static_cast<s32>(static_cast<u32>(p[0]) << 24 | static_cast<u32>(p[1]) << 16 | static_cast<u32>(p[2]) << 8 | p[3]); }
+static bool StartsWith(const char* name, const char* start) { while(*start != '\0') if(*name++ != *start++) return false; return true; }
+
+//A BRRES's "Textures(NW4R)" group: the textures named body... and tire..., CMPR only
+static void RecolorBRRES(u8* brres, ExtendedTeamID team) {
+    if(brres == nullptr || brres[0] != 'b' || brres[1] != 'r' || brres[2] != 'e' || brres[3] != 's') return;
+    u8 color[3];
+    ExtendedTeamSelect::GetTeamColor(team, color[0], color[1], color[2]);
+    const u8* rootGroup = brres + (brres[0xc] << 8 | brres[0xd]) + 8; //the root block's group
+    const u32 rootCount = static_cast<u32>(ReadS32(rootGroup + 4));
+    for(u32 i = 1; i <= rootCount; ++i) {
+        const u8* entry = rootGroup + 8 + i * 16;
+        if(strcmp(reinterpret_cast<const char*>(rootGroup + ReadS32(entry + 8)), "Textures(NW4R)") != 0) continue;
+        const u8* group = rootGroup + ReadS32(entry + 12);
+        const u32 count = static_cast<u32>(ReadS32(group + 4));
+        for(u32 k = 1; k <= count; ++k) {
+            const u8* texEntry = group + 8 + k * 16;
+            const char* name = reinterpret_cast<const char*>(group + ReadS32(texEntry + 8));
+            if(!StartsWith(name, "body") && !StartsWith(name, "tire")) continue;
+            u8* tex = const_cast<u8*>(group) + ReadS32(texEntry + 12);
+            if(tex[0] != 'T' || tex[1] != 'E' || tex[2] != 'X' || tex[3] != '0') continue;
+            u32* mark = reinterpret_cast<u32*>(tex + 0x3c);
+            const u32 format = static_cast<u32>(ReadS32(tex + 0x20));
+            if(format != 14 || (*mark & 0xFFFFFF00) == recoloredMark) continue; //CMPR, not painted yet
+            const u32 width = tex[0x1c] << 8 | tex[0x1d], height = tex[0x1e] << 8 | tex[0x1f];
+            u8* data = tex + ReadS32(tex + 0x10);
+            RecolorCMPR(data, width, height, color);
+            OS::DCFlushRange(data, width * height / 2);
+            *mark = recoloredMark | team;
+            OS::DCFlushRange(mark, 4);
+        }
+    }
+}
+
+//The race's choice of a racer's vehicle file (80553fc4, "lwz r20, 244(r4)": in a battle the racer's team, 0 red, 1 blue, 2 none):
+//the red one for anyone with an Extended Teams team
+static u32 KartFileColorAt(const u8* address) {
+    const u32 real = *reinterpret_cast<const u32*>(address);
+    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
+    if(manager == nullptr || !ExtendedTeamManager::IsBattleActivated()) return real;
+    const u32 offset = static_cast<u32>(address - 244 - reinterpret_cast<const u8*>(Racedata::sInstance));
+    if(offset % 240 != 0 || offset / 240 >= 12) return real;
+    return manager->GetPlayerTeam(offset / 240) < TEAM_COUNT ? 0 : real;
+}
+TEAM_LOAD(KartFileColor, 0x80553fc4, r20, r4, 244, KartFileColorAt)
+
+static void RecolorRacerKart(ArchivesHolder* holder, u8 playerId, u32 color) {
+    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
+    if(color != 0 || holder == nullptr || manager == nullptr || !ExtendedTeamManager::IsBattleActivated()) return;
+    const ExtendedTeamID team = manager->GetPlayerTeam(playerId);
+    if(team >= TEAM_COUNT) return;
+    RecolorBRRES(static_cast<u8*>(holder->GetFile("kart_model.brres", nullptr)), team);
+}
+//its two loads, the racer's vehicle and (some racers) a second copy: each painted once it is loaded
+static ArchivesHolder* LoadTeamKart(ArchiveMgr* mgr, u8 playerId, KartId kart, CharacterId character, u32 color, u32 type,
+    EGG::Heap* decompressedHeap, EGG::Heap* archiveHeap) {
+    const bool wasLoaded = mgr->kartModelsHolders[playerId].HasArchives();
+    ArchivesHolder* holder = mgr->LoadKartArchive(playerId, kart, character, color, type, decompressedHeap, archiveHeap);
+    if(!wasLoaded) RecolorRacerKart(holder, playerId, color);
+    return holder;
+}
+kmCall(0x805540f4, LoadTeamKart);
+static ArchivesHolder* LoadTeamKart2(ArchiveMgr* mgr, u8 playerId, KartId kart, CharacterId character, u32 color, u32 type,
+    EGG::Heap* decompressedHeap, EGG::Heap* archiveHeap) {
+    const bool wasLoaded = mgr->kartModelsHolders2[playerId].HasArchives();
+    ArchivesHolder* holder = mgr->LoadKartArchiveHolder2(playerId, kart, character, color, type, decompressedHeap, archiveHeap);
+    if(!wasLoaded) RecolorRacerKart(holder, playerId, color);
+    return holder;
+}
+kmCall(0x80554198, LoadTeamKart2);
+
+//The vote's preview (the ModelRenderer function SELECTStageMgr::OnResume calls, 805f58d8 "lwz r25, 504(r4)": the vote's team of the
+//player, which picks both the archive, red/blue or plain, and the vehicle's name in it): red when it is none in an Extended Teams room
+static u32 VoteKartTeamAt(const u8* address) {
+    const u32 real = *reinterpret_cast<const u32*>(address);
+    return real == TEAM_NONE && IsExtendedTeamsRoom() ? 0 : real;
+}
+TEAM_LOAD(VoteKartTeam, 0x805f58d8, r25, r4, 504, VoteKartTeamAt)
+
+//MenuKartModelMgr::Load, once a player's allkart archive has loaded and before its vehicles are made (80832df0, its call of
+//ArchiveMgr::GetKartLoaderHeap): the red battle vehicles painted in the player's team color, in an Extended Teams room's battle. The red
+//ones are those a battle shows for every team but blue (BindKartBRRES), and nobody is blue there. (Not MenuModelMgr::sInstance for the
+//vehicle's team: versions.txt doesn't map its address for the USA disc)
+static EGG::Heap* MenuKartHeapAndColors(ArchiveMgr* mgr, u8 hudSlotId) {
+    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if(hudSlotId < 4 && manager != nullptr && controller != nullptr && IsBattle() && IsExtendedTeamsRoom()
+        && reinterpret_cast<const u32*>(&mgr->allkartsModelsLoaders[hudSlotId])[5] == 0) { //its mode: 0 the battle archive (_BT)
+        const ExtendedTeamID team = manager->GetPlayerTeamByAID(controller->subs[controller->currentSub].localAid, hudSlotId);
+        static const char* const vehicles[6] ={ "sdf_kart_red.brres", "mdf_kart_red.brres", "ldf_kart_red.brres",
+            "sdf_bike_red.brres", "mdf_bike_red.brres", "ldf_bike_red.brres" };
+        if(team < TEAM_COUNT) for(int i = 0; i < 6; ++i)
+            RecolorBRRES(static_cast<u8*>(mgr->kartModelsHolders[hudSlotId].GetFile(vehicles[i], nullptr)), team);
+    }
+    return mgr->GetKartLoaderHeap(hudSlotId);
+}
+kmCall(0x80832df0, MenuKartHeapAndColors);
 
 /*
     The balloons in the teams' colors. The game makes all of a balloon battle's balloons as the race starts (RaceBalloonManager, 10 per
