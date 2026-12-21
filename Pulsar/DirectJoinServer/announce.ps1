@@ -50,8 +50,9 @@ $packs = @{
         Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
         FirstWithDownload = 1; FirstWithNewFiles = 1 # every v5 beta has the loader and the code for both
         FirstWithPacks = 14 # v5 Beta 14 has Luminous Beta 112's UpdateStorage.cpp (any /~update/ bundle) and UpdateClient.cpp (Since); Betas 1-13 only knew the one bundle
-        # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8. And the CTGP Classic Launcher, in the zips since v5 Beta 30
-        Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$|^(apps/CTGPClassicLauncher|CTGPClassicLauncher)/'
+        # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8. And the CTGP Classic Launcher, in the zips since v5 Beta 30,
+        # and its channel's WADs, since v5 Beta 33: no game reads them from the disc
+        Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$|^(apps/CTGPClassicLauncher|CTGPClassicLauncher|wad/CTGPClassicLauncher)/'
         # v5 Beta 31 has Luminous Beta 130's updater and the CTGP Classic Launcher 0.11.0: an install by the launcher, its own files, its screen's pictures (as above)
         FirstWithInstall = 31; Xml = 'Riivolution/ctgpclassic.xml'; FirstWithSelf = 31
         Own = '^(apps/CTGPClassicLauncher|CTGPClassicLauncher)/(?!\.|accept\.txt$)[^/]+$'; Extras = '^ctgpclassicB/Launcher/' }
