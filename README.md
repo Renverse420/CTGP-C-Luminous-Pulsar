@@ -25,8 +25,7 @@ CTGP Revolution Classic and Luminous Redux
 - Closing the room opens the Host settings, with a Start button. (AI)
 - Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (AI; KO options and room worldwides from Optllizer's OptPack, added by Renverse)
 - "MODE: ..." bubble showing the host's game mode. (AI)
-- Smooth Netcode (Beta): a host setting in every Game Mode that switches the room between the new netcode with less lag and the original game's. (AI)
-- Combo Change After Vote: pick a new character and vehicle once the track is known, in every Game Mode. (Pulsar's, for Online TT; in every mode: AI)
+- Combo Change After Vote: pick a new character and vehicle once the track is known, in Online TT. (Pulsar's)
 - Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
 - Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
 
@@ -34,6 +33,7 @@ CTGP Revolution Classic and Luminous Redux
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
 - Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (AI, modeled on Retro Rewind's battles without teams)
+- Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors. (AI)
 - Balloons, battle points and team totals in your team's color. (AI)
 
 ### In-game updater
@@ -61,6 +61,7 @@ CTGP Revolution Classic and Luminous Redux
 ### Race HUD
 
 - Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
+- Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack; code: AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values. Can be turned off. (AI)
 - HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
 
@@ -86,6 +87,7 @@ CTGP Revolution Classic and Luminous Redux
 - Times not saving on track variants.
 - Crash when the random button picked a track with a variant.
 - Crash in the worldwide battle vote.
+- Crash as the online menu or a friend room loaded when the game had no memory left for its ghost list.
 - The voting screen showing only one player in Extended Teams battles.
 - The vote's arena select showing the character without a vehicle in Extended Teams battles.
 - A random crash while a menu showed a character on a vehicle.
