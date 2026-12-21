@@ -41,8 +41,8 @@ enum Context {
     //the host's Game Mode is a Mogi (no Host Always Wins or Mii Heads, which their own bits already carry): only so the start message's
     //sub-bubble can say so (ExpFroom), in netMgr.hostContext; UpdateContext doesn't copy it
     PULSAR_MOGI,
-    //the host turned Smooth Netcode off: the room plays with the game's own netcode (Network::IsSmoothNetcode). Only in netMgr.hostContext too. Off and
-    //not on, so that a host on an older beta, which doesn't send it, has what its room always had
+    //Betas 131-141's hosts: their Smooth Netcode was off (the room played with the game's netcode). Nothing reads it since 2026-12-21, when the
+    //netcode became always on again; kept so that no other meaning takes the bit those hosts may still set
     PULSAR_GAMENETCODE,
     PULSAR_CONTEXT_COUNT, //at most 16: a late joiner gets no more of the host's (DirectJoin/LateJoin.cpp, PAGE_CONTEXT)
 };

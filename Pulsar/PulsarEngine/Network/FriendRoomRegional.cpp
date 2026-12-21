@@ -102,7 +102,6 @@ static bool ConvertFriendRoomStateToRegional() {
         netMgr.curBlockingArrayIdx = 0;
         }
 }   
-    const u32 netcode = netMgr.hostContext & (1 << PULSAR_GAMENETCODE); //the host's Smooth Netcode goes along (the update clears it: still the globe's scene)
     system->context = 0;
     if(UI::ExtendedTeamManager::sInstance != nullptr) {
         UI::ExtendedTeamManager::sInstance->Reset();
@@ -110,7 +109,6 @@ static bool ConvertFriendRoomStateToRegional() {
     }
 
     system->UpdateContext();
-    netMgr.hostContext = netcode;
     controller->StartMatching();
     return true;
 }

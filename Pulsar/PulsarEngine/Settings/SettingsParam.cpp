@@ -16,10 +16,10 @@ const u8 Params::pageOrder[Params::shownPageCount] ={
 };
 
 //A page shows maxRowCount (8) rows at full size, radios and scrollers in any mix (8 radios, 8 scrollers, 5 + 3...); more rows are made
-//smaller (the host page's 10 for KO). Radios fill the rows from the top, scrollers sit under them with scroller 0 at the bottom; hidden radios
+//smaller. Radios fill the rows from the top, scrollers sit under them with scroller 0 at the bottom; hidden radios
 //leave no gap (IsRadioHidden)
 u8 Params::radioCount[Params::pageCount] ={
-    0, 8, 9, 0, 0, 6, 1, //menu (not shown), race (Pack Music and the old Speedometer hidden), host, OTT (not shown), KO (not shown), menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
+    0, 8, 8, 0, 0, 6, 1, //menu (not shown), race (Pack Music and the old Speedometer hidden), host, OTT (not shown), KO (not shown), menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
     0 //user pages: Extended Teams' old page
 };
 u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 0, 3, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
@@ -33,8 +33,8 @@ u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //fi
     { 2, 2, 0, 2, 0, 3, 2, 2, 0 },
     //Host: Host Always Wins, Battle Type (Balloon, Coin; in Host KO's old place), Mii Heads, Force 1v1 Final (in the old Tracks setting's
     //byte), Extended Teams, Worldwide Type (Normal, Online TT; in Game Mode's old radio), the Online TT page's Combo Change After Vote
-    //and Player and Position Sounds, and Smooth Netcode
-    { 2, 2, 2, 2, 2, 2, 2, 2, 2 },
+    //and Player and Position Sounds (the 9th place was Smooth Netcode's, Betas 131-141)
+    { 2, 2, 2, 2, 2, 2, 2, 2, 0 },
     { 0, 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT, not shown
     { 0, 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
     { 2, 2, 2, 3, 2, 0, 0, 0, 0 }, //Menu2, then Name Line (team or region color); BRSAR Patching is automatic since Beta 98
@@ -56,8 +56,6 @@ static const RadioOrder radioOrders[] ={
     { SETTINGSTYPE_HOST, SETTINGHOST_RADIO_BATTLE, { HOSTBATTLE_BALLOON, HOSTBATTLE_COIN } },
     //HUD Colors: Disabled then Enabled, as the other on/off rows, while Enabled keeps the 0 that files from before have
     { SETTINGSTYPE_HUDCOLOR, SETTINGHUDCOLOR_RADIO_SWITCH, { HUDCOLORS_DISABLED, HUDCOLORS_ENABLED } },
-    //Smooth Netcode: the same
-    { SETTINGSTYPE_HOST, SETTINGHOST_RADIO_NETCODE, { HOSTNETCODE_GAME, HOSTNETCODE_SMOOTH } },
 };
 
 static const u8* GetRadioOrder(u32 page, u32 row) {
@@ -93,11 +91,10 @@ static const RowOrder rowOrders[] ={
       SETTINGRACE_RADIO_BATTLE, SETTINGRACE_RADIO_INPUT, SETTINGRACE_SCROLL_SPEEDOMETER, SETTINGRACE_SCROLL_SOM } },
     //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
     //and Combo Change After Vote for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide
-    //Type for Worldwide), then the others, Smooth Netcode last but Races Per GP
-    { SETTINGSTYPE_HOST, 13, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_RADIO_KOFINAL,
+    //Type for Worldwide), then the others, Races Per GP last
+    { SETTINGSTYPE_HOST, 12, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_RADIO_KOFINAL,
       SETTINGHOST_SCROLL_RACESPERKO, SETTINGHOST_SCROLL_KOPERRACE, SETTINGHOST_RADIO_BATTLE, SETTINGHOST_RADIO_WORLDWIDE,
-      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS,
-      SETTINGHOST_RADIO_NETCODE, SETTINGHOST_SCROLL_GP_RACES } },
+      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_SCROLL_GP_RACES } },
 };
 
 u32 Params::GetRowOrderCount(u32 page) {
@@ -138,7 +135,6 @@ static const GroupSwitch groupSwitches[] ={
     { SETTINGSTYPE_HOST, 5, SETTINGHOST_SCROLL_GAMEMODE, everyRoomMode },
     //Worldwide's Normal or Online TT
     { SETTINGSTYPE_HOST, 6, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_WORLDWIDE },
-    //Smooth Netcode is in no group: it shows in every mode, as the user asked (2026-12-20)
 };
 struct GroupRow {
     u8 page;
