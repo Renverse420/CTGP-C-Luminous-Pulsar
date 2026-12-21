@@ -8,7 +8,8 @@
 
 namespace Pulsar {
 namespace UI {
-u32 CtrlRaceSpeedo::Count() {
+//how many speedometers the race HUD has: the local player's, a watched ghost's or a spectator's view; none with 2 or more local players
+static u32 GetSpeedoCount() {
     const RacedataScenario& scenario = Racedata::sInstance->racesScenario;
     if (scenario.localPlayerCount > 1) return 0;
     u32 localPlayerCount = scenario.localPlayerCount;
@@ -21,6 +22,10 @@ u32 CtrlRaceSpeedo::Count() {
 static u8 GetSpeedoSetting() {
     return Settings::Params::GetValidScrollerValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER - Settings::Params::maxRadioCount,
         Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SPEEDOMETER));
+}
+u32 CtrlRaceSpeedo::Count() {
+    const u32 count = GetSpeedoCount();
+    return count == 1 && GetSpeedoSetting() == RACESETTING_SOM_KAZUKI ? 0 : count; //Kazuki's is CtrlRaceSpeedoKazuki (end of this file)
 }
 void CtrlRaceSpeedo::Create(Page& page, u32 index, u32 count) {
     const u8 setting = GetSpeedoSetting();
@@ -506,6 +511,58 @@ void CtrlRaceSpeedo::Animate(const SpeedArg* args) {
         if(args != nullptr) frame = static_cast<float>(args->values[i]);
         group.PlayAnimationAtFrameAndDisable(0, frame);
     }
+}
+
+//Kazuki's speedometer: one control for the one player, as CtrlRaceSpeedo would have it
+u32 CtrlRaceSpeedoKazuki::Count() {
+    return GetSpeedoCount() == 1 && GetSpeedoSetting() == RACESETTING_SOM_KAZUKI ? 1 : 0;
+}
+void CtrlRaceSpeedoKazuki::Create(Page& page, u32 index, u32 count) {
+    for(u32 i = 0; i < count; ++i) {
+        CtrlRaceSpeedoKazuki* som = new(CtrlRaceSpeedoKazuki);
+        page.AddControl(index + i, *som, 0);
+        som->Load(i);
+    }
+}
+static CustomCtrlBuilder SOMKAZUKI(CtrlRaceSpeedoKazuki::Count, CtrlRaceSpeedoKazuki::Create);
+
+void CtrlRaceSpeedoKazuki::Load(u8 id) {
+    this->hudSlotId = id;
+    ControlLoader loader(this);
+    const char* anims[] ={ nullptr, nullptr };
+    loader.Load(UI::raceFolder, "speedometer", "CtrlSpeedometer_1_0", anims); //speedometer.brctr on speedometer_layout.brlyt
+}
+
+void CtrlRaceSpeedoKazuki::Init() {
+    LayoutUIControl::Init();
+}
+
+//the speed as the other speedometers show it (Speedometer Decimals, the kart's speed up to its limit), in the circled numbers
+void CtrlRaceSpeedoKazuki::OnUpdate() {
+    this->UpdatePausePosition();
+    const u8 digits = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_SOM);
+    const Kart::Pointers& pointers = Kart::Manager::sInstance->players[this->GetPlayerId()]->pointers;
+    const Kart::Physics* physics = pointers.kartBody->kartPhysicsHolder->physics;
+    Vec3 sum;
+    MTX::PSVECAdd(&physics->engineSpeed, &physics->speed2, &sum);
+    MTX::PSVECAdd(&physics->speed3, &sum, &sum);
+    float speed = MTX::PSVECMag(&sum);
+    const float speedCap = pointers.kartMovement->hardSpeedLimit;
+    if(speed > speedCap) speed = speedCap;
+
+    u32 decimals;
+    if(digits == 0) decimals = 1;
+    else if(digits == 1) decimals = 2;
+    else if(digits == 2) decimals = 3;
+    else decimals = 0;
+    u32 chars[7];
+    const u32 count = GetSpeedChars(static_cast<u32>(speed * 1000.0f), decimals, chars);
+    wchar_t text[8];
+    for(u32 i = 0; i < count; ++i) text[i] = chars[i] == DOT_FRAME ? 0x246B : static_cast<wchar_t>(0x2460 + chars[i]);
+    text[count] = 0;
+    Text::Info info;
+    info.strings[0] = text;
+    this->SetMessage(BMG_TEXT, &info);
 }
 }//namespace UI
 }//namespace Pulsar
