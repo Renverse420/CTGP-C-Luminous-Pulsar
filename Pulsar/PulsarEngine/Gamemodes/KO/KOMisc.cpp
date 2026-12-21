@@ -12,6 +12,7 @@
 #include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <MarioKartWii/Kart/KartManager.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <Network/PulSELECT.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KORaceEndPage.hpp>
 #include <Gamemodes/KO/KOWinnerPage.hpp>
@@ -194,7 +195,7 @@ static void PatchAidsBeforeSELECTStageMgrSetup(Pages::SELECTStageMgr& stageMgr) 
     }
 
     stageMgr.SetModeTypes();
-
+    Network::KeepGPEngineClass(stageMgr); //in every mode: the engine class of a console that came into a GP late (Network/PulSELECT.cpp)
 }
 kmCall(0x80650494, PatchAidsBeforeSELECTStageMgrSetup);
 

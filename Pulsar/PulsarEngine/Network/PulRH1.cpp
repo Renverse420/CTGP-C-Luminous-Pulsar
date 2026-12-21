@@ -101,6 +101,24 @@ CourseId ReturnCorrectId(const RKNet::RH1Handler& rh1Handler) {
 }
 kmBranch(0x80664560, ReturnCorrectId);
 
+//The engine class of the race under way, for a console that comes in to watch it (Pages::GlobeSearch::PrepareLiveView: a worldwide's, and a
+//friend room's late join). The game takes it from the first race header whose track is one of its own (66 at most), so never in a race on a
+//custom track, whose headers carry a PulsarId (AfterRH1Reception): the live view then kept the 100cc of Racedata::ResetScenarios, and a late
+//join's races after it too (PulSELECT.cpp's SetModeTypes). The host's header first, then any other one with a track, as ReturnCorrectId finds it
+static u8 GetEngineClass(const RKNet::RH1Handler& rh1Handler) {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const u8 hostAid = controller->subs[controller->currentSub].hostAid;
+    for(int i = -1; i < 12; ++i) {
+        const u32 aid = i < 0 ? hostAid : static_cast<u32>(i);
+        if(aid >= 12) continue;
+        const RKNet::RH1Data& cur = rh1Handler.rh1Data[aid];
+        const CourseId curTrack = cur.trackId;
+        if(curTrack != 0xFFFFFFFF && (curTrack <= 0x42 || curTrack > 0xff) && cur.timer != 0 && cur.engineClass != 0) return cur.engineClass;
+    }
+    return 0;
+}
+kmBranch(0x80664a3c, GetEngineClass);
+
 const u8* GetRH1aidArray(const RKNet::RH1Handler& rh1) {
     for(int i = 0; i < 12; ++i) {
         const RKNet::RH1Data& cur = rh1.rh1Data[i];
