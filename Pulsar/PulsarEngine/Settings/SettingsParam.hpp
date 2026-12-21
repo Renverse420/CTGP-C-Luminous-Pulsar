@@ -502,6 +502,7 @@ enum RaceSettingSOM {
     RACESETTING_SOM_LEFT = 0x3, //Pulsar Left
     RACESETTING_SOM_RIGHT = 0x4, //Pulsar Right
     RACESETTING_SOM_SP = 0x5, //mkw-sp's place, under the timer (2026-12-16): the Pulsar Right look there
+    RACESETTING_SOM_KAZUKI = 0x6, //Kazuki's speedometer (2026-12-21): bottom right, the game's 3D digits (CtrlRaceSpeedoKazuki)
     RACESETTING_SOM_COUNT
 };
 

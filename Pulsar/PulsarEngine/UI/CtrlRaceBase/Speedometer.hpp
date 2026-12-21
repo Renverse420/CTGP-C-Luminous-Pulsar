@@ -87,6 +87,20 @@ private:
     nw4r::lyt::Pane* kmhPane;
     nw4r::lyt::Pane* digitPanes[7];
 };
+
+//Kazuki's speedometer (the Speedometer setting's Kazuki, 2026-12-21): his layout and control as another pack's RaceAssets.szs has them
+//(game_image/blyt/speedometer_layout.brlyt, ctrl/speedometer.brctr, timg/speedometer_kmh.tpl) and his way of showing the speed: one line of
+//text in the layout's text pane, its digits written as the circled numbers U+2460-U+2469 and the dot as U+246B, which the game's
+//kart_kanji_font draws as 3D digits
+class CtrlRaceSpeedoKazuki : public CtrlRaceBase {
+public:
+    void Init() override;
+    void OnUpdate() override;
+    static u32 Count();
+    static void Create(Page& page, u32 index, u32 count);
+private:
+    void Load(u8 id);
+};
 }//namespace UI
 }//namespace Pulsar
 
