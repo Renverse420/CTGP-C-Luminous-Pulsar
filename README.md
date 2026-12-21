@@ -49,6 +49,7 @@ CTGP Revolution Classic and Luminous Redux
 - Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution, and it has the same save file choices. (AI; saving on the SD card ported from Retro Rewind)
 - A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it. (AI)
 - A screen in the pack's look. (AI)
+- A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. (AI)
 
 ### Time Trials
 
@@ -92,6 +93,7 @@ CTGP Revolution Classic and Luminous Redux
 - Combo Change After Vote doing nothing outside Online TT, and holding up the whole room when a console had two players.
 - No way to change combos in Online TT while Combo Change After Vote is off.
 - Crash at the start of online races on real consoles.
+- Players who joined a room's races halfway racing at 100cc for the rest of the Grand Prix.
 - Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
 - Speedometer Decimals going back to 0.
 - The battle score overlapping with the MKW-SP speedometer.
