@@ -92,11 +92,11 @@ static const RowOrder rowOrders[] ={
     { SETTINGSTYPE_RACE, 8, { SETTINGRACE_RADIO_FASTMENUS, SETTINGRACE_RADIO_DISABLEMUSIC, SETTINGRACE_RADIO_MII, SETTINGRACE_RADIO_SPEEDUP,
       SETTINGRACE_RADIO_BATTLE, SETTINGRACE_RADIO_INPUT, SETTINGRACE_SCROLL_SPEEDOMETER, SETTINGRACE_SCROLL_SOM } },
     //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
-    //for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide Type for Worldwide), then
-    //the others, Combo Change After Vote and Smooth Netcode last but Races Per GP
-    { SETTINGSTYPE_HOST, 13, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_KOFINAL,
+    //and Combo Change After Vote for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide
+    //Type for Worldwide), then the others, Smooth Netcode last but Races Per GP
+    { SETTINGSTYPE_HOST, 13, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_RADIO_KOFINAL,
       SETTINGHOST_SCROLL_RACESPERKO, SETTINGHOST_SCROLL_KOPERRACE, SETTINGHOST_RADIO_BATTLE, SETTINGHOST_RADIO_WORLDWIDE,
-      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_RADIO_OTTCHANGECOMBO,
+      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS,
       SETTINGHOST_RADIO_NETCODE, SETTINGHOST_SCROLL_GP_RACES } },
 };
 
@@ -132,8 +132,9 @@ static const GroupSwitch groupSwitches[] ={
     //a Mogi and a battle turn Mii Heads off (Mgr::AreHostMiiHeadsAllowed)
     { SETTINGSTYPE_HOST, 3, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_NORMAL | 1 << HOSTGAMEMODE_OTT | 1 << HOSTGAMEMODE_KO },
     { SETTINGSTYPE_HOST, 4, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_BATTLE },
-    //Extended Teams, Combo Change After Vote and Races Per GP (Battle's too: hidden there for a moment on 2026-12-14, then back at the
-    //user's request)
+    //Extended Teams and Races Per GP (Battle's too: hidden there for a moment on 2026-12-14, then back at the user's request). Combo Change
+    //After Vote was in this group too until 2026-12-21; it is Online TT's (group 0) since (the user: "make change combo after vote only show
+    //up for online tt")
     { SETTINGSTYPE_HOST, 5, SETTINGHOST_SCROLL_GAMEMODE, everyRoomMode },
     //Worldwide's Normal or Online TT
     { SETTINGSTYPE_HOST, 6, SETTINGHOST_SCROLL_GAMEMODE, 1 << HOSTGAMEMODE_WORLDWIDE },
@@ -146,6 +147,7 @@ struct GroupRow {
 };
 static const GroupRow groupRows[] ={
     { SETTINGSTYPE_HOST, 0, SETTINGHOST_RADIO_OTTSOUNDS },
+    { SETTINGSTYPE_HOST, 0, SETTINGHOST_RADIO_OTTCHANGECOMBO },
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_RADIO_KOFINAL },
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_RACESPERKO },
     { SETTINGSTYPE_HOST, 1, SETTINGHOST_SCROLL_KOPERRACE },
@@ -153,7 +155,6 @@ static const GroupRow groupRows[] ={
     { SETTINGSTYPE_HOST, 3, SETTINGHOST_ALLOW_MIIHEADS },
     { SETTINGSTYPE_HOST, 4, SETTINGHOST_RADIO_BATTLE },
     { SETTINGSTYPE_HOST, 5, SETTINGHOST_RADIO_EXTENDEDTEAMS },
-    { SETTINGSTYPE_HOST, 5, SETTINGHOST_RADIO_OTTCHANGECOMBO },
     { SETTINGSTYPE_HOST, 5, SETTINGHOST_SCROLL_GP_RACES },
     { SETTINGSTYPE_HOST, 6, SETTINGHOST_RADIO_WORLDWIDE },
 };
