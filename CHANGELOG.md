@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-21: Luminous Redux Betas 137 and 138
+
+### Battles
+- **No team attack in Extended Teams battles** (Beta 137): teammates' items, bumps, POWs, lightning and Bloopers no longer hit each other, and a player's own items leave that player alone, as in the game's own team battles: the game's teammate checks now see the Extended Teams (`UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp`). Beta 39 had turned team attack on. Each console decides the hits on its own kart, so everyone in the room needs Beta 137: a player on an older beta still gets hit by teammates. The CPUs still aim at teammates; their items don't hurt.
+- **Every vehicle in its team's color** in Extended Teams battles (Beta 137): the red battle vehicles are repainted in the team's color as they load, the vote's preview too.
+- Fixed: the vote's arena select showed the character standing, without a vehicle, in Extended Teams battles (Beta 137).
+- Fixed: **a random crash while a menu showed a character on a vehicle** (Beta 138), reported from an Extended Teams battle room: a new vehicle archive freed the driver's on-vehicle animations while the driver still used them (`UI/FastMenus.cpp`).
+- Tested in Dolphin: offline battles with every team size, friend room battles with Change Combo and Combo Change After Vote, all four discs started. Not tested on a Wii, nor with older betas in the room.
+
 ## 2026-12-21: Luminous Redux Beta 136
 
 ### Luminous Launcher
