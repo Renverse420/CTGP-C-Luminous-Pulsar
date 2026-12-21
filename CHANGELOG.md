@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-21: Luminous Redux Betas 139 to 145
+
+### Battles
+- **Team rings around items in Extended Teams battles** (Beta 145): a teammate's banana, green shell or red shell has a ring in the team's color, as in the game's own team battles, and only the owner's teammates see it (`UI/ExtendedTeamSelect/ExtendedTeamBattle.cpp`). The red and blue teams have the game's own rings, every other color a copy of the red ring's shimmer recolored for it.
+- **Every team's score under the timer** in Extended Teams battles (Beta 145): each team's total in its color, with the game's dash between two teams, its colors fading from the left team's into the right team's. Smaller with more teams; from 6 teams on the row goes on to the left of the timer. Under the MKW-SP speedometer it sits under SPEED (`UI/ExtendedTeamSelect/ExtendedTeamTotals.cpp`).
+- Tested in Dolphin: offline battles with 2 to 12 teams in 16:9 and 4:3, with the MKW-SP speedometer, and a friend room battle with two consoles (PAL and JPN); all four discs started. Not tested on a Wii, nor with 2 to 4 players on one console. Betas 143 and 144 were zipped from the same code before the beta's changelog line was written, and were never announced.
+
+### Friend rooms
+- **Combo Change After Vote is for Online TT only again** (Beta 142): its host setting shows only under that Game Mode (`Gamemodes/OnlineTT/OnlineTT.cpp`).
+- **Smooth Netcode is always on again** (Beta 142), in every room and in worldwides; the host setting of Betas 131 to 141 is gone (`Network/RaceSendRate.cpp`, `Network/RemoteKarts.cpp`).
+
+### Race HUD
+- **New Speedometer option: Kazuki** (Beta 140), at the bottom right in the game's 3D digits; its number stays centered over KM/H (Beta 141). Its layout, KM/H texture and texts are pack assets (RaceAssets.szs), not in this repo (`UI/CtrlRaceBase/Speedometer.cpp`).
+
+### Fixes
+- Fixed: a rare crash as the online menu or a friend room loaded, when the game had no memory left for its staff ghost list (Beta 139, `Ghost/GhostManager.cpp`).
 ## 2026-12-21: Luminous Redux Betas 137 and 138
 
 ### Battles
