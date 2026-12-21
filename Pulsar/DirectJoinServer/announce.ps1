@@ -37,7 +37,8 @@ $packs = @{
         FirstWithPacks = 112 # the first whose code serves any /~update/ bundle, and whose games skip what their pack has (Get-Packing)
         FirstWithInstall = 129 # the first whose games, started by a launcher that installs (0.10.0), take the launcher's files too (PulsarEngine/Update/UpdateInstall.hpp)
         Xml = 'Riivolution/LuminousReduxBETA.xml' # the Riivolution XML in the zips: only an install can bring another one
-        Skip = '^(apps/LuminousLauncher|LuminousLauncher)/' # the Luminous Launcher, in the beta zips since Beta 128 (make-beta-zip.ps1): no game reads it from the disc
+        # the Luminous Launcher, in the beta zips since Beta 128 (make-beta-zip.ps1), and its channel's WADs, since Beta 134: no game reads them from the disc
+        Skip = '^(apps/LuminousLauncher|LuminousLauncher|wad/LuminousLauncher)/'
         # ...but from this beta on the games take it into an install when the launcher that runs may replace itself (0.11.0 on) and is older than the zip's:
         # its files right in those two folders, in a bundle of their own (Get-Own). Never what the launcher writes there itself (names with a dot in front,
         # the accepted terms): it takes no list that names one of those
