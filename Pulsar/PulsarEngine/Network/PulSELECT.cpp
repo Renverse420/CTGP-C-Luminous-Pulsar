@@ -2,6 +2,8 @@
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
+#include <MarioKartWii/UI/Section/SectionMgr.hpp>
+#include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Network/Network.hpp>
@@ -318,6 +320,32 @@ static void DecideCC(ExpSELECTHandler& handler) {
     else handler.toSendPacket.engineClass = 2; //1 100, 2 150, 3 mirror
 }
 kmCall(0x80661404, DecideCC);
+
+//The race's engine class in a friend room's VS GP. The game keeps the one of the GP's first vote (SectionParams' onlineParams.engineClass,
+//stored by Pages::SELECTStageMgr::SetModeTypes) and gives every later race of the GP that one, not the vote's. A console that came into the
+//GP after its start (the late join, DirectJoin/LateJoin.hpp) has none kept (LateJoin's ApplyVoteState empties the online params), and its
+//races went with what the live view's set-up had left in the race's settings: 100cc (Racedata::ResetScenarios), to the GP's end. Players
+//saw it (2026-12-21, the user: "according to players it's 100cc", "it changes when a player joins mid race"). Such a console takes the
+//engine class of the vote it is in, which is the host's (a guest copies it before its vote counts as prepared), and keeps it for the GP
+static bool IsSELECTEngineClass(u32 engineClass) { return engineClass >= 1 && engineClass <= 3; } //1 100cc, 2 150cc, 3 mirror
+
+void KeepGPEngineClass(Pages::SELECTStageMgr& page) { //right after the game's SetModeTypes (KO/KOMisc.cpp's call of it, 80650494)
+    const SectionMgr* sectionMgr = SectionMgr::sInstance;
+    const SectionId section = sectionMgr->curSection->sectionId;
+    if (section != SECTION_P1_WIFI_FROOM_VS_VOTING && section != SECTION_P1_WIFI_FROOM_TEAMVS_VOTING
+        && section != SECTION_P2_WIFI_FROOM_VS_VOTING && section != SECTION_P2_WIFI_FROOM_TEAMVS_VOTING) return; //the votes the game keeps it for
+    OnlineParams& online = sectionMgr->sectionParams->onlineParams;
+    if (online.currentRaceNumber <= 0 || IsSELECTEngineClass(online.engineClass)) return;
+    const ExpSELECTHandler& handler = ExpSELECTHandler::Get();
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    u32 engineClass = handler.toSendPacket.engineClass;
+    if (!IsSELECTEngineClass(engineClass)) engineClass = handler.receivedPackets[controller->subs[controller->currentSub].hostAid].engineClass;
+    if (!IsSELECTEngineClass(engineClass) && System::sInstance->IsContext(PULSAR_CT)) engineClass = 2; //the pack's rule (DecideCC)
+    if (!IsSELECTEngineClass(engineClass)) return;
+    OS::Report("Late join: the GP's engine class is the vote's, %d\n", engineClass);
+    online.engineClass = engineClass;
+    page.engineClass = engineClass;
+}
 
 
 void* Get() {

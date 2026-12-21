@@ -5,8 +5,16 @@
 #include <kamek.hpp>
 #include <MarioKartWii/RKNet/Select.hpp>
 #include <Network/Network.hpp>
+
+namespace Pages {
+class SELECTStageMgr;
+}
+
 namespace Pulsar {
 namespace Network {
+
+//A friend room's VS vote, right after the game's SetModeTypes: a console that came into the GP late takes the room's engine class
+void KeepGPEngineClass(Pages::SELECTStageMgr& page);
 
 #define GetRecvPulSELECTPacket(addr) \
 asmFunc GetRecvPulSELECTPacket##addr(){ \
