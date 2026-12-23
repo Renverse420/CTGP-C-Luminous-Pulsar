@@ -197,11 +197,14 @@ kmWrite24(0x808A9FF3, 'PUL');
 //kmCall(0x807ba598, AccurateItemRoulette);
 
 //Deflicker by Toadette Hack Fan and Optllizer
+//The instruction is written only when it changes: WiiCompiled (the game compiled for PC) stops the game at any write into the game's code,
+//and this runs at every race load
 void DeFlicker() {
-Blurry = 0x41820040;
+u32 wanted = 0x41820040;
 if(Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_FLICKER) == MENUSETTING2_FLICKER_ENABLED) {
-Blurry = 0x48000040;
+wanted = 0x48000040;
 }
+if(Blurry != wanted) Blurry = wanted;
 }
 static RaceLoadHook Deflick(DeFlicker);
 
