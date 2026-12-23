@@ -56,8 +56,9 @@ public:
     PageId nextPageId; //when you press a button
     u8 menuState;
 
-    //the Event Table (friend rooms): its hint and what SetEventTableUp hides, the title, the bottom bar, the buttons and the 12 rows
-    static const u32 eventTableHiddenCount = 6 + 12;
+    //the Event Table (friend rooms): its hint and what SetEventTableUp hides, the title, the bottom bar, the buttons, the 12 rows and their
+    //arrows
+    static const u32 eventTableHiddenCount = 6 + 12 + 12;
     LayoutUIControl eventTableHint; //"Press Z (or -) for Event Table", above the bottom bar on the right
     u32 eventTableHintBmg;
     bool isEventTableUp;
@@ -66,6 +67,22 @@ private:
     //the settings button's description leaves the bottom bar with the cursor: the bar's own message comes back
     void ExtOnButtonDeselect(PushButton& button, u32 hudSlotId);
     PtmfHolder_2A<ExpVR, void, PushButton&, u32> onButtonDeselectHandler;
+
+    //Extended Teams after someone came in during the race (UI/ExtendedTeamSelect/VoteTeams.hpp): the host has an arrow beside each player
+    //to change their team, and everybody's rows follow
+public:
+    void SetTeamRow(u32 row, u32 playerId) { this->rowPlayers[row] = static_cast<u8>(playerId); } //VR::OnActivate is filling that row
+private:
+    void LoadTeamArrows();
+    void ShowTeamArrows();
+    void OnTeamArrowClick(PushButton& button, u32 hudSlotId);
+    void UpdateTeamRows();
+    void SetBottomMessage();
+    PtmfHolder_2A<ExpVR, void, PushButton&, u32> onTeamArrowClickHandler;
+    PushButton teamArrows[12]; //made only when hasTeamArrows
+    bool hasTeamArrows;
+    u8 rowPlayers[12]; //the player each row shows, 0xFF for none
+    u8 rowTeams[12]; //the team it was last colored for
 };
 
 class ExpCharacterSelect : public Pages::CharacterSelect {

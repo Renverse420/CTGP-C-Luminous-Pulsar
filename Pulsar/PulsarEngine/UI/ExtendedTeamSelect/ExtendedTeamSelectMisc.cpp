@@ -1,5 +1,6 @@
 #include <runtimeWrite.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <UI/EventTable/EventTable.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <Settings/Settings.hpp>
@@ -162,6 +163,7 @@ void VotingVRPage_SetControlState(Pages::VR *_this, u32 idx, u32 playerId, Team 
         u8 playerIdOnConsole = selectStageMgr->infos[playerId].hudSlotid;
 
         ExtendedTeamSelect::ChangeVRButtonColors(_this->vrControls[idx], ExtendedTeamManager::sInstance->GetPlayerTeamByAID(aid, playerIdOnConsole));
+        static_cast<ExpVR *>(_this)->SetTeamRow(idx, playerId);
     }
 }
 

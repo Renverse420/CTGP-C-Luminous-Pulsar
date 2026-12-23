@@ -107,6 +107,11 @@ void FillRaceHeader(Network::PulRH1& packet, u8 destAid);
 // knockout's count of who left, KO::Mgr)
 bool HasLeftRace(u8 aid);
 
+// Host, as a vote's screens are made: the consoles that came into the room since the last race loaded (a bit each; 0 if none did, at a
+// GP's first vote, and for a guest), and a team for each of their players who has none yet (UI/ExtendedTeamSelect/VoteTeams.hpp)
+u16 GetNewcomers();
+void GiveNewcomersTeamsNow();
+
 }  // namespace LateJoin
 }  // namespace DirectJoin
 }  // namespace Pulsar

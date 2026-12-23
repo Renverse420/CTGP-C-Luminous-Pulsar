@@ -320,8 +320,9 @@ static bool IsNewcomerKnown(u8 aid) {
 
 // Extended Teams. Host, every race frame: a console that came in gets a team for each of its players, which every console of the room
 // then learns from the host's race headers (the teams' pages). A returning player gets the team they had; anybody else the smallest
-// team in play. A player in the place of one who left (the same console number) keeps that one's team
-static void GiveNewcomersTeams(const RKNet::Controller& controller, const RKNet::ControllerSub& sub) {
+// team in play. A player in the place of one who left (the same console number) keeps that one's team.
+// isLastCall: without waiting for a newcomer's Miis (GiveNewcomersTeamsNow)
+static void GiveNewcomersTeams(const RKNet::ControllerSub& sub, bool isLastCall) {
     UI::ExtendedTeamManager* teams = UI::ExtendedTeamManager::sInstance;
     if (teams == nullptr) return;
     for (u8 aid = 0; aid < 12; ++aid) {
@@ -329,7 +330,7 @@ static void GiveNewcomersTeams(const RKNet::Controller& controller, const RKNet:
         const u8 players = sub.connectionUserDatas[aid].playersAtConsole;
         bool isMissing = false;
         for (u8 slot = 0; slot < players && slot < 2; ++slot) isMissing = isMissing || teams->GetPlayerTeamByAID(aid, slot) >= UI::TEAM_COUNT;
-        if (!isMissing || !IsNewcomerKnown(aid)) continue;
+        if (!isMissing || (!isLastCall && !IsNewcomerKnown(aid))) continue;
         for (u8 slot = 0; slot < players && slot < 2; ++slot) {
             if (teams->GetPlayerTeamByAID(aid, slot) < UI::TEAM_COUNT) continue;
             u32 team = UI::TEAM_COUNT;
@@ -356,6 +357,22 @@ static void GiveNewcomersTeams(const RKNet::Controller& controller, const RKNet:
             OS::Report("Late join: console %d's player %d is in team %d\n", aid, slot + 1, team);
         }
     }
+}
+
+u16 GetNewcomers() {
+    if (!IsRoomHost() || s_raceAids == 0) return 0;
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    const u32 raced = s_raceAids & ~static_cast<u32>(s_goneAids);
+    return static_cast<u16>(sub.availableAids & ~raced & ~(1 << sub.localAid) & 0xFFF);
+}
+
+// The vote shows everyone's team from its first frame. A console that came in just before the race's end may still be without one there
+// (the host waits for its Miis, to know a returning player): it gets the smallest team, which the host can change at that vote
+void GiveNewcomersTeamsNow() {
+    if (!IsRoomHost()) return;
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    GiveNewcomersTeams(controller->subs[controller->currentSub], true);
 }
 
 // The game's red and blue teams, the same way: red or blue for each player of a console that came in, the one with fewer players
@@ -488,7 +505,7 @@ static void TrackRace() {
     for (u32 aid = 0; aid < 12; ++aid) {
         if ((sub.availableAids & (1 << aid)) == 0) s_miiWait[aid] = 0;
     }
-    if (hasTeams) GiveNewcomersTeams(*controller, sub);
+    if (hasTeams) GiveNewcomersTeams(sub, false);
     else if (hasGameTeams) GiveNewcomersGameTeams(sub, *sectionMgr->sectionParams);
     // Open only once the room really reads so: it takes every console's vote, and a console on an older build never opens its own
     const bool isOpen = raceinfo->stage == RACESTAGE_RACE && !sub.matchingSuspended;
@@ -1386,6 +1403,7 @@ static void TrackSection() {
         s_phase = PHASE_ROOM;
         if (!IsLiveViewSection(id)) {
             ClearPoints();  // the room's races are over, or the room is
+            s_raceAids = 0;  // nobody is a newcomer at the next GP's first vote (GetNewcomers)
             s_spectating = false;
             s_restorePoints = false;
             s_cameLate = false;

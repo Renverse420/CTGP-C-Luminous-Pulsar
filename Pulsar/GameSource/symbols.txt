@@ -2516,6 +2516,7 @@ BeforeEntranceAnimations__Q25Pages4VoteFv = 0x806433cc
 BeforeExitAnimations__Q25Pages4VoteFv = 0x80643e98
 GetNextPage__Q25Pages4VoteCFv = 0x80643f18
 FillVoteControl__Q25Pages4VoteFUi = 0x80643f8c
+FillVotesCounter__Q25Pages4VoteFv = 0x80644430
 
 OnButtonClick__Q25Pages2VRFR10PushButtonUi = 0x8064ae6c
 HandleDeselect__18RadioButtonControlFUiUi = 0x80606434

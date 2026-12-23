@@ -4,6 +4,8 @@
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <UI/EventTable/EventTable.hpp>
+#include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <UI/ExtendedTeamSelect/VoteTeams.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/OnlineTT/OnlineTT.hpp>
@@ -27,7 +29,16 @@ static const float eventTableHintScale43 = 0.4f;
 //hint at its brctr's z 0 (the user found it missing, 2026-12-11). The game's Back button, in that same tab, is at z 20 (Back.brctr)
 static const float eventTableHintZ = 20.0f;
 
-ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false) {
+//The team arrows (VoteTeams.hpp): the team select's (ExtendedTeamSelect.cpp), and the players' rows as far apart as there. The game has
+//them at 130 from the middle here, with no room for arrows between them in 4:3
+static const float teamRowX = 140.0f; //16:9
+static const float teamRowX43 = 170.0f;
+static const float teamRowShift = -5.0f; //a row's rating sticks out on its right: like this the arrows are in the middle between the columns
+static const float teamArrowZ = 20.0f; //in front of the rows' ends, which are at 0
+static const s32 firstTeamArrowId = 10; //the arrows' buttonIds, by row
+static const u32 teamArrowTextChars = 32;
+
+ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false), hasTeamArrows(false) {
     this->onRandomComboClick.subject = this;
     this->onRandomComboClick.ptmf = &ExpVR::RandomizeComboVR;
     this->onChangeComboClick.subject = this;
@@ -39,13 +50,18 @@ ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false
     this->onButtonSelectHandler.ptmf = &ExpVR::ExtOnButtonSelect;
     this->onButtonDeselectHandler.subject = this;
     this->onButtonDeselectHandler.ptmf = &ExpVR::ExtOnButtonDeselect;
+    this->onTeamArrowClickHandler.subject = this;
+    this->onTeamArrowClickHandler.ptmf = &ExpVR::OnTeamArrowClick;
+    for(u32 row = 0; row < 12; ++row) this->rowPlayers[row] = this->rowTeams[row] = 0xFF;
 }
 
 kmWrite32(0x8064a61c, 0x60000000); //nop initControlGroup
 
 kmWrite24(0x808998b3, 'PUL'); //WifiMemberConfirmButton -> PULiMemberConfirmButton
 void ExpVR::OnInit() {
-    this->InitControlGroup(0x13);
+    VoteTeams::OnVoteStart();
+    this->hasTeamArrows = VoteTeams::CanChange();
+    this->InitControlGroup(this->hasTeamArrows ? 0x13 + 12 : 0x13);
     VR::OnInit();
 
     this->AddControl(0xF, this->randomComboButton, 0);
@@ -84,6 +100,8 @@ void ExpVR::OnInit() {
     this->eventTableHint.CalcPositions();
     this->eventTableHint.isHidden = true; //AfterControlUpdate shows it in a friend room's vote, with the text for the controller
 
+    if(this->hasTeamArrows) this->LoadTeamArrows();
+
     const Section* section = SectionMgr::sInstance->curSection;
     Pages::SELECTStageMgr* selectStageMgr = section->Get<Pages::SELECTStageMgr>();
     CountDown* timer = &selectStageMgr->countdown;
@@ -115,7 +133,10 @@ void ExpVR::OnInit() {
 //The Change Combo button: not for who is knocked out, nor in an Online TT whose combos change after the vote instead (with the host's Combo Change After Vote
 //on, and in every worldwide). Until Beta 133 no Online TT had it, so with that setting off nobody could change there at all
 void ExpVR::OnActivate() {
+    for(u32 row = 0; row < 12; ++row) this->rowPlayers[row] = this->rowTeams[row] = 0xFF;
     VR::OnActivate();
+    if(VoteTeams::AreOpen()) this->SetBottomMessage();
+    if(this->hasTeamArrows) this->ShowTeamArrows();
     const System* system = System::sInstance;
     const bool isKOd = system->IsContext(PULSAR_MODE_KO) && system->koMgr->isSpectating;
     const bool isHidden = isKOd || (system->IsContext(PULSAR_MODE_OTT) && OTT::IsComboOffered());
@@ -194,9 +215,79 @@ void ExpVR::ExtOnButtonSelect(PushButton& button, u32 hudSlotId) {
 //When the cursor leaves the settings button (for another button, or off them with the Wii Remote's pointer), the bottom bar gets back the
 //message VR::OnActivate gave it ("The next race is 150cc!" and such), which only the settings button's description replaces
 void ExpVR::ExtOnButtonDeselect(PushButton& button, u32 hudSlotId) {
-    if(button.buttonId != 5) return;
+    if(button.buttonId == 5) this->SetBottomMessage();
+}
+
+//The bottom bar's own message: the game's, or that the teams can be changed (VoteTeams.hpp)
+void ExpVR::SetBottomMessage() {
+    if(VoteTeams::AreOpen()) {
+        this->ctrlMenuBottomMessage.SetMessage(VoteTeams::CanChange() ? BMG_EXTENDEDTEAMS_VOTE_HOST : BMG_EXTENDEDTEAMS_VOTE_GUEST);
+        return;
+    }
     const Pages::SELECTStageMgr* stage = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
     if(stage != nullptr) this->ctrlMenuBottomMessage.SetMessage(stage->GetInstructionBmgId());
+}
+
+void ExpVR::LoadTeamArrows() {
+    const float rowX = SystemManager::sInstance->isWideScreen ? teamRowX : teamRowX43;
+    //without wrapping: with it, down from the last row's arrows went up to the first row's and never to OK, which isn't right below them (the
+    //game adds the square of the distance to the side)
+    this->manipulatorManager.SetDistanceFunc(2);
+    TextBoxChars chars(teamArrowTextChars);
+    for(u32 row = 0; row < 12; ++row) {
+        const bool isLeft = row % 2 == 0;
+        PositionAndScale& rowPlace = this->vrControls[row].positionAndscale[0];
+        rowPlace.position.x = (isLeft ? -rowX : rowX) + teamRowShift;
+        this->vrControls[row].CalcPositions();
+
+        PushButton& arrow = this->teamArrows[row];
+        this->AddControl(0x13 + row, arrow, 0);
+        char variant[16];
+        snprintf(variant, sizeof(variant), "player%d", row + 1);
+        arrow.Load(UI::buttonFolder, "ExpandedTeamPlayerArrow", variant, 1, 0, true); //OnActivate shows those of the rows with a player
+        arrow.buttonId = firstTeamArrowId + row;
+        arrow.SetOnClickHandler(this->onTeamArrowClickHandler, 0);
+        if(isLeft) arrow.layout.layout.rootPane->rotate.z = -180.0f;
+        PositionAndScale& arrowPlace = arrow.positionAndscale[0];
+        arrowPlace.position.y = rowPlace.position.y;
+        arrowPlace.position.z = teamArrowZ;
+        arrow.CalcPositions();
+        arrow.isHidden = true;
+    }
+}
+
+//The arrows of the rows with a player. The cursor starts on the newcomer's, not on OK: that shows who is new, and one press of A too many
+//doesn't leave the list, which there's no way back to
+void ExpVR::ShowTeamArrows() {
+    bool hasCursor = false;
+    for(u32 row = 0; row < 12; ++row) {
+        PushButton& arrow = this->teamArrows[row];
+        const bool isShown = this->rowPlayers[row] < 12;
+        arrow.isHidden = !isShown;
+        arrow.manipulator.inaccessible = !isShown;
+        arrow.SetPlayerBitfield(isShown ? 1 : 0);
+        if(!isShown || hasCursor || !VoteTeams::IsNewcomer(this->rowPlayers[row])) continue;
+        hasCursor = true;
+        arrow.SelectInitial(0);
+    }
+}
+
+void ExpVR::OnTeamArrowClick(PushButton& button, u32 hudSlotId) {
+    const u32 row = button.buttonId - firstTeamArrowId;
+    if(row < 12 && this->rowPlayers[row] < 12) VoteTeams::SetNextTeam(this->rowPlayers[row]);
+}
+
+//Each frame of a vote where the teams can change: the rows, and the host's arrows, take their player's team when it's a new one
+void ExpVR::UpdateTeamRows() {
+    if(!VoteTeams::AreOpen()) return;
+    for(u32 row = 0; row < 12; ++row) {
+        if(this->rowPlayers[row] >= 12) continue;
+        const ExtendedTeamID team = VoteTeams::GetTeam(this->rowPlayers[row]);
+        if(team == this->rowTeams[row]) continue;
+        this->rowTeams[row] = static_cast<u8>(team);
+        ExtendedTeamSelect::ChangeVRButtonColors(this->vrControls[row], team);
+        if(this->hasTeamArrows) ExtendedTeamSelect::ChangeArrowColor(this->teamArrows[row], team);
+    }
 }
 
 void ExpVR::RandomizeComboVR(PushButton& randomComboButton, u32 hudSlotId) {
@@ -220,6 +311,7 @@ static bool IsTopLayer(const Page& page) {
 //there's time left in the vote; the hint says which (L for the GameCube controller)
 void ExpVR::AfterControlUpdate() {
     VR::AfterControlUpdate();
+    this->UpdateTeamRows();
     const bool canOpen = !this->isEventTableUp && EventTablePage::IsAvailable() && !EventTablePage::IsClosingSoon();
     this->eventTableHint.isHidden = !canOpen;
     if(!canOpen) return;
@@ -238,7 +330,10 @@ void ExpVR::SetEventTableUp(bool isUp) {
     this->isEventTableUp = isUp;
     UIControl* controls[eventTableHiddenCount] ={ &this->ctrlMenuBackButton, &this->ctrlMenuBottomMessage, &this->okButton,
         &this->randomComboButton, &this->changeComboButton, &this->settingsButton };
-    for(u32 i = 0; i < 12; ++i) controls[6 + i] = &this->vrControls[i];
+    for(u32 i = 0; i < 12; ++i) {
+        controls[6 + i] = &this->vrControls[i];
+        controls[18 + i] = &this->teamArrows[i];
+    }
     for(u32 i = 0; i < eventTableHiddenCount; ++i) {
         if(isUp) {
             this->wereHiddenUnderEventTable[i] = controls[i]->isHidden;

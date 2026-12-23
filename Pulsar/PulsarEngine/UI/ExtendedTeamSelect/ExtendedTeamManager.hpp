@@ -143,6 +143,8 @@ public:
     void ResetPlayers();
 
     void VotePageSync();
+    void ForgetGonePlayers(); //the places of players whose console left the room, for a newcomer (SetTeamByAID)
+    static u32 GetPlayersAtConsole(const RKNet::ControllerSub &sub, u32 aid); //0 if it isn't in the room
     void ConfigureOfflineTeams();
     //the race's teams fit the regular team totals page (ExtendedTeamResultTotal: 2 to 6 teams, not too many players in one); else the
     //irregular one (a row a team) shows them. Asked by the page's choice (ExpGPVSLeaderboardUpdate::GetNextPage) and by the regular
