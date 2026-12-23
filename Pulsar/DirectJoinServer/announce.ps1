@@ -17,6 +17,11 @@
 # beta on it is as it is now, so that a game whose pack is that beta or newer skips it. A beta with another Loader.pul or another XML can't be downloaded by packs from before
 # it; they get the message alone, and the script says so
 #   announce.ps1 -Status             only says what the games are told now
+# The Luminous & Classic Launcher (PC) installs and updates the packs from GitHub releases (Renverse420/Luminous-Classic-Releases): once the games have the
+# message, the beta goes there too (..\.claude\tools\releases\publish_pack_release.py --auto: the full and Mini zips, and a "Beta A to Beta N" zip when
+# betas in between were never put there; nothing when it is there already). That upload takes minutes for a full zip.
+#   -NoRelease                       not on GitHub. Never from a test (another -Server, -Port, -KeyFolder or -BetaFolder). When the upload fails, the
+#                                    announcement stays out: the script says how to try again and ends with exit code 3
 # The key:
 #   announce.ps1 -NewKey             makes it, once. Never replaces one: the games out there only believe the key they know
 #   announce.ps1 -ShowKey            its public half, as PulsarEngine/Update/UpdateKey.hpp and djserver.py have it (-ShowKey -As Game, -As Server)
@@ -24,9 +29,11 @@
 # -Server, -Port, -KeyFolder, -BetaFolder are for tests
 param([int]$Number = -1, [string]$Name = '', [string]$Text = '', [switch]$Withdraw, [switch]$Status, [switch]$Yes, [switch]$NoFiles, [switch]$NewKey, [switch]$ShowKey, [string]$As = '',
     [string]$BackupKey = '', [string]$RestoreKey = '', [string]$Password = '', [string]$Server = 'server.renverse.xyz', [int]$Port = 47800, [string]$KeyFolder = '',
-    [string]$BetaFolder = '', [string]$Pack = '', [string]$Link = '')
+    [string]$BetaFolder = '', [string]$Pack = '', [string]$Link = '', [switch]$NoRelease)
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "$($_.Exception.Message)" -ForegroundColor Red; exit 1 } # only what went wrong, without PowerShell's own details
+# a test (rehearse_announce.ps1 and the like): nothing of it goes to GitHub. Read before the defaults below fill these in
+$testRun = $PSBoundParameters.ContainsKey('BetaFolder') -or $PSBoundParameters.ContainsKey('KeyFolder') -or $Server -ne 'server.renverse.xyz' -or $Port -ne 47800
 
 # ---- the packs: where each one's betas are, how they are named, its key, and its id on the room server (djserver.py's PACKS)
 $packs = @{
@@ -699,3 +706,34 @@ else {
     "Done: $packTitle's games older than $name show this message from their next start on."
 }
 if ($a.Content[0] -eq 0) { "But the server only keeps it until it is restarted: its djserver.service has no StateDirectory line (README.md, ""New betas"")." }
+
+# ---- the Luminous & Classic Launcher (PC): the announced beta goes to its GitHub releases too (see the top)
+function Find-Python { # a Python 3 to run the upload with
+    foreach ($candidate in @((Join-Path $env:LOCALAPPDATA 'Programs\Triforce\tools\python\python.exe'), 'py', 'python')) {
+        $command = Get-Command $candidate -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $command) { continue }
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $version = & $command.Source -c 'import sys; print(sys.version_info[0])' 2>$null } catch { $version = '' } finally { $ErrorActionPreference = $old }
+        if ("$version".Trim() -eq '3') { return $command.Source }
+    }
+    return $null
+}
+function Publish-LauncherRelease { # $true when it is on GitHub (or was already). Everything it says goes to the screen, so that only that is returned
+    if ($NoRelease) { Write-Host 'Not put on GitHub for the Luminous & Classic Launcher (-NoRelease).'; return $true }
+    $tool = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\.claude\tools\releases\publish_pack_release.py'))
+    $again = "python -I ""$tool"" --pack $($Pack.ToLowerInvariant()) --number $Number --auto"
+    if (-not (Test-Path -LiteralPath $tool)) { Write-Host "Not put on GitHub for the Luminous & Classic Launcher: $tool isn't there." -ForegroundColor Red; return $false }
+    $py = Find-Python
+    if (-not $py) { Write-Host "Not put on GitHub for the Luminous & Classic Launcher: no Python 3 here. With one: $again" -ForegroundColor Red; return $false }
+    $notes = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($notes, (@($lines | Where-Object { $_ -ne '---' }) -join "`n"), (New-Object Text.UTF8Encoding $false))
+        Write-Host ''; Write-Host 'For the Luminous & Classic Launcher (GitHub, Renverse420/Luminous-Classic-Releases):'
+        $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { & $py -I -u $tool --pack $Pack.ToLowerInvariant() --number $Number --auto --notes-file $notes | Out-Host; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+        if ($code -ne 0) { Write-Host "The games have the message, but putting the beta on GitHub failed (above). To try again: $again" -ForegroundColor Red; return $false }
+        return $true
+    }
+    finally { Remove-Item -LiteralPath $notes -ErrorAction SilentlyContinue }
+}
+if (-not $Withdraw -and -not $testRun) { if (-not (Publish-LauncherRelease)) { exit 3 } }

@@ -245,6 +245,11 @@ How it works:
   runs. A download that was cut off (Cancel, no connection, the game turned off) goes on where it stopped.
 - Since Beta 122 the game also has a list of what changed in every beta (the license page's Changelog button, and the one in Check for Updates). That is the pack's own
   `Binaries/Changelog.txt`, a plain text file, not the announcements: add an entry for each beta before it is zipped.
+- **The Luminous & Classic Launcher (PC)** installs and updates both packs from GitHub releases (`Renverse420/Luminous-Classic-Releases`). Once the games have the message,
+  `announce.ps1` puts the announced beta there too, with `.claude/tools/releases/publish_pack_release.py --auto`: its full and Mini zips, and a "Beta A to Beta N" zip made
+  from the two full zips when betas in between were never put there, so that launcher updates stay small. A full zip takes minutes to upload (it prints how far it is).
+  Nothing happens when the beta is on GitHub already or a newer one is, and nothing from a test (another `-Server`, `-Port`, `-KeyFolder` or `-BetaFolder`); `-NoRelease`
+  leaves it out. It signs in with GitHub Desktop's git. When the upload fails, the announcement stays out: the script says how to try again and ends with exit code 3.
 
 ## Good to know
 
