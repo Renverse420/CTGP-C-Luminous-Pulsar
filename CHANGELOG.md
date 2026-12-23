@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-23: Luminous Redux Beta 150
+
+### Friend rooms
+- **The host can change the room table's names and scores** (Beta 150): after a Grand Prix, Up from Back goes into the table on the host's console. A on a name opens a keyboard (QWERTY, small and capital letters, signs, accented letters; up to 16 letters), A on a score the number pad (0 to 999). Totals, places and teams follow by themselves (`UI/EventTable/EventTable.cpp`, `UI/EventTable/KeyboardPage.cpp`).
+- **Everyone in the room gets the changes**, in their table, its QR code and the saved picture, which is written again over the same file. The host's room packets carry them one player at a time, over and over, so a lost packet or a player who comes later doesn't matter (`Network/PulROOM.cpp`, `UI/EventTable/RoomTable.cpp`). Someone on an older beta keeps the unchanged table.
+- A changed name stays with its player until the room is left, also in the next table; a changed score stays with its Grand Prix. Miis, VR and the Event Table during the votes are not touched.
+- Fixed: without Extended Teams, the QR code's table put players whose names start alike into made-up teams (since Beta 70).
+- The texts are pack assets (RaceAssets.szs), not in this repo.
+- Tested in Dolphin on all four discs, in 16:9 and 4:3, with a GameCube controller, a Wii Remote (also its pointer), a Nunchuk and a Classic Controller; friend rooms with up to four consoles, with 13 players, Extended Teams, lost packets, a late joiner and a Beta 149 guest: every console on Beta 150 had the same table after each Grand Prix. Not tested on a console or on Retro WFC.
+
 ## 2026-12-23: Luminous Redux Beta 149
 
 ### Menus
