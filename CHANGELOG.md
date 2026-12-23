@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-22: Luminous Redux Betas 146 and 147
+
+### Friend rooms
+- **The host can change the teams after someone joined during a race** in Extended Teams rooms (Beta 147). At the vote after that race, the list of players has the team select's arrows for the host, with the cursor on the newcomer's; everyone sees each change live, and that vote lasts 60 seconds instead of 30. The vote after it is as before. In races and in battles, not in knockouts, where a newcomer only watches (`UI/ExtendedTeamSelect/VoteTeams.cpp`, `UI/ChangeCombo/ChangeCombo.cpp`).
+- Teams can be changed while that list is up: OK, Settings and Change Combo all lead on from it. A player who changes teams takes their points along. The teams travel in the packets the host's vote sends anyway (`Network/PulSELECT.cpp`): a player on an older beta keeps the 30 seconds and gets the new teams with the race.
+- Tested in Dolphin: Direct Connection rooms with three and four consoles, each of the four discs as the host, races and Balloon Battle, two players on a console, an older beta in the room, a player who quit and came back, a newcomer that dropped out; offline with 12 made-up players in 16:9 and 4:3. Not tested on a Wii, on Retro WFC, with the Wii Remote's pointer, or in Coin Runners.
+
+### Native PC version
+- The deflicker setting writes the game's instruction only when it changes (Beta 146): WiiCompiled, which compiles the game for PC, stops the game at any write into its code (`Race/MiscRace.cpp`).
+
 ## 2026-12-21: Luminous Redux Betas 139 to 145
 
 ### Battles
@@ -16,6 +26,7 @@
 
 ### Fixes
 - Fixed: a rare crash as the online menu or a friend room loaded, when the game had no memory left for its staff ghost list (Beta 139, `Ghost/GhostManager.cpp`).
+
 ## 2026-12-21: Luminous Redux Betas 137 and 138
 
 ### Battles
