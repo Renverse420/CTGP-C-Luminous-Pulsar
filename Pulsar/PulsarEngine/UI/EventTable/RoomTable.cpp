@@ -483,7 +483,10 @@ u32 MakeLink(char* dest, u32 size) {
             }
         }
     }
-    else for(u32 i = 0; i < count; ++i) link.PlayerLine(table->players[order[i]], columns);
+    else {
+        link.Ascii("-\n"); //one team without a name: without a team's line the site makes teams of its own out of names that start alike
+        for(u32 i = 0; i < count; ++i) link.PlayerLine(table->players[order[i]], columns);
+    }
     if(link.isFull) return 0;
     dest[link.length] = 0;
     return link.length;
