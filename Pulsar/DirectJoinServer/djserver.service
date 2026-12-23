@@ -4,7 +4,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 /opt/djserver/djserver.py --port 47800
+# --public-api: the worldwide list for anyone (the Luminous & Classic Launcher's Direct Connection tab), TCP 47802 open in the firewall
+ExecStart=/usr/bin/python3 /opt/djserver/djserver.py --port 47800 --public-api 0.0.0.0:47802
 Restart=always
 RestartSec=5
 DynamicUser=yes

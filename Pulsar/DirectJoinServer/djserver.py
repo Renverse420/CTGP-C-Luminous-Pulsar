@@ -117,6 +117,9 @@ answers JSON: {"updated", "rooms": [{"id": "DC-<room id>", "mode": "vs_666" (the
 is starting), "state" ("racing", else "voting", else "starting" when closed, else "open": from its host's ROSTER flags and "closed"),
 "since", "named" (whether its host sent who plays), "members": [{"name", "fc" ("1234-5678-9012" or ""), "rating" (or null)}]}],
 "searching": [{"mode", "players": [...as members], "unnamed": consoles looking alone that sent no names}]}. No room keys, no addresses.
+The public worldwide list (2026-12-21): --public-api (none unless given, e.g. 0.0.0.0:47802) answers the same GET /worldwide to anyone, for the
+Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second (burst 4) and 4 connections per address,
+questions of 8 KB at most, 429 when an address asks too often. Only that path; nothing else of the server is reachable through it.
 
 News: the newest beta, as the pack's maker announced it (announce.ps1). One UDP datagram per message, big-endian.
    0  u32 magic     'PULU' (0x50554C55)
@@ -1409,6 +1412,58 @@ class ApiServer:
             writer.close()
 
 
+class PublicApiServer:
+    """The worldwide list for anyone (the notes' "The public worldwide list"): ApiServer's report, cached and rate limited per address."""
+
+    CACHE_SECONDS = 2.0
+    HEAD_MAX = 8192
+
+    def __init__(self, server, clock=None, rate=2.0, burst=4.0, connections=4):
+        self.server = server
+        self.clock = clock or time.monotonic
+        self.limiter = RateLimiter(rate, burst)
+        self.connections = connections
+        self.open = {}
+        self.body = None
+        self.body_at = None
+
+    def report_body(self, now):
+        if self.body is None or now - self.body_at >= self.CACHE_SECONDS:
+            self.body = json.dumps(self.server.worldwide_report(now), ensure_ascii=False).encode("utf-8")
+            self.body_at = now
+        return self.body
+
+    async def handle(self, reader, writer):
+        peer = writer.get_extra_info("peername")
+        ip = peer[0] if peer else "?"
+        if self.open.get(ip, 0) >= self.connections:
+            writer.close()
+            return
+        self.open[ip] = self.open.get(ip, 0) + 1
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5.0)
+            if len(head) > self.HEAD_MAX:
+                return
+            now = self.clock()
+            words = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+            if not self.limiter.allow(ip, now):
+                body, status = b'{"error": "too many requests"}', "429 Too Many Requests"
+            elif len(words) >= 2 and words[0] == "GET" and words[1].split("?")[0] == "/worldwide":
+                body, status = self.report_body(now), "200 OK"
+            else:
+                body, status = b'{"error": "not found"}', "404 Not Found"
+            writer.write(("HTTP/1.1 %s\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: max-age=2\r\n"
+                          "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n" % (status, len(body))).encode("ascii") + body)
+            await asyncio.wait_for(writer.drain(), 5.0)
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError, OSError, ValueError):
+            pass
+        finally:
+            self.open[ip] -= 1
+            if self.open[ip] <= 0:
+                del self.open[ip]
+            writer.close()
+
+
 async def serve(args):
     loop = asyncio.get_running_loop()
     classic = args.classic or None  # CTGP Classic's announcements and files, in a folder of their own
@@ -1438,6 +1493,14 @@ async def serve(args):
             log.info("the worldwide API on %s (GET /worldwide)", args.api)
         except (OSError, ValueError) as error:
             log.warning("no worldwide API on %s: %s", args.api, error)
+    public = None
+    if args.public_api:
+        try:
+            public_host, public_port = args.public_api.rsplit(":", 1)
+            public = await asyncio.start_server(PublicApiServer(server).handle, public_host, int(public_port), limit=PublicApiServer.HEAD_MAX)
+            log.info("the public worldwide list on %s (GET /worldwide)", args.public_api)
+        except (OSError, ValueError) as error:
+            log.warning("no public worldwide list on %s: %s", args.public_api, error)
     for pack, (news, releases) in server.packs.items():
         current, release, tag = news.current, releases.current, pack_tag(pack)
         log.info("news%s: %s%s", tag, "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
@@ -1470,6 +1533,8 @@ async def serve(args):
             tcp.close()
         if api is not None:
             api.close()
+        if public is not None:
+            public.close()
 
 
 def main():
@@ -1479,6 +1544,8 @@ def main():
     parser.add_argument("--tcp-port", type=int, default=-1, help="TCP port for the releases' files (default: the same number as --port; 0: none)")
     parser.add_argument("--api", default="127.0.0.1:47801",
                         help="address:port of the worldwide API for the pack's Discord bot (default: 127.0.0.1:47801, this machine only; \"\": none)")
+    parser.add_argument("--public-api", default="",
+                        help="address:port of the public worldwide list for the launcher's Direct Connection tab (default: none; e.g. 0.0.0.0:47802)")
     parser.add_argument("--ttl", type=float, default=180.0, help="seconds a room is kept without a keep-alive")
     parser.add_argument("--max-rooms", type=int, default=20000, help="most rooms kept at once")
     parser.add_argument("--rate", type=float, default=20.0, help="packets a second allowed per address")

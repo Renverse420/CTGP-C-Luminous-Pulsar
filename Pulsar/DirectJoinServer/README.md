@@ -151,6 +151,9 @@ keys or addresses are in it.
 - The pack's Discord bot (lumbot, `/opt/lumbot` on the rented server) asks it at each check. It keeps one message per room in its
   channel, next to the Retro WFC rooms, and one message of who is searching. An rwfc.net outage leaves these messages alone.
 - It listens on this machine only (`--api 127.0.0.1:47801`, the default; `--api ""` turns it off). Don't open it in the firewall.
+- **The public list** (since 2026-12-21): `--public-api 0.0.0.0:47802` (in `djserver.service`) answers the same `GET /worldwide` to anyone, for the
+  Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second per address (4 at once), 4 connections per
+  address, and nothing else of the server (any other path: 404). TCP 47802 is open in the firewall for it. It shows what the Discord bots already post.
 - A room whose host plays an older beta shows its player count only.
 - Tests: `.claude/tools/autotest/test_djserver.py`, and the bot's own in `.claude/tools/lumbot` (its readme.txt).
 
