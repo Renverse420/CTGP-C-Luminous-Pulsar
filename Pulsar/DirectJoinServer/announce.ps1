@@ -7,6 +7,8 @@
 #   announce.ps1 -Number 93 -Text 'New cups\nFixed the item wheel'   without those questions; -Yes: without the last one too
 #   announce.ps1 -Withdraw           no message any more (until the next announcement)
 #   -NoFiles                         only the message: nobody can download the beta in the game
+#   -FilesOnly                       only the files of the beta that is announced, again (2026-12-21: when the server lost them, e.g. to its self-test's test
+#                                    release): the message stays as it is, nothing goes to GitHub. With -Number N -Yes (and -Text, which nobody sees)
 # What changed: up to 20 lines of 32 characters (since Beta 112: the games show 5 at a time, \p or a line --- begins the next 5); games from before Beta 112 (CTGP Classic: v5 Beta 14) get the first 5.
 #   -Link https://...                where the beta's zip is: for a beta that can't be downloaded in the game, the games from Beta 112 on show its QR code. Kept for the next
 #                                    announcements (link.txt next to the key); asked for when there is none and the beta can't be downloaded; -Link none: without
@@ -29,7 +31,7 @@
 # -Server, -Port, -KeyFolder, -BetaFolder are for tests
 param([int]$Number = -1, [string]$Name = '', [string]$Text = '', [switch]$Withdraw, [switch]$Status, [switch]$Yes, [switch]$NoFiles, [switch]$NewKey, [switch]$ShowKey, [string]$As = '',
     [string]$BackupKey = '', [string]$RestoreKey = '', [string]$Password = '', [string]$Server = 'server.renverse.xyz', [int]$Port = 47800, [string]$KeyFolder = '',
-    [string]$BetaFolder = '', [string]$Pack = '', [string]$Link = '', [switch]$NoRelease)
+    [string]$BetaFolder = '', [string]$Pack = '', [string]$Link = '', [switch]$NoRelease, [switch]$FilesOnly)
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "$($_.Exception.Message)" -ForegroundColor Red; exit 1 } # only what went wrong, without PowerShell's own details
 # a test (rehearse_announce.ps1 and the like): nothing of it goes to GitHub. Read before the defaults below fill these in
@@ -677,6 +679,7 @@ function Get-Announcement([uint32]$serial, [int]$format = 1) { # signed. Format 
     return , $b.ToArray()
 }
 if (-not $Withdraw -and ($release.Oldest -gt 0 -or $release.LauncherOldest -gt 0)) { [void](Send-Release $Number $name $release); 'The files are on the server.' }
+if ($FilesOnly) { "Only the files: what $packTitle's games are told is unchanged."; exit 0 }
 # The long one first (the games get it once the short one with its serial is there), then the short one. A refused serial (the last one was signed later than now: in the
 # same second, or with a wrong clock) gives the next try a later one
 $long = -not $Withdraw -and ($lines.Count -gt (Get-FirstPage $lines).Count -or $Link); $longTaken = $false
