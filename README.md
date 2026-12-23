@@ -73,7 +73,7 @@ CTGP Revolution Classic and Luminous Redux
 - CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
 - My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures and music change without a restart. (AI)
 - Your own menu files win over the pack's. (AI)
-- Settings in 3 pages: Menu & Race, Other, HUD Colors. (AI)
+- Settings in 3 tabs: Menu & Race, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). In CTGP Classic they are pages. (AI)
 - Cup select with 5 columns. (AI)
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
 - Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
