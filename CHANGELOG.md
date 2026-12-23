@@ -10,6 +10,12 @@
 ### Native PC version
 - The deflicker setting writes the game's instruction only when it changes (Beta 146): WiiCompiled, which compiles the game for PC, stops the game at any write into its code (`Race/MiscRace.cpp`).
 
+## 2026-12-21: Room server and announcements (`DirectJoinServer/`)
+
+- **A public list of the Direct Connection worldwides** for the PC launcher's Direct Connection tab: `djserver.py --public-api address:port` answers `GET /worldwide` to anyone with the list the Discord bot already gets, at most 2 seconds old, with a limit per address (2 questions a second, 4 connections). Nothing else of the server can be reached there. The pack's server has it on TCP 47802.
+- **An announced beta goes to GitHub too**: once the games have the message, `announce.ps1` puts the beta's zips into the [releases](https://github.com/Renverse420/Luminous-Classic-Releases) that the Luminous & Classic Launcher (PC) installs and updates both packs from. `-NoRelease` leaves that out. The upload script itself isn't in this repo.
+- `announce.ps1 -FilesOnly` sends the announced beta's files to the room server again, for when it has lost them. The message the games show stays as it is.
+
 ## 2026-12-21: Luminous Redux Betas 139 to 145
 
 ### Battles
