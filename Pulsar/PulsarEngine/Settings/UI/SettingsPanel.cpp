@@ -7,8 +7,13 @@
 #include <IO/MyStuff.hpp>
 #include <Update/UpdatePage.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/UI/ExpCupSelect.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
+#include <MarioKartWii/Archive/ArchiveMgr.hpp>
+#include <core/System/SystemManager.hpp>
+#include <core/nw4r/lyt/TextBox.hpp>
+#include <core/nw4r/lyt/Material.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -21,21 +26,47 @@ static bool IsVotingSection() {
         || (id >= SECTION_P2_WIFI_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING);
 }
 
-//the page a voting screen skips: host (with Extended Teams, Online TT and KO), which the room already started with
-static bool IsSkippedWhileVoting(u32 sheetIdx) {
-    return sheetIdx == Settings::SETTINGSTYPE_HOST;
+//a page's tab: its place in Settings::Params::pageOrder
+static u32 GetTab(u32 sheetIdx) {
+    u32 tab = 0;
+    while(tab < Settings::Params::shownPageCount - 1 && Settings::Params::pageOrder[tab] != sheetIdx) ++tab;
+    return tab;
 }
 
-//the page after sheetIdx (direction 1) or before it (-1) in the order the arrows go through them (Settings::Params::pageOrder), wrapping around
-static u32 GetSheetAfter(u32 sheetIdx, s32 direction) {
-    const u32 count = Settings::Params::shownPageCount;
-    u32 pos = 0;
-    while(pos < count - 1 && Settings::Params::pageOrder[pos] != sheetIdx) ++pos;
-    return Settings::Params::pageOrder[(pos + direction + count) % count];
+//every page but the host one, which only comes up as the start check (SettingsPanel::BeginStartCheck)
+static bool HasTabs(u32 sheetIdx) {
+    return sheetIdx != Settings::SETTINGSTYPE_HOST;
+}
+
+//a page's text in BMG_SETTINGS_PAGE's (firstBmg) or, one further, in BMG_SETTINGS_BOTTOM's
+static u32 GetPageBmg(u32 firstBmg, u32 sheetIdx) {
+    if(sheetIdx < Settings::Params::pulsarPageCount) return firstBmg + sheetIdx;
+    return firstBmg + BMG_USERSETTINGSOFFSET + sheetIdx - Settings::Params::pulsarPageCount;
 }
 
 //Characters a row's text boxes get (UI::TextBoxChars): the longest name, option or value is 26 long
 static const u32 rowTextChars = 48;
+
+static const int sheetFadeFrames = 8; //the rows of a tab that was just opened fade in
+
+//Where things are on the page, in the layouts' units: the screen is 608 wide and 456 high, with 0 in its middle. A wide screen stretches the
+//places and the frames, not the texts. A row has its name on the left, with room up to the options, which are on the right: 3 option buttons,
+//or the value with its arrows, as wide as the 3 of them. The brctrs have the options next to a name of 108 units (Beta 148 and before)
+static const float optionX = 25.0f; //the first one's middle
+static const float optionSpacing = 84.0f;
+static const float valueX = optionX + optionSpacing;
+static const float leftArrowX = 4.5f;
+static const float rightArrowX = 212.5f;
+static const float nameWidth43 = 270.0f; //in the row's text pane, which is 0.9 of the row's size: 243 units
+static const float nameWidth169 = 369.0f; //the same room on a wide screen
+static const float tabX = -191.0f;
+static const float tabSpacing = 162.0f;
+static const float tabY = 150.0f;
+static const float tabHintX = 242.0f;
+static const float cornerFrameX = 0.5f; //around the corner's text, in its layout
+static const float cornerFrameWidth = 120.0f;
+static const float cornerFrameHeight = 31.0f;
+static const float cornerFrameEdge = 2.0f;
 
 //SETTINGS PANEL
 SettingsPanel::SettingsPanel()
@@ -43,7 +74,7 @@ SettingsPanel::SettingsPanel()
     this->SetSheet(Settings::Params::pageOrder[0]); //Page 1: the menu page (index 0) is no longer shown
     this->isStartCheck = false;
     this->sheetBeforeStartCheck = this->sheetIdx;
-    externControlCount = 3;
+    externControlCount = 1; //the start check's Start
 
     //only create the rows the fullest sheet needs
     u32 radios = 0;
@@ -56,7 +87,7 @@ SettingsPanel::SettingsPanel()
     if(scrollers > Settings::Params::maxScrollerCount) scrollers = Settings::Params::maxScrollerCount;
     radioControlCount = radios;
     scrollerControlCount = scrollers;
-    internControlCount = radios + scrollers;
+    internControlCount = radios + scrollers + 2; //the tabs and their hint
     //and, of a row, only the option buttons its fullest sheet shows (an option button is a control of its own, about 30 KB of the menu's
     //memory): 18 buttons and not 8 rows of 5
     for(u32 row = 0; row < Settings::Params::maxRadioCount; ++row) {
@@ -72,12 +103,15 @@ SettingsPanel::SettingsPanel()
     }
     //RadioButtonControl's ctor leaves this unset but its dtor deletes it, so rows that never get loaded need it null (Load sets it for the others)
     for(int i = 0; i < Settings::Params::maxRadioCount; ++i) radioButtonControls[i].optionButtonsArray = nullptr;
+    tabs.optionButtonsArray = nullptr;
+    tabHintBmg = 0;
     for(int i = 0; i < Settings::Params::maxScrollerCount; ++i) hudOpenFrames[i] = 0;
     hudShownFrames = 0;
     areHUDRowsShown = false;
     groupRowsSheet = -1;
     for(int i = 0; i < Settings::Params::rowGroupCount; ++i) groupOpenFrames[i] = 0;
-    hasBackButton = false;
+    sheetFrames = sheetFadeFrames;
+    hasBackButton = true; //Save
     nextPageId = static_cast<PageId>(id);
     //titleBmg = BMG_SETTINGS_TITLE;
     activePlayerBitfield = 1;
@@ -124,11 +158,13 @@ SettingsPanel::SettingsPanel()
     onStartPressHandler.ptmf = &MenuInteractable::HandleStartPress;
 
     onButtonClickHandler.subject = this;
-    onButtonClickHandler.ptmf = &SettingsPanel::OnSaveButtonClick;
-    onRightButtonClickHandler.subject = this;
-    onRightButtonClickHandler.ptmf = &SettingsPanel::OnRightButtonClick;
-    onLeftButtonClickHandler.subject = this;
-    onLeftButtonClickHandler.ptmf = &SettingsPanel::OnLeftButtonClick;
+    onButtonClickHandler.ptmf = &SettingsPanel::OnStartButtonClick;
+    onCornerButtonClickHandler.subject = this;
+    onCornerButtonClickHandler.ptmf = &SettingsPanel::OnCornerButtonClick;
+    onTabClickHandler.subject = this;
+    onTabClickHandler.ptmf = &SettingsPanel::OnTabClick;
+    onTabChangeHandler.subject = this;
+    onTabChangeHandler.ptmf = &SettingsPanel::OnTabChange;
 
     this->controlsManipulatorManager.Init(1, false);
     this->SetManipulatorManager(controlsManipulatorManager);
@@ -143,6 +179,27 @@ SettingsPanel::~SettingsPanel() {
     //delete[] radioButtonControls;
     //delete[] upDownControls;
     //delete[] textUpDown;
+}
+
+//The corner shows the cursor on it as the other buttons do, with a frame (ShowCornerFrame): the game's Back has one too, below the screen. Its
+//black inside, which is drawn first and in front, leaves the pattern's edge
+static void PlaceCornerFrame(LayoutUIControl& corner) {
+    nw4r::lyt::Pane* inside = corner.layout.GetPaneByName("black_base");
+    nw4r::lyt::Pane* pattern = corner.layout.GetPaneByName("fuchi_pattern");
+    if(inside == nullptr || pattern == nullptr) return;
+    pattern->trans.x = cornerFrameX;
+    pattern->trans.y = 0.0f;
+    pattern->size.x = cornerFrameWidth;
+    pattern->size.z = cornerFrameHeight;
+    inside->trans.x = cornerFrameX;
+    inside->trans.y = cornerFrameHeight / 2.0f - cornerFrameEdge; //its place is its top
+    inside->size.x = cornerFrameWidth - 2.0f * cornerFrameEdge;
+    inside->size.z = cornerFrameHeight - 2.0f * cornerFrameEdge;
+}
+
+static void ShowCornerFrame(LayoutUIControl& corner, bool isShown) {
+    corner.SetPaneVisibility("black_base", isShown);
+    corner.SetPaneVisibility("fuchi_pattern", isShown);
 }
 
 void SettingsPanel::OnInit() {
@@ -165,16 +222,30 @@ void SettingsPanel::OnInit() {
     }
     MenuInteractable::OnInit();
     this->SetTransitionSound(0, 0);
+    //the corner is Save, so the D-pad gets there too: the other pages' Back only takes the pointer (and the B button)
+    this->backButton.manipulator.inaccessible = false;
+    this->controlsManipulatorManager.distanceFunc = &SettingsPanel::CalcCursorDistance;
+    PlaceCornerFrame(this->backButton);
 };
 
+//Where the D-pad takes the cursor: to the closest control that way, as in every menu, which has the corner under the last row. A new press up from
+//the tabs also goes to the corner, and down from there to the tabs; holding the D-pad ends at either
+int SettingsPanel::CalcCursorDistance(const ControlManipulator& subject, const ControlManipulator& other, Directions direction) {
+    const SettingsPanel* panel = ExpSection::GetSection()->GetPulPage<SettingsPanel>();
+    const ControlManipulator* tabs = &panel->tabs.manipulator;
+    const ControlManipulator* corner = &panel->backButton.manipulator;
+    const bool isRound = (direction == DIRECTION_UP && &subject == tabs && &other == corner) || (direction == DIRECTION_DOWN && &subject == corner && &other == tabs);
+    if(isRound && panel->controlsManipulatorManager.holders[0].info.framesOnCurControl == 0) return 1;
+    return subject.CalcDistanceNoWrapping(other, direction);
+}
+
+//the start check's Start
 UIControl* SettingsPanel::CreateExternalControl(u32 id) {
-    const char* variant = "SAVE";
-    if(id == 1) variant = "RIGHT";
-    else if(id == 2) variant = "LEFT";
     PushButton* button = new(PushButton);
     this->AddControl(this->controlCount++, *button, 0);
-    TextBoxChars chars(rowTextChars); //"Save", "Start", "Page 3" with an arrow
-    button->Load(UI::buttonFolder, "Settings", variant, this->activePlayerBitfield, 0, false);
+    TextBoxChars chars(rowTextChars);
+    button->Load(UI::buttonFolder, "Settings", "SAVE", this->activePlayerBitfield, 0, false);
+    button->SetMessage(BMG_START_CHECK_BUTTON);
     return button;
 };
 
@@ -202,6 +273,47 @@ static void SetRowUsableNow(Row& row, bool isUsable) {
     row.manipulator.enabledHudSlotsBitfield = row.localPlayerBitfield;
 }
 
+//Gives a row's name the room up to the options. Its text boxes (the name, its shadow and its flashes) grow to the right: from their left edge,
+//which stays, and from where the flash of a row the cursor comes to grows then too
+static void WidenRowName(LayoutUIControl& row) {
+    static const char* const textPanes[] ={ "text", "text_shadow", "text_light_01", "text_light_02" };
+    const float width = SystemManager::sInstance->isWideScreen == 1 ? nameWidth169 : nameWidth43;
+    for(u32 i = 0; i < sizeof(textPanes) / sizeof(textPanes[0]); ++i) {
+        nw4r::lyt::Pane* pane = row.layout.GetPaneByName(textPanes[i]);
+        if(pane == nullptr) continue;
+        pane->trans.x -= pane->size.x * (pane->origin % 3) / 2.0f; //origin % 3: 0 left, 1 center, 2 right
+        pane->origin -= pane->origin % 3;
+        pane->size.x = width;
+    }
+}
+
+//The tabs are a radio row without a name whose option buttons are wide copies of the rows' (UIAssets' PULSettingsTab), the chosen one being
+//the page shown. A UIAssets without them (a player's own in My Stuff, made from an older beta's) gives them the rows' buttons
+void SettingsPanel::LoadTabs() {
+    this->AddControl(this->controlCount++, this->tabs, 0);
+    const u32 count = Settings::Params::shownPageCount;
+    const bool hasLayout = ArchiveMgr::sInstance->GetFile(ARCHIVE_HOLDER_UI, "control/ctrl/PULSettingsTab.brctr") != nullptr;
+    char variantNames[Settings::Params::shownPageCount][12];
+    const char* variants[Settings::Params::shownPageCount + 1];
+    for(u32 i = 0; i < count; ++i) {
+        snprintf(variantNames[i], 12, "Row0Option%d", i); //both have these
+        variants[i] = variantNames[i];
+    }
+    variants[count] = nullptr;
+    this->tabs.Load(count, 0, UI::controlFolder, "RadioBase", "Row0", hasLayout ? "PULSettingsTab" : "RadioOption", variants, rowPlayerBitfield, 0, 0);
+    this->tabs.SetOnClickHandler(this->onTabClickHandler);
+    this->tabs.SetOnChangeHandler(this->onTabChangeHandler);
+    this->tabs.id = Settings::Params::maxRadioCount; //no row
+    this->tabs.SetPaneVisibility("pause_w_null", false); //the row's band, line and name: only the buttons show
+    for(u32 i = 0; i < count; ++i) {
+        LayoutUIControl& tab = this->tabs.optionButtonsArray[i];
+        tab.positionAndscale[0].position.x = tabX + tabSpacing * i;
+        tab.SetMessage(GetPageBmg(BMG_SETTINGS_PAGE, Settings::Params::pageOrder[i]));
+    }
+    this->tabs.positionAndscale[0].position.y = tabY;
+    this->tabs.CalcPositions();
+}
+
 UIControl* SettingsPanel::CreateControl(u32 id) {
     //A row's texts are a setting's name, an option's or a value's: the longest is 26 characters ("Player and Position Sounds"). A radio
     //row has about 30 text boxes and a scroller row 12: at the usual 147 characters the panel took 2.3 MB of the online menu's memory
@@ -224,6 +336,8 @@ UIControl* SettingsPanel::CreateControl(u32 id) {
         radioButtonControl.SetOnClickHandler(this->onRadioButtonClickHandler);
         radioButtonControl.SetOnChangeHandler(this->onRadioButtonChangeHandler);
         radioButtonControl.id = id;
+        WidenRowName(radioButtonControl);
+        for(u32 i = 0; i < options; ++i) radioButtonControl.optionButtonsArray[i].positionAndscale[0].position.x = optionX + optionSpacing * i;
 
     }
     else if(id < this->radioControlCount + this->scrollerControlCount) {
@@ -245,29 +359,80 @@ UIControl* SettingsPanel::CreateControl(u32 id) {
         TextUpDownValueControl& valueControl = this->textUpDown[id];
         valueControl.Load(UI::controlFolder, "UpDownValue", "Value", "UpDownText", "Text");
         valueControl.SetOnTextChangeHandler(this->onTextChangeHandler);
+        WidenRowName(upDownControl);
+        valueControl.positionAndscale[0].position.x = valueX;
+        upDownControl.arrowButtons[0].positionAndscale[0].position.x = rightArrowX; //as Load takes them: right, left
+        upDownControl.arrowButtons[1].positionAndscale[0].position.x = leftArrowX;
 
+    }
+    else if(id == this->radioControlCount + this->scrollerControlCount) this->LoadTabs();
+    else {
+        //the game changelog's line: one text that keeps its shape on a wide screen
+        this->AddControl(this->controlCount++, this->tabHint, 0);
+        ControlLoader loader(&this->tabHint);
+        loader.Load(UI::controlFolder, "ChangelogLine", "ChangelogLine", nullptr);
+        nw4r::lyt::TextBox* text = static_cast<nw4r::lyt::TextBox*>(this->tabHint.layout.GetPaneByName("text"));
+        if(text != nullptr) {
+            text->alignment = 4; //centered
+            for(int i = 0; i < 2; ++i) { //as a row's name the cursor isn't on
+                text->color1[i].r = 150;
+                text->color1[i].g = 140;
+                text->color1[i].b = 128;
+            }
+        }
+        this->tabHint.positionAndscale[0].position.x = tabHintX;
+        this->tabHint.positionAndscale[0].position.y = tabY;
+        this->tabHint.CalcPositions();
+        this->tabHint.isHidden = true;
     }
     return nullptr;
 }
 
+static const s32 cornerButtonId = -100; //Menu's back button
+
 void SettingsPanel::SetButtonHandlers(PushButton& button) {
-    PtmfHolder_2A<MenuInteractable, void, PushButton&, u32>* onClickHandler = &this->onButtonClickHandler;
-    if(button.buttonId == 1) onClickHandler = &this->onRightButtonClickHandler;
-    else if(button.buttonId == 2) onClickHandler = &this->onLeftButtonClickHandler;
-    button.SetOnClickHandler(*onClickHandler, 0);
+    if(button.buttonId == cornerButtonId) button.SetOnClickHandler(this->onCornerButtonClickHandler, 0);
+    else button.SetOnClickHandler(this->onButtonClickHandler, 0);
     button.SetOnSelectHandler(this->onButtonSelectHandler);
     button.SetOnDeselectHandler(this->onButtonDeselectHandler);
 }
 
 void SettingsPanel::OnActivate() {
-    if(this->isStartCheck) this->titleBmg = BMG_START_CHECK_TITLE;
-    else this->titleBmg = this->bmgOffset + BMG_SETTINGS_TITLE + this->catIdx;
-    this->externControls[0]->SelectInitial(0);
-    //no need for any offset here as this is the default "save" bottom msg
-    this->bottomText->SetMessage(this->isStartCheck ? BMG_START_CHECK_BOTTOM : BMG_SETTINGS_BOTTOM);
-    this->externControls[0]->SetMessage(this->isStartCheck ? BMG_START_CHECK_BUTTON : BMG_SETTINGS_SAVE);
+    this->titleBmg = this->isStartCheck ? BMG_START_CHECK_TITLE : BMG_SETTINGS_TITLE;
+    this->backButton.bmgId = this->isStartCheck ? BMG_BACK : BMG_SETTINGS_SAVE; //the button writes it every frame, for the B button of the player's controller
+    this->FillRows();
+    this->sheetFrames = sheetFadeFrames; //the page slides in with its rows
+    this->PlaceRows();
+    MenuInteractable::OnActivate(); //gives the buttons to the player and the cursor to Start (Menu::OnControlsInitialized)
 
-    const u32 radioCount = this->GetRadioCount();
+    //Start is the start check's, and the tabs are the other pages': hidden and nobody's otherwise, as FriendRoom does with its Start button
+    PushButton& start = *this->externControls[0];
+    start.isHidden = !this->isStartCheck;
+    start.manipulator.inaccessible = !this->isStartCheck;
+    start.SetPlayerBitfield(this->isStartCheck ? this->activePlayerBitfield : 0);
+    ShowRow<RadioButtonControl>(this->tabs, !this->isStartCheck);
+    const u32 tab = GetTab(this->sheetIdx);
+    this->tabs.chosenButtonId = tab;
+
+    //the cursor: back from the number pad, on the scroller it edited; else on Start, or on the page's tab (each control's Init, after
+    //OnActivate, shows the selection)
+    if(this->numberPadScroller >= 0) {
+        UpDownControl& scroller = this->upDownControls[this->numberPadScroller];
+        this->controlsManipulatorManager.SetControlManipulator(0, scroller.manipulator, -1);
+        this->bottomText->SetMessage(this->GetScrollerBottomBmg(scroller.id, scroller.curSelectedOption));
+        this->numberPadScroller = -1;
+    }
+    else if(this->isStartCheck) {
+        start.SelectInitial(0);
+        this->bottomText->SetMessage(BMG_START_CHECK_BOTTOM);
+    }
+    else {
+        this->controlsManipulatorManager.SetControlManipulator(0, this->tabs.manipulator, -1);
+        this->OnTabChange(this->tabs, 0, tab);
+    }
+}
+
+void SettingsPanel::FillRows() {
     const u32 scrollerCount = this->GetScrollerCount();
 
     //Game Mode's worldwide starts are Retro WFC's: a Direct Join room's host settings stop at Battle, and show a saved worldwide as Normal
@@ -278,8 +443,6 @@ void SettingsPanel::OnActivate() {
         this->scrollerSettings[this->sheetIdx][gameModeScroller] = HOSTGAMEMODE_NORMAL;
     }
 
-    this->externControls[1]->SetMessage(BMG_SETTINGS_PAGE + this->GetNextBMGOffset(1));
-    this->externControls[2]->SetMessage(BMG_SETTINGS_PAGE + this->GetNextBMGOffset(-1));
     for(int i = 0; i < this->radioControlCount; ++i) {
         RadioButtonControl& radio = this->radioButtonControls[i];
         ShowRow(radio, this->IsRadioShown(i));
@@ -323,33 +486,26 @@ void SettingsPanel::OnActivate() {
         }
 
     }
+}
+
+//Another tab: its settings take the rows' place, without leaving the page. What a row's Init does is give it its look and its players, from
+//what FillRows and the cursor say, so it can run again for every row, as when the page opens. The cursor is on the tabs before that: on a row
+//that gets other options, it would have none of them selected
+void SettingsPanel::SwitchSheet(u32 sheetIdx) {
+    this->SaveSettings(false);
+    this->SetSheet(sheetIdx);
+    this->FillRows();
+    this->sheetFrames = 1; //they fade in
     this->PlaceRows();
-    MenuInteractable::OnActivate(); //can select Save again (Menu::OnControlsInitialized)
-    //the start check shows the host page alone: no arrows to the other pages (hidden and nobody's, as FriendRoom does with its Start button)
-    for(int i = 1; i <= 2; ++i) {
-        PushButton& arrow = *this->externControls[i];
-        arrow.isHidden = this->isStartCheck;
-        arrow.manipulator.inaccessible = this->isStartCheck;
-        arrow.SetPlayerBitfield(this->isStartCheck ? 0 : this->activePlayerBitfield);
+    const u32 tab = GetTab(sheetIdx);
+    if(this->tabs.chosenButtonId != tab || this->controlsManipulatorManager.holders[0].curManipulator != &this->tabs.manipulator) { //not a click on it
+        this->tabs.chosenButtonId = tab;
+        this->controlsManipulatorManager.SetControlManipulator(0, this->tabs.manipulator, -1);
+        this->tabs.Init();
+        this->OnTabChange(this->tabs, 0, tab);
     }
-    //back from the number pad: the cursor goes back to the scroller it edited (each control's Init, after OnActivate, shows the selection)
-    if(this->numberPadScroller >= 0) {
-        UpDownControl& scroller = this->upDownControls[this->numberPadScroller];
-        this->controlsManipulatorManager.SetControlManipulator(0, scroller.manipulator, -1);
-        this->bottomText->SetMessage(this->GetScrollerBottomBmg(scroller.id, scroller.curSelectedOption));
-        this->numberPadScroller = -1;
-    }
-
-    for(int i = 0; i < this->scrollerControlCount; ++i) {
-        const bool isShown = this->IsScrollerShown(i);
-        ShowRow(this->upDownControls[i], isShown);
-        this->textUpDown[i].isHidden = !isShown;
-    }
-
-    for(int i = 0; i < this->radioControlCount; ++i) {
-        RadioButtonControl& radio = this->radioButtonControls[i];
-        ShowRow(radio, this->IsRadioShown(i));
-    }
+    for(int i = 0; i < this->radioControlCount; ++i) this->radioButtonControls[i].Init();
+    for(int i = 0; i < this->scrollerControlCount; ++i) this->upDownControls[i].Init();
 }
 
 const ut::detail::RuntimeTypeInfo* SettingsPanel::GetRuntimeTypeInfo() const {
@@ -357,12 +513,8 @@ const ut::detail::RuntimeTypeInfo* SettingsPanel::GetRuntimeTypeInfo() const {
 }
 
 void SettingsPanel::OnExternalButtonSelect(PushButton& button, u32 r5) {
-    u32 bmgId = BMG_SETTINGS_BOTTOM; //default "save"
-    const u32 id = button.buttonId;
-
-    if(id == 1) bmgId += 1 + this->GetNextBMGOffset(1);
-    else if(id == 2)  bmgId += 1 + this->GetNextBMGOffset(-1);
-    else if(this->isStartCheck) bmgId = BMG_START_CHECK_BOTTOM;
+    u32 bmgId = BMG_SETTINGS_BOTTOM; //Save
+    if(this->isStartCheck) bmgId = button.buttonId == cornerButtonId ? BMG_START_CHECK_BACK_BOTTOM : BMG_START_CHECK_BOTTOM;
     this->bottomText->SetMessage(bmgId);
 }
 
@@ -444,32 +596,62 @@ void SettingsPanel::SaveSettings(bool writeFile) {
 }
 
 void SettingsPanel::OnBackPress(u32 hudSlotId) {
-    this->CloseStartCheck(false); //B: back to the room without starting
-    PushButton& okButton = *this->externControls[0];
-    okButton.SelectFocus();
-    this->LoadPrevMenuAndSaveSettings(okButton);
+    this->backButton.SelectFocus();
+    this->OnCornerButtonClick(this->backButton, hudSlotId);
 }
 
-void SettingsPanel::OnSaveButtonClick(PushButton& button, u32 hudSlotId) {
-    this->CloseStartCheck(true); //the start check's Start
+void SettingsPanel::OnCornerButtonClick(PushButton& button, u32 hudSlotId) {
+    this->CloseStartCheck(false); //back to the room without starting
     this->LoadPrevMenuAndSaveSettings(button);
 }
 
-void SettingsPanel::OnRightButtonClick(PushButton& button, u32 hudSlotId) {
-    this->OnButtonClick(button, 1);
+void SettingsPanel::OnStartButtonClick(PushButton& button, u32 hudSlotId) {
+    this->CloseStartCheck(true);
+    this->LoadPrevMenuAndSaveSettings(button);
 }
 
-void SettingsPanel::OnLeftButtonClick(PushButton& button, u32 hudSlotId) {
-    this->OnButtonClick(button, -1);
+void SettingsPanel::OnTabClick(RadioButtonControl& tabs, u32 hudSlotId, u32 tab) {
+    const u32 page = Settings::Params::pageOrder[tab];
+    if(page != this->sheetIdx) this->SwitchSheet(page);
 }
 
-void SettingsPanel::OnButtonClick(PushButton& button, u32 direction) {
-    if(this->isStartCheck) return; //its arrows are hidden: the start check stays on the host page
-    this->nextPageId = this->pageId;
-    this->SetSheet(this->GetNextSheetIdx(direction));
+void SettingsPanel::OnTabChange(RadioButtonControl& tabs, u32 hudSlotId, u32 tab) {
+    this->bottomText->SetMessage(GetPageBmg(BMG_SETTINGS_BOTTOM + 1, Settings::Params::pageOrder[tab]));
+}
 
-    this->EndStateAnimated(0, button.GetAnimationFrameSize());
-    this->SaveSettings(false);
+//The buttons the menus' actions don't have, as in the cup organizer (CupOrganizer::HandleShoulders), and - and + for a Wii Remote, with a
+//Nunchuk or not, which has no L and R. Past the last tab is the first one
+void SettingsPanel::HandleTabButtons() {
+    if(this->tabs.isHidden || this->currentState != STATE_ACTIVE || !ExpSection::IsTopLayer(*this)) return;
+    const Input::RealControllerHolder* controller = GetMenuController();
+    if(controller == nullptr) return;
+    u16 left = WPAD::WPAD_BUTTON_MINUS;
+    u16 right = WPAD::WPAD_BUTTON_PLUS;
+    const ControllerType type = controller->curController->GetType();
+    if(type == GCN) {
+        left = PAD::PAD_BUTTON_L;
+        right = PAD::PAD_BUTTON_R;
+    }
+    else if(type == CLASSIC) {
+        left = WPAD::WPAD_CL_TRIGGER_L;
+        right = WPAD::WPAD_CL_TRIGGER_R;
+    }
+    const u16 pressed = controller->inputStates[0].buttonRaw & ~controller->inputStates[1].buttonRaw;
+    const bool isLeft = (pressed & left) != 0;
+    if(isLeft == ((pressed & right) != 0)) return; //neither or both
+    const u32 count = Settings::Params::shownPageCount;
+    this->SwitchSheet(Settings::Params::pageOrder[(GetTab(this->sheetIdx) + (isLeft ? count - 1 : 1)) % count]);
+    this->PlaySound(isLeft ? SOUND_ID_LEFT_ARROW_PRESS : SOUND_ID_RIGHT_ARROW_PRESS, -1);
+}
+
+void SettingsPanel::UpdateTabHint() {
+    const Input::RealControllerHolder* controller = GetMenuController();
+    this->tabHint.isHidden = this->tabs.isHidden || controller == nullptr;
+    if(this->tabHint.isHidden) return;
+    const u32 bmgId = HasLAndR(*controller) ? BMG_SETTINGS_TAB_HINT : BMG_SETTINGS_TAB_HINT_WIIMOTE;
+    if(bmgId == this->tabHintBmg) return; //the player can change controllers
+    this->tabHint.SetMessage(bmgId);
+    this->tabHintBmg = bmgId;
 }
 
 //optionId is the button, which can show an option with another value (Settings::Params::GetRadioOption)
@@ -516,24 +698,46 @@ u32 SettingsPanel::GetScrollerCount() const {
 
 //a row's place, size (1: the brctr's) and opacity (255: opaque). Its option buttons, arrows and value box follow: CalcPositions gives a
 //child its parent's place plus its own offset times the parent's scale, and the parent's scale times its own
-static void SetRowPlace(UIControl& row, float y, u8 opacity, float scale = 1.0f) {
+static void SetRowPlace(UIControl& row, float y, u8 opacity, float scaleX, float scaleY) {
     row.positionAndscale[0].position.y = y;
-    row.positionAndscale[0].scale.x = scale;
-    row.positionAndscale[0].scale.z = scale;
+    row.positionAndscale[0].scale.x = scaleX;
+    row.positionAndscale[0].scale.z = scaleY;
     row.positionAndscale[0].opacity = opacity;
     row.CalcPositions(); //also does the option buttons, arrows and value box
 }
 
-//The brctr spaces rows 40 apart from y 140, 6 of them fit above the SAVE button; 7 or 8 rows are squeezed between the title (y 150)
-//and SAVE (y -80). More rows (the host page has up to 10) are also made smaller, so they keep the 8-row layout's proportions, and they use a
-//little more room, from y 158 to -86: the SAVE and page buttons' top is at y -104, and a smaller row is less tall. Rows are scaled from
-//their middle (x 0), so the page stays centered. Returns the slots the rows take
-static u32 GetRowSlots(u32 rowCount, float& topRowY, float& spacing, float& scale) {
+//A scroller's value is one of two texts in its value box, which don't get the box's opacity: LayoutUIControl::Draw only gives a layout that
+//is attached to another one's pane that pane's place, and leaves its own panes' opacity as they have it
+static void SetScrollerPlace(UpDownControl& row, TextUpDownValueControl& valueControl, float y, u8 opacity, float scaleX, float scaleY) {
+    SetRowPlace(row, y, opacity, scaleX, scaleY);
+    for(int i = 0; i < 2; ++i) {
+        nw4r::lyt::Pane* texts = valueControl.textControl[i].layout.GetPaneByName("text_null");
+        if(texts == nullptr) continue;
+        texts->alpha = opacity;
+        texts->flag |= 0x2; //the panes in it follow
+    }
+}
+
+//The host page: rows are 40 apart from y 140, and 6 of them fit above Start; 7 or 8 rows are squeezed between the title (y 150) and Start
+//(y -80). More rows (it has up to 10) are also made smaller, so they keep the 8-row layout's proportions, and they use a little more room, from
+//y 158 to -86: Start's top is at y -104, and a smaller row is less tall. Rows are scaled from their middle (x 0), so the page stays centered.
+//The pages with tabs: 40 apart from under the tabs, down to the bottom bar with 7 rows, closer together from 8 on, and closer than the host
+//page's 8 rows, the smaller for it (9 on the HUD color page). Returns the slots the rows take
+static u32 GetRowSlots(u32 page, u32 rowCount, float& topRowY, float& spacing, float& scale) {
     const float fullTopY = 150.0f;
     const float fullBottomY = -80.0f;
     const float smallTopY = 158.0f;
     const float smallBottomY = -86.0f;
+    const float underTabsY = 108.0f;
+    const float overBarY = -132.0f;
     scale = 1.0f;
+    if(HasTabs(page)) {
+        topRowY = underTabsY;
+        spacing = rowCount <= 7 ? 40.0f : (underTabsY - overBarY) / (rowCount - 1);
+        const float fullSpacing = (fullTopY - fullBottomY) / 7.0f;
+        if(spacing < fullSpacing) scale = spacing / fullSpacing;
+        return rowCount;
+    }
     if(rowCount <= 6) {
         topRowY = 140.0f;
         spacing = 40.0f;
@@ -568,6 +772,19 @@ static const int groupFadeStart = hudSlideFrames;
 static u8 GetGroupOpenFrameCount(u32 page, u32 group) { //20 frames for 3 rows, 16 for 1
     const u32 size = Settings::Params::GetGroupSize(page, group);
     return static_cast<u8>(groupFadeStart + (size > 0 ? size - 1 : 0) * hudFadeStagger + hudFadeFrames);
+}
+
+//a row's opacity while its tab's rows fade in (sheetFadeFrames)
+u8 SettingsPanel::GetSheetOpacity(u8 opacity) const {
+    return static_cast<u8>(opacity * this->sheetFrames / sheetFadeFrames);
+}
+
+//every frame, until the rows are in
+void SettingsPanel::AnimateSheet() {
+    if(this->sheetFrames >= sheetFadeFrames) return;
+    ++this->sheetFrames;
+    if(this->areHUDRowsShown) this->PlaceHUDRows();
+    else if(this->groupRowsSheet == static_cast<s32>(this->sheetIdx)) this->PlaceSheetRows();
 }
 
 //radios take the slots from the top and scrollers from the bottom (scroller 0 last); the HUD color page lists its rows from the top
@@ -614,7 +831,7 @@ void SettingsPanel::CalcRowLayout(u32 openGroups, float* radioY, float* scroller
     for(u32 i = 0; i < scrollerCount; ++i) if(this->IsRowInLayout(true, i, openGroups)) ++rowCount;
     float topRowY;
     float spacing;
-    const u32 slotCount = GetRowSlots(rowCount, topRowY, spacing, scale);
+    const u32 slotCount = GetRowSlots(page, rowCount, topRowY, spacing, scale);
     const u32 orderCount = Settings::Params::GetRowOrderCount(page);
     if(orderCount > 0) {
         u32 slot = 0;
@@ -698,7 +915,7 @@ void SettingsPanel::PlaceSheetRows() {
         const u8 opacity = group >= 0 ? this->GetGroupRowOpacity(group, place) : 255;
         if(isScroller) { //opaque again: the HUD color page fades some
             UpDownControl& row = this->upDownControls[i];
-            SetRowPlace(row, y, opacity, scale);
+            SetScrollerPlace(row, this->textUpDown[i], y, this->GetSheetOpacity(opacity), scale, scale);
             if(group >= 0) {
                 row.isHidden = opacity == 0;
                 this->textUpDown[i].isHidden = opacity == 0;
@@ -706,7 +923,7 @@ void SettingsPanel::PlaceSheetRows() {
         }
         else {
             RadioButtonControl& row = this->radioButtonControls[i];
-            SetRowPlace(row, y, opacity, scale);
+            SetRowPlace(row, y, this->GetSheetOpacity(opacity), scale, scale);
             if(group >= 0) row.isHidden = opacity == 0;
         }
     }
@@ -722,7 +939,7 @@ u8 SettingsPanel::GetGroupRowOpacity(u32 group, u32 place) const {
 
 //Every frame (BeforeControlUpdate) a group of rows whose radio is on opens by a frame, and one whose radio is off closes. Its rows can be
 //used as soon as they start opening, and no longer once they start closing; the cursor is on the radio then. Only while the sheet's rows
-//are up: leaving it, sheetIdx already names the next sheet, whose rows OnActivate places
+//are up: when the start check leaves, sheetIdx already names another sheet
 void SettingsPanel::AnimateRowGroups() {
     if(this->groupRowsSheet < 0 || this->groupRowsSheet != static_cast<s32>(this->sheetIdx)) return;
     const u32 page = this->sheetIdx;
@@ -777,7 +994,7 @@ static float GetHUDRowY(int scroller, bool isOn, u32 openPickers, float& scale) 
     }
     float topRowY;
     float spacing;
-    GetRowSlots(rowCount, topRowY, spacing, scale);
+    GetRowSlots(page, rowCount, topRowY, spacing, scale);
     return topRowY - spacing * rowIdx;
 }
 
@@ -823,7 +1040,7 @@ void SettingsPanel::PlaceHUDRows() {
             scale += weight * layoutScale;
         }
         if(scroller < 0) {
-            SetRowPlace(this->radioButtonControls[SETTINGHUDCOLOR_RADIO_SWITCH], y, 255, scale);
+            SetRowPlace(this->radioButtonControls[SETTINGHUDCOLOR_RADIO_SWITCH], y, this->GetSheetOpacity(255), 1.0f, scale);
             continue;
         }
         u8 opacity;
@@ -834,7 +1051,7 @@ void SettingsPanel::PlaceHUDRows() {
             opacity = GetHUDFadeOpacity(this->hudShownFrames - (hudFadeStart + place * hudFadeStagger));
         }
         UpDownControl& row = this->upDownControls[scroller];
-        SetRowPlace(row, y, opacity, scale);
+        SetScrollerPlace(row, this->textUpDown[scroller], y, this->GetSheetOpacity(opacity), 1.0f, scale);
         row.isHidden = opacity == 0;
         this->textUpDown[scroller].isHidden = opacity == 0;
     }
@@ -843,7 +1060,7 @@ void SettingsPanel::PlaceHUDRows() {
 //Every frame (BeforeControlUpdate): HUD Colors on shows the pickers by a frame, then a picker on Custom opens its Red, Green and Blue rows
 //by a frame; a picker that isn't closes them, and HUD Colors off closes both colors' rows, then hides the pickers. Rows can be used as soon
 //as they start showing, and no longer once they start going; the cursor is on the picker, or on HUD Colors, then.
-//Only while the rows are the HUD color page's: going to it, the last sheet's rows were moved and shown here as they left
+//Only while the rows are the HUD color page's
 void SettingsPanel::AnimateHUDRows() {
     if(!this->areHUDRowsShown) return;
     const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
@@ -889,7 +1106,7 @@ bool SettingsPanel::IsHUDColorSheet() const {
         && this->GetScrollerCount() == Settings::Params::scrollerCount[Settings::SETTINGSTYPE_HUDCOLOR];
 }
 
-//the HUD color page's settings, not sheetIdx's: leaving the page, sheetIdx names the next sheet while the HUD color rows are still up
+//the HUD color page's settings, not sheetIdx's
 bool SettingsPanel::IsCustomColor(u32 picker) const {
     const u32 page = Settings::SETTINGSTYPE_HUDCOLOR;
     return this->scrollerSettings[page][picker] == Settings::Params::optionsPerPagePerScroller[page][picker] - 1;
@@ -963,10 +1180,11 @@ void SettingsPanel::OnScrollerPress(u32 hudSlotId, u32 childId) {
     }
 }
 
-//A on a scroller, or a click on it outside its arrows: on to Save, or the number pad for a scroller whose options are numbers
+//A on a scroller, or a click on it outside its arrows: on to Save (Start), or the number pad for a scroller whose options are numbers
 void SettingsPanel::OnUpDownClick(UpDownControl& upDownControl, u32 hudSlotId) {
     if(Settings::Params::IsNumberScroller(this->sheetIdx, upDownControl.id)) this->OpenNumberPad(upDownControl);
-    else this->externControls[0]->Select(0);
+    else if(this->isStartCheck) this->externControls[0]->Select(0);
+    else this->backButton.Select(0);
 }
 
 void SettingsPanel::OpenNumberPad(const UpDownControl& scroller) {
@@ -1055,20 +1273,18 @@ void SettingsPanel::OnUpDownSelect(UpDownControl& upDownControl, u32 hudSlotId) 
     this->bottomText->SetMessage(this->GetScrollerBottomBmg(upDownControl.id, upDownControl.curSelectedOption));
 }
 
-int SettingsPanel::GetNextSheetIdx(s32 direction) {
-    u32 nextIdx = GetSheetAfter(this->sheetIdx, direction);
-    if(IsVotingSection()) while(IsSkippedWhileVoting(nextIdx)) nextIdx = GetSheetAfter(nextIdx, direction);
-    return nextIdx;
-}
-
 //every frame
 void SettingsPanel::BeforeControlUpdate() {
     //My Stuff's window (Update/UpdatePage) ended with Restart Later, or with OK where the game can't start again by itself: the settings leave as the
     //player wanted, once the window is gone
-    if(this->currentState == STATE_ACTIVE && ExpSection::IsTopLayer(*this) && Update::UpdatePage::TakeMyStuffAnswer()) this->LoadPrevMenuAndSaveSettings(*this->externControls[0]);
+    if(this->currentState == STATE_ACTIVE && ExpSection::IsTopLayer(*this) && Update::UpdatePage::TakeMyStuffAnswer()) this->LoadPrevMenuAndSaveSettings(this->backButton);
+    this->HandleTabButtons();
+    this->UpdateTabHint();
+    ShowCornerFrame(this->backButton, this->backButton.IsSelected());
     this->AnimateHUDRows();
     this->AnimateRowGroups();
-    if(IsVoteTimeUp()) this->OnBackPress(0);
+    this->AnimateSheet();
+    if(this->currentState == STATE_ACTIVE && IsVoteTimeUp()) this->OnBackPress(0); //once: the page is leaving then
 }
 
 bool SettingsPanel::IsVoteTimeUp() {
@@ -1087,12 +1303,6 @@ void SettingsPanel::SetSheet(u32 sheetIdx) {
         this->catIdx = sheetIdx - Settings::Params::pulsarPageCount; //5 becomes 0 if pulsarPageCount is 5
         this->bmgOffset = BMG_USERSETTINGSOFFSET;
     }
-}
-
-int SettingsPanel::GetNextBMGOffset(s32 direction) {
-    const u32 nextIdx = this->GetNextSheetIdx(direction);
-    if(nextIdx < Settings::Params::pulsarPageCount) return nextIdx;
-    else return BMG_USERSETTINGSOFFSET + nextIdx - Settings::Params::pulsarPageCount;
 }
 
 }//namespace UI

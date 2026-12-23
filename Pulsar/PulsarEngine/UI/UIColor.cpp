@@ -455,6 +455,8 @@ static const HUDFlash hudFlashes[] = {
     { "common_w023_rule_menu", "text_light_01", true }, //confirmed
     { "RadioButton", "text_light_02", true }, //the settings' option buttons
     { "RadioButton", "text_light_01", true },
+    { "PULSettingsTab", "text_light_02", true }, //their tabs, a wide copy of them
+    { "PULSettingsTab", "text_light_01", true },
     { "common_w024_rule_icon", "text_light_02", true }, //the game's option buttons, which RadioButton copies
     { "common_w024_rule_icon", "text_light_01", true },
     { "common_w048_rule_rap_text", "text_light_02", true }, //a scroller's value
@@ -544,6 +546,7 @@ struct HUDBase {
 static const HUDBase hudBases[] = {
     { "Scroller", "black_base" }, //the settings' scroller values (a dark layer dims it while the scroller isn't selected)
     { "RadioButton", "active_base" }, //the settings' option buttons
+    { "PULSettingsTab", "active_base" }, //their tabs, a wide copy of them
     { "common_w024_rule_icon", "active_base" }, //the game's option buttons, which RadioButton copies
 };
 static SavedColors savedBases[sizeof(hudBases) / sizeof(hudBases[0])];
@@ -707,7 +710,9 @@ static void TintPointer(const MainLayout& layout) {
 //A scroller's arrows have a gold border. UpDownControl::Update gives it the HUD colors like the option buttons' frames, but the arrows'
 //Loop animation (fuchi_check_loop, which scrolls the border's pattern) also keys its material colors, to white and pale yellow, and it
 //is applied after, when the control is drawn. Right after that, the border takes again what the game gives the frames (GetHUDColor):
-//HUD Color (Bottom) where the pattern is dark (C0) and (Top) where it is bright (C1), alphas included, as the game copies them
+//HUD Color (Bottom) where the pattern is dark (C0) and (Top) where it is bright (C1), alphas included, as the game copies them.
+//The same goes for the frame of the settings' corner button (SettingsPanel's PlaceCornerFrame), which is the game's Back: its animation
+//keys white and a pale green, the only button with those, so there the frames' colors come back with the HUD colors off too
 static void SetColor(GX::ColorS10& color, const RGBA16& from) {
     color.r = from.red;
     color.g = from.green;
@@ -715,16 +720,18 @@ static void SetColor(GX::ColorS10& color, const RGBA16& from) {
     color.a = from.alpha;
 }
 
-static void TintScrollerArrowBorder(const MainLayout& layout) {
-    if (strcmp(layout.lytName, "common_w134_rule_rap_yaji_l") != 0 && strcmp(layout.lytName, "common_w135_rule_rap_yaji_r") != 0) return;
-    if (!IsHUDColorOn()) return;
+static void TintAnimatedBorder(const MainLayout& layout) {
+    if (strcmp(layout.lytName, "common_w008_back") != 0) {
+        if (strcmp(layout.lytName, "common_w134_rule_rap_yaji_l") != 0 && strcmp(layout.lytName, "common_w135_rule_rap_yaji_r") != 0) return;
+        if (!IsHUDColorOn()) return;
+    }
     nw4r::lyt::Pane* border = layout.GetPaneByName("fuchi_pattern");
     if (border == nullptr) return;
     nw4r::lyt::Material* material = border->GetMaterial();
     if (material == nullptr) return;
     RGBA16 dark;
     RGBA16 bright;
-    GetHUDColor(nullptr, &dark, &bright);
+    GetSlotHUDColor(0, &dark, &bright); //the HUD colors, or the game's for its first player
     SetColor(material->tevColours[0], dark);
     SetColor(material->tevColours[1], bright);
 }
@@ -735,7 +742,7 @@ static void AnimateAndApplyHUDColors(MainLayout* layout) {
     layout->Animate(); //the call this replaces
     TintSelectedRowName(*layout);
     TintPointer(*layout);
-    TintScrollerArrowBorder(*layout);
+    TintAnimatedBorder(*layout);
     TintHUDBases(*layout);
 }
 kmCall(0x8063dc4c, AnimateAndApplyHUDColors);

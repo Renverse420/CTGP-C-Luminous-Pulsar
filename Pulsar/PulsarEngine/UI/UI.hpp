@@ -131,6 +131,7 @@ enum BMG {
 
     BMG_CHOOSE_GHOST_DATA = 0xd4f,
     BMG_DISCONNECTED_FROM_OTHER_PLAYERS = 0xfb2,
+    BMG_BACK = 0x7d1, //the game's text for its Back button
     BMG_DIGIT = 0x13f1, //one digit: the game's number box (NumericEditBox) writes its digits with it, the pack's asset BMG has it too
     BMG_PLAY_GP = 0x100e,
     BMG_PLAY_TEAM_GP = 0x100f,
@@ -385,15 +386,19 @@ enum BMG {
     BMG_AUTHORS = 0x30000,
 
     //ADD 0x50000 to all of these for YOUR settings, 0x52f01 = the button text etc...
-    BMG_SETTINGS_SAVE = 0x2f00, //the OK button ("Save"), its brctr's text
-    BMG_SETTINGS_PAGE = 0x2f01,
-    BMG_SETTINGS_BOTTOM = 0x2f10,
+    BMG_SETTINGS_SAVE = 0x2f00, //the corner's Save: an arrow, the controller's B button and "Save", as the game's Back (0x7d1)
+    BMG_SETTINGS_PAGE = 0x2f01, //+ page: a page's tab
+    BMG_SETTINGS_BOTTOM = 0x2f10, //Save's description; + 1 + page: a tab's (and the first page's for the buttons that open the settings)
     BMG_SETTINGS_TITLE = 0x2f20,
     BMG_NUMBERPAD_BOTTOM = 0x2f30, //takes the highest value; 0x2f31-0x2f33 are the pad's OK and Delete keys and its box's hidden dashes (UIAssets' NumberPad brctrs)
-    //the host settings check before a friend room start (SettingsPanel::BeginStartCheck): its title, its OK button, the button's bottom text
+    //the host settings check before a friend room start (SettingsPanel::BeginStartCheck): its title, its Start button, that button's bottom
+    //text and its Back button's
     BMG_START_CHECK_TITLE = 0x2f40,
     BMG_START_CHECK_BUTTON = 0x2f41,
     BMG_START_CHECK_BOTTOM = 0x2f42,
+    BMG_START_CHECK_BACK_BOTTOM = 0x2f43,
+    BMG_SETTINGS_TAB_HINT = 0x2f50, //next to the tabs, the buttons that switch them: "L / R"
+    BMG_SETTINGS_TAB_HINT_WIIMOTE = 0x2f51, //"- / +"
     BMG_RADIO_SETTINGS = 0x3000,
     BMG_SCROLLER_SETTINGS = 0x3700,
     BMG_USERSETTINGSOFFSET = 0x60000, //user settings therefore start at 0x53000 for radi osettings, 0x53700 for scrollers
