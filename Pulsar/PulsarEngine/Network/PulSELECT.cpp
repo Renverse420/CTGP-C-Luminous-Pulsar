@@ -14,12 +14,15 @@
 #include <SlotExpansion/BattleArenas.hpp>
 #include <Network/GPReport.hpp>
 #include <DirectJoin/LateJoin.hpp>
+#include <UI/ExtendedTeamSelect/VoteTeams.hpp>
 
 
 namespace Pulsar {
 namespace Network {
 
 void BeforeSELECTSend(RKNet::PacketHolder<PulSELECT>* packetHolder, PulSELECT* src, u32 len) { //len is sizeof(RKNet::SELECTPacket) by default
+    register u8 destAid;
+    asm(mr destAid, r29;);
     const System* system = System::sInstance;
     const Network::Mgr& netMgr = system->netMgr;
     const u32 blockingCount = system->GetInfo().GetTrackBlocking();
@@ -47,6 +50,8 @@ void BeforeSELECTSend(RKNet::PacketHolder<PulSELECT>* packetHolder, PulSELECT* s
     const RKSYS::LicenseMgr& license = save->licenses[save->curLicenseId];
     src->vr = license.vr.points;
     src->br = license.br.points;
+    PulSELECT withTeams; //the host's, at a vote where it can change the Extended Teams
+    if (UI::VoteTeams::FillPacket(withTeams, *src, destAid)) src = &withTeams;
     packetHolder->Copy(src, len);
 }
 kmCall(0x80661040, BeforeSELECTSend);
@@ -129,6 +134,7 @@ static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
             }
         }
     }
+    if (holder != nullptr && holder->packetSize == sizeof(PulSELECT)) UI::VoteTeams::ReadPacket(*src, aid, handler->toSendPacket);
     memcpy(&dest, src, sizeof(PulSELECT));
 }
 kmCall(0x80661130, AfterSELECTReception);

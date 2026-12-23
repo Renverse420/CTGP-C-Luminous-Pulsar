@@ -328,18 +328,26 @@ void ExtendedTeamSelect::OnStartRaceClick(PushButton &button, u32 hudSlotId) {
 
 void ExtendedTeamSelect::OnArrowClick(PushButton &button, u32 hudSlotId) {
     u32 id = button.buttonId - 2;
-    this->UpdatePlayerTeam(id, static_cast<ExtendedTeamID>((this->manager->GetPlayerTeam(id) + 1) % TEAM_COUNT));
+    this->UpdatePlayerTeam(id, GetNextTeam(this->manager->GetPlayerTeam(id)));
     this->manager->SendUpdateTeamsPacket();
+}
+
+ExtendedTeamID ExtendedTeamSelect::GetNextTeam(ExtendedTeamID team) {
+    if (team >= TEAM_COUNT) return TEAM_RED;
+    return static_cast<ExtendedTeamID>((team + 1) % TEAM_COUNT);
 }
 
 void ExtendedTeamSelect::UpdatePlayerTeam(u32 idx, ExtendedTeamID team) {
     this->manager->SetPlayerTeam(idx, team);
     ExtendedTeamSelect::ChangeVRButtonColors(this->teamPlayerControl[idx], team);
+    ExtendedTeamSelect::ChangeArrowColor(this->teamPlayerArrows[idx], team);
+}
 
+void ExtendedTeamSelect::ChangeArrowColor(PushButton &arrow, ExtendedTeamID team) {
     u8 nr, ng, nb;
-    ExtendedTeamSelect::GetTeamColor(static_cast<ExtendedTeamID>((team + 1) % TEAM_COUNT), nr, ng, nb);
+    ExtendedTeamSelect::GetTeamColor(GetNextTeam(team), nr, ng, nb);
 
-    nw4r::lyt::Material *arrowBorder = this->teamPlayerArrows[idx].layout.GetPaneByName("border")->GetMaterial();
+    nw4r::lyt::Material *arrowBorder = arrow.layout.GetPaneByName("border")->GetMaterial();
     arrowBorder->tevColours[0].r = nr;
     arrowBorder->tevColours[0].g = ng;
     arrowBorder->tevColours[0].b = nb;

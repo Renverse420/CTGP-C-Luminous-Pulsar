@@ -256,6 +256,23 @@ void ExtendedTeamManager::VotePageSync() {
     memcpy(this->players, newPlayers, sizeof(ExtendedTeamPlayer) * 12);
 }
 
+void ExtendedTeamManager::ForgetGonePlayers() {
+    const RKNet::Controller *controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub &sub = controller->subs[controller->currentSub];
+    for (u32 i = 0; i < 12; i++) {
+        const u32 aid = this->players[i].aid;
+        if (aid >= 12) continue;
+        if (this->players[i].playerIdOnConsole >= GetPlayersAtConsole(sub, aid)) ResetTeamPlayer(this->players[i], i);
+    }
+}
+
+//The network code has two of these structures and fills them in turn (RKNet::Controller::UpdateSubsAndVR). It leaves this console's own entry
+//of connectionUserDatas alone: that one is right in one of the two at most, so the count is read from its own place
+u32 ExtendedTeamManager::GetPlayersAtConsole(const RKNet::ControllerSub &sub, u32 aid) {
+    if ((sub.availableAids & (1 << aid)) == 0) return 0;
+    return aid == sub.localAid ? sub.localPlayerCount : sub.connectionUserDatas[aid].playersAtConsole;
+}
+
 bool ExtendedTeamManager::IsOfflineEnabled() {
     return Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_EXTENDEDTEAMS) == EXTENDEDTEAMS_ENABLED;
 }

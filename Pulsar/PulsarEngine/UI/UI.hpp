@@ -377,6 +377,8 @@ enum BMG {
     BMG_EXTENDEDTEAMS_WINNER = 0x83350,
     BMG_EXTENDEDTEAMS_PLAY = 0x83352,
     BMG_EXTENDEDTEAMS_START = 0x83353,
+    BMG_EXTENDEDTEAMS_VOTE_HOST = 0x83354, //the vote after someone came in during the race (VoteTeams.hpp): the host's bottom bar
+    BMG_EXTENDEDTEAMS_VOTE_GUEST = 0x83355, //and everybody else's
 
     BMG_CUPS = 0x10000,
     BMG_TRACKS = 0x20000,

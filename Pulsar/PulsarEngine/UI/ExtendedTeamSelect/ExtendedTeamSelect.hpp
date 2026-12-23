@@ -131,6 +131,9 @@ private:
 
 public:
     static const void ChangeVRButtonColors(LayoutUIControl &button, ExtendedTeamID team);
+    //a click on a player's arrow: the team after theirs, whose color the arrow's border shows (here and at the vote: VoteTeams.hpp)
+    static ExtendedTeamID GetNextTeam(ExtendedTeamID team);
+    static void ChangeArrowColor(PushButton &arrow, ExtendedTeamID team);
 };
 
 }  // namespace UI
