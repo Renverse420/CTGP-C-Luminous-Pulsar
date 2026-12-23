@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-23: Luminous Redux Beta 149
+
+### Menus
+- **The settings page has tabs** (Beta 149): Menu & Race, Other and HUD Colors are at its top, and L and R (- and + on a Wii Remote) go from one to the next from anywhere on the page. The rows change in place; "Page 1" to "Page 3" and their arrows at the bottom are gone (`Settings/UI/SettingsPanel.cpp`, `SwitchSheet`).
+- **A setting's name has more than twice the room**: the options moved to the right, and the arrows stand next to their value. Until now a name had 108 of the screen's 608 units, which squeezed "Speedometer Decimals" to 41% of its width.
+- **Save is in the bottom left corner**, where other pages have Back. B still saves too.
+- The host settings that open with the room's Close (with Start as before, and Back in the corner) and the voting screen's settings have the new look too. No setting was added, removed or renamed.
+- The tabs' layout and the texts are pack assets (UIAssets.szs, RaceAssets.szs), not in this repo. With an older UIAssets.szs in My Stuff, the tabs use the rows' own buttons.
+- Tested in Dolphin on all four discs, in 16:9 and 4:3, with a GameCube controller, a Wii Remote (also its pointer), a Nunchuk and a Classic Controller: every row of every tab, what is saved, the host settings in every Game Mode, a voting screen whose time runs out, and a friend room with two consoles. Not tested on a console.
+
 ## 2026-12-22: Luminous Redux Beta 148
 
 ### Luminous Launcher
