@@ -27,7 +27,7 @@ CTGP Revolution Classic and Luminous Redux
 - "MODE: ..." bubble showing the host's game mode. (AI)
 - Combo Change After Vote: pick a new character and vehicle once the track is known, in Online TT. (Pulsar's)
 - Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
-- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
+- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room (Luminous Redux). (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
 
 ### Teams
 
@@ -103,5 +103,6 @@ CTGP Revolution Classic and Luminous Redux
 - Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
 - Speedometer Decimals going back to 0.
 - The battle score overlapping with the MKW-SP speedometer.
+- The room table's QR code putting players with similar names into made-up teams.
 - New cups showing gold trophies on older saves.
 - The game uses less memory while starting, in menus and in races, and the main menu loads faster.
