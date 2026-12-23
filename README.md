@@ -32,6 +32,7 @@ CTGP Revolution Classic and Luminous Redux
 ### Teams
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
+- Extended Teams with late join: when someone joins during a race, the host can change everyone's team at the next vote, which then lasts 60 seconds instead of 30. (AI)
 - Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (AI, modeled on Retro Rewind's battles without teams)
 - Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors. (AI)
 - Balloons, battle points and team totals in your team's color. (AI)
