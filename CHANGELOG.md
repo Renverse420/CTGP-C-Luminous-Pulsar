@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-22: Luminous Redux Beta 148
+
+### Luminous Launcher
+- **Launcher 0.14.0 opens with its menu and waits** (Beta 148): Start, Save folder, Wii Menu channel, Exit. It no longer starts the game by itself after 5 seconds. Only the game's own restart, after a download or a change of My Stuff, still goes straight on. Every connected Wii Remote works in the menu, and so does a GameCube controller in any port. Launchers from 0.11.0 on update themselves to 0.14.0 with this beta. Its source and release: [Renverse420/rr-launcher](https://github.com/Renverse420/rr-launcher), branch `pulsar-packs`, [luminous-v0.14.0](https://github.com/Renverse420/rr-launcher/releases/tag/luminous-v0.14.0). Beta 148 changes no code here: the beta is the launcher's.
+- Tested in Dolphin: all four discs started through it into a race, with a new or an existing save; the menu left alone; each kind of controller; updates from launchers 0.11.0 and 0.13.0. Not tested on a console yet.
+
 ## 2026-12-22: Luminous Redux Betas 146 and 147
 
 ### Friend rooms
