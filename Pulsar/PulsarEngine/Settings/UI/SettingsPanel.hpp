@@ -10,7 +10,8 @@
 #include <MarioKartWii/UI/Ctrl/CountDown.hpp>
 #include <UI/UI.hpp>
 
-/*SettingsPanel which has (currently) 3 pages for menu, race and host settings
+/*SettingsPanel, whose pages are tabs at its top (Settings::Params::pageOrder): Menu & Race, Other, HUD Colors. Another tab puts its settings
+in the rows' place, without leaving the page (SwitchSheet). Its corner button, where other pages have Back, is Save
 Inspired by VSRaceSettings but does not extend it as I wanted a custom amount of radioControls/scrollers depending on the page
 */
 
@@ -50,8 +51,8 @@ public:
     //on a voting screen (ExpVR's Settings button), the vote's timer has ended: this page and the number pad over it close, so the vote goes on
     static bool IsVoteTimeUp();
 
-    //Opened by the host's start in a friend room (ExpFroom): only the host page, without the arrows to the others. Its OK button, labelled
-    //Start, starts the room; B goes back to the room without starting. Both save the settings, as usual
+    //Opened by the host's start in a friend room (ExpFroom): the host page, without tabs. Its Start button starts the room; B and the
+    //corner's Back go back to the room without starting. All of them save the settings, as usual
     void BeginStartCheck();
 
 private:
@@ -62,10 +63,17 @@ private:
 
     void UpdateText();
     void SaveSettings(bool writeFile);
-    void OnSaveButtonClick(PushButton& button, u32 hudSlotId);
-    void OnRightButtonClick(PushButton& button, u32 hudSlotId);
-    void OnLeftButtonClick(PushButton& button, u32 hudSlotId);
-    void OnButtonClick(PushButton& button, u32 direction);
+    void OnStartButtonClick(PushButton& button, u32 hudSlotId); //the start check's Start
+    void OnCornerButtonClick(PushButton& button, u32 hudSlotId); //Save, or the start check's Back
+    static int CalcCursorDistance(const ControlManipulator& subject, const ControlManipulator& other, Directions direction);
+
+    //the tabs: a row of 3 wide option buttons whose chosen one is the page shown
+    void LoadTabs();
+    void OnTabClick(RadioButtonControl& tabs, u32 hudSlotId, u32 tab);
+    void OnTabChange(RadioButtonControl& tabs, u32 hudSlotId, u32 tab); //the cursor came to a tab
+    void HandleTabButtons(); //L and R, or - and + on a Wii Remote: the tab before or after, from anywhere on the page
+    void UpdateTabHint(); //which of them, next to the tabs
+    void SwitchSheet(u32 sheetIdx);
     void OnRadioButtonClick(RadioButtonControl& radioButtonControl, u32 r5, u32 optionId);
     void OnRadioButtonChange(RadioButtonControl& radioButtonControl, u32 r5, u32 optionId);
 
@@ -81,9 +89,8 @@ private:
 
     void OnTextChange(TextUpDownValueControl::TextControl& text, u32 optionId);
     void LoadPrevMenuAndSaveSettings(PushButton& button);
-    int GetNextSheetIdx(s32 direction); //1 for right, -1 for left; past the host page on a voting screen
-    int GetNextBMGOffset(s32 direction);
-    void SetSheet(u32 sheetIdx); //the page the panel shows (OnActivate fills its rows), and where its texts are
+    void SetSheet(u32 sheetIdx); //the page the panel shows (FillRows fills its rows), and where its texts are
+    void FillRows(); //the sheet's settings into the rows: names, options and values, and which rows show
     u32 GetRadioCount() const; //of the current sheet, capped to the radios that were created
     u32 GetScrollerCount() const;
     bool IsRadioOnPage(u32 rowIdx) const; //a row of the current sheet: not the hidden ones (Settings::Params::IsRadioHidden)
@@ -108,6 +115,8 @@ private:
     //picker goes to or leaves Custom
     void AnimateHUDRows();
     void AnimateRowGroups(); //every frame: opens or closes a group of rows when its radio goes on or off
+    void AnimateSheet(); //every frame: the rows of a tab that was just opened fade in
+    u8 GetSheetOpacity(u8 opacity) const;
     static u32 GetRadioOptionBmg(u32 rowIdx, u32 optionId); //a radio option's text, from the category's radio base
     static u32 GetRadioBottomBmg(u32 rowIdx, u32 optionId); //its description
     u32 GetTextId(const TextUpDownValueControl::TextControl& text) const {
@@ -125,8 +134,12 @@ private:
     PtmfHolder_2A<SettingsPanel, void, UpDownControl&, u32> onUpDownSelectHandler; //0x704
     PtmfHolder_2A<SettingsPanel, void, TextUpDownValueControl::TextControl&, u32> onTextChangeHandler; //0x718 when you scroll
     //u32 scrollersCount; //0x72c
-    PtmfHolder_2A<MenuInteractable, void, PushButton&, u32> onRightButtonClickHandler; //0x738
-    PtmfHolder_2A<MenuInteractable, void, PushButton&, u32> onLeftButtonClickHandler; //0x74c
+    PtmfHolder_2A<MenuInteractable, void, PushButton&, u32> onCornerButtonClickHandler;
+    PtmfHolder_3A<SettingsPanel, void, RadioButtonControl&, u32, u32> onTabClickHandler;
+    PtmfHolder_3A<SettingsPanel, void, RadioButtonControl&, u32, u32> onTabChangeHandler;
+    RadioButtonControl tabs; //hidden in the start check
+    LayoutUIControl tabHint;
+    u32 tabHintBmg; //the text it has
     PtmfHolder_2A<SettingsPanel, void, u32, u32> onScrollerPressHandler; //A on a scroller, in place of UpDownControl::HandleClick
     PtmfHolder_1A<SettingsPanel, void, u32> onNumberPickHandler; //the number pad's OK
     s32 numberPadScroller; //the scroller the number pad is editing, -1 when it isn't open
@@ -138,11 +151,12 @@ private:
     u8 optionButtonCount[Settings::Params::maxRadioCount]; //option buttons each radio row was created with: as many as its fullest sheet shows
     u8 hudOpenFrames[Settings::Params::maxScrollerCount]; //by HUD color picker: frames its Red, Green and Blue rows have been open, 0 when closed
     u8 hudShownFrames; //frames the HUD color pickers have been shown (HUD Colors on), 0 when hidden
-    //the rows are the HUD color page's: OnActivate laid them out for it. Not sheetIdx, which the arrows set to the next sheet while the
-    //last one's rows are still leaving
+    //the rows are the HUD color page's: PlaceRows laid them out for it. Not sheetIdx, which the start check's end sets to another sheet while
+    //the host page's rows are still leaving
     bool areHUDRowsShown;
     s32 groupRowsSheet; //the same for a sheet with groups of rows: the sheet PlaceRows laid them out for, -1 for none
     u8 groupOpenFrames[Settings::Params::rowGroupCount]; //frames each group of rows has been open, 0 when closed
+    u8 sheetFrames; //frames the rows have been fading in since another tab was opened (sheetFadeFrames: they are in)
 
     u32 bmgOffset;
 public:
