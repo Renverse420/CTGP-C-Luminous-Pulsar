@@ -1,5 +1,6 @@
 #include <Settings/UI/NumberPadPage.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
+#include <UI/EventTable/EventTable.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -9,7 +10,8 @@ static const SoundIDs SOUND_ID_NUMBERPAD_DIGIT = static_cast<SoundIDs>(0x17);
 static const SoundIDs SOUND_ID_NUMBERPAD_DELETE = static_cast<SoundIDs>(0x18);
 static const u32 maxDigitsValue = 999; //the most maxDigits digits hold
 
-NumberPad::NumberPad() : onPickHandler(nullptr), value(0), maxValue(maxDigitsValue), returnPageId(PAGE_NONE), isShowingOldValue(false) {
+NumberPad::NumberPad() : onPickHandler(nullptr), value(0), maxValue(maxDigitsValue), returnPageId(PAGE_NONE), tableBottomBmg(0),
+    bottomName(nullptr), bottomNumber(0), isShowingOldValue(false) {
     externControlCount = KEY_COUNT;
     internControlCount = 1; //the box
     hasBackButton = true;
@@ -48,6 +50,13 @@ void NumberPad::Prepare(u32 titleBmg, u32 value, u32 maxValue, u32 returnPageId,
     this->value = value < this->maxValue ? value : this->maxValue;
     this->returnPageId = returnPageId;
     this->onPickHandler = &onPick;
+    this->tableBottomBmg = 0;
+}
+
+void NumberPad::SetTableBottom(u32 bmgId, const wchar_t* name, u32 number) {
+    this->tableBottomBmg = bmgId;
+    this->bottomName = name;
+    this->bottomNumber = number;
 }
 
 UIControl* NumberPad::CreateExternalControl(u32 id) {
@@ -93,7 +102,11 @@ void NumberPad::OnActivate() {
 
     Text::Info info;
     info.intToPass[0] = this->maxValue;
-    this->bottomText->SetMessage(BMG_NUMBERPAD_BOTTOM, &info);
+    if(this->tableBottomBmg != 0) {
+        info.intToPass[1] = this->bottomNumber;
+        info.strings[0] = const_cast<wchar_t*>(this->bottomName);
+    }
+    this->bottomText->SetMessage(this->tableBottomBmg != 0 ? this->tableBottomBmg : BMG_NUMBERPAD_BOTTOM, &info);
     MenuInteractable::OnActivate(); //shows titleBmg; can enable every key and select key 0 (Menu::OnControlsInitialized)
     this->keys[1].SelectInitial(0); //where the game's pad starts
     this->UpdateOkKey();
@@ -102,6 +115,10 @@ void NumberPad::OnActivate() {
 //the value typed so far isn't taken, as with B; the settings page it goes back to then closes too
 void NumberPad::BeforeControlUpdate() {
     if(SettingsPanel::IsVoteTimeUp()) this->GoBack(0.0f);
+    else if(this->tableBottomBmg != 0 && this->currentState == STATE_ACTIVE && EventTablePage::IsRoomClosing()) {
+        this->returnPageId = PAGE_NONE; //the room only goes on with its own page on top
+        this->GoBack(0.0f);
+    }
 }
 
 int NumberPad::GetActivePlayerBitfield() const {

@@ -5,6 +5,7 @@
 #include <core/egg/Thread.hpp>
 #include <core/nw4r/ut/Font.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
+#include <MarioKartWii/UI/Text/FontMgr.hpp>
 #include <IO/IO.hpp>
 #include <PulsarSystem.hpp>
 #include <UI/UI.hpp>
@@ -13,6 +14,10 @@
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
 #include <include/c_wchar.h>
 #include <include/c_string.h>
+#include <Network/PacketExpansion.hpp> //last: it leaves 1-byte packing on
+#pragma pack() //a Wii stops at a float that isn't aligned
+struct PackingCheck { u8 a; float b; };
+static_assert(sizeof(PackingCheck) == 8, "RoomTable: 1-byte packing is still on");
 
 //small rather than fast: the code counts against what the mod may take at startup (boot-memory note), and none of this is in a race
 #pragma optimize_for_size on
@@ -26,16 +31,41 @@ namespace RoomTable {
 
 //---------------- the table ----------------
 
+//A name the host changed, kept for the player's next tables in this room
+struct Rename {
+    RFL::CreateID createID;
+    u8 aid;
+    u8 hudSlot;
+    wchar_t name[maxNameLength + 1]; //empty: this one is free
+};
+
+//What the host's changes need besides the table: it stays when a new table starts
+struct Changes {
+    u16 revision; //the last change's number
+    u16 sent[12]; //guest aid has been sent the changes up to this one (WriteChange)
+    u8 next[12]; //the table's player it is sent after those
+    Rename renames[maxPlayers];
+};
+
+struct Memory {
+    Table table;
+    Changes changes;
+};
+
 //On the system heap, made when the first section loads: static memory counts against what the code may take at startup (boot-memory
 //note), and a BootHook would change the order of the others (BootHook's positions are list indices)
 static Table* table = nullptr;
+static Changes* changes = nullptr;
 static void ReleaseJob(); //the picture's, below
 
 static void CreateTable() { //at every section load
     ReleaseJob();
     if(table != nullptr) return;
-    table = EGG::Heap::alloc<Table>(sizeof(Table), 0x4, RKSystem::mInstance.EGGSystem);
-    if(table != nullptr) memset(table, 0, sizeof(Table));
+    Memory* memory = EGG::Heap::alloc<Memory>(sizeof(Memory), 0x8, RKSystem::mInstance.EGGSystem);
+    if(memory == nullptr) return;
+    memset(memory, 0, sizeof(Memory));
+    table = &memory->table;
+    changes = &memory->changes;
 }
 static SectionLoadHook createTable(CreateTable);
 
@@ -57,10 +87,18 @@ static bool IsNoMii(const RFL::CreateID& id) {
 }
 
 //as the Event Table's records: a console's player slot, and the same Mii unless the game gave none
-static bool IsSamePlayer(const Player& player, const GPResult& result) {
-    if(player.aid != result.aid || player.hudSlot != result.hudSlot) return false;
-    if(IsNoMii(player.createID) || IsNoMii(result.createID)) return true;
-    return memcmp(&player.createID, &result.createID, sizeof(RFL::CreateID)) == 0;
+static bool IsSamePlayer(const Player& player, u8 aid, u8 hudSlot, const RFL::CreateID& createID) {
+    if(player.aid != aid || player.hudSlot != hudSlot) return false;
+    if(IsNoMii(player.createID) || IsNoMii(createID)) return true;
+    return memcmp(&player.createID, &createID, sizeof(RFL::CreateID)) == 0;
+}
+
+static Rename* FindRename(const Player& player) {
+    for(u32 i = 0; i < maxPlayers; ++i) {
+        Rename& rename = changes->renames[i];
+        if(rename.name[0] != 0 && IsSamePlayer(player, rename.aid, rename.hudSlot, rename.createID)) return &rename;
+    }
+    return nullptr;
 }
 
 void AddGP(const GPResult* results, u32 count, bool hasTeams, u32 groupId) {
@@ -71,7 +109,7 @@ void AddGP(const GPResult* results, u32 count, bool hasTeams, u32 groupId) {
         const GPResult& result = results[i];
         Player* player = nullptr;
         for(u32 k = 0; k < table->playerCount; ++k) {
-            if(IsSamePlayer(table->players[k], result)) {
+            if(IsSamePlayer(table->players[k], result.aid, result.hudSlot, result.createID)) {
                 player = &table->players[k];
                 break;
             }
@@ -87,8 +125,18 @@ void AddGP(const GPResult* results, u32 count, bool hasTeams, u32 groupId) {
         player->hudSlot = result.hudSlot;
         player->team = result.team;
         player->isLocal = result.isLocal;
-        if(result.name[0] != 0) memcpy(player->name, result.name, sizeof(player->name));
-        player->name[10] = 0;
+        if((player->changes & changedName) == 0) { //the host's name for them stays, in a new table too
+            if(result.name[0] != 0) {
+                memcpy(player->name, result.name, sizeof(result.name));
+                player->name[sizeof(result.name) / sizeof(wchar_t) - 1] = 0;
+            }
+            const Rename* rename = FindRename(*player);
+            if(rename != nullptr) {
+                memcpy(player->name, rename->name, sizeof(player->name));
+                player->changes |= changedName;
+                player->revision = 0; //the host numbers it when it sends it (WriteChange)
+            }
+        }
         if(result.hasMii) {
             player->mii = result.mii;
             player->hasMii = true;
@@ -99,6 +147,7 @@ void AddGP(const GPResult* results, u32 count, bool hasTeams, u32 groupId) {
     table->hasTeams = hasTeams;
     table->groupId = groupId;
     table->isPending = true;
+    table->gpTime = OS::GetTime();
     OS::Report("Pulsar: room table GP %d of %d, %d players\n", table->gpCount, maxGPs, table->playerCount);
 }
 
@@ -108,7 +157,14 @@ void OnRoomEntered(u32 sectionId, u32 groupId) {
     const bool isOtherGroup = groupId != 0 && table->groupId != 0 && groupId != table->groupId;
     OS::Report("Pulsar: room entered, section %x group %08x (table's %08x)%s\n", sectionId, groupId, table->groupId,
         !isAfterRace || isOtherGroup ? ", new table" : "");
-    if(!isAfterRace || isOtherGroup) Reset();
+    if(!isAfterRace || isOtherGroup) {
+        Reset();
+        memset(changes->renames, 0, sizeof(changes->renames));
+    }
+    for(u32 aid = 0; aid < 12; ++aid) { //every guest gets all the changes again: one may be another console now, or have missed some
+        changes->sent[aid] = static_cast<u16>(changes->revision - 0x4000);
+        changes->next[aid] = 0;
+    }
 }
 
 u32 GetPlayerTotal(const Player& player) {
@@ -130,6 +186,147 @@ u32 SortPlayers(u8* order) {
         order[k] = i;
     }
     return count;
+}
+
+//---------------- the host's changes ----------------
+
+static void OnChange() {
+    ++table->changeCount;
+    table->changeTime = OS::GetTime();
+}
+
+static u16 GetNextRevision() {
+    if(++changes->revision == 0) ++changes->revision; //0 is no change
+    return changes->revision;
+}
+
+//The player's name from now on, in this room's next tables too. No control characters: a message's escapes are some
+static bool TakeName(Player& player, const wchar_t* name) {
+    wchar_t taken[maxNameLength + 1];
+    memset(taken, 0, sizeof(taken));
+    u32 length = 0;
+    for(u32 i = 0; i < maxNameLength && name[i] != 0; ++i) if(static_cast<u16>(name[i]) >= 0x20) taken[length++] = name[i];
+    if(length == 0) return false;
+    const bool isOther = memcmp(player.name, taken, sizeof(taken)) != 0;
+    memcpy(player.name, taken, sizeof(taken));
+    player.changes |= changedName;
+
+    Rename* rename = FindRename(player);
+    for(u32 i = 0; i < maxPlayers && rename == nullptr; ++i) if(changes->renames[i].name[0] == 0) rename = &changes->renames[i];
+    if(rename == nullptr) { //24 names in one room: the oldest goes
+        memmove(&changes->renames[0], &changes->renames[1], sizeof(Rename) * (maxPlayers - 1));
+        rename = &changes->renames[maxPlayers - 1];
+    }
+    rename->createID = player.createID;
+    rename->aid = player.aid;
+    rename->hudSlot = player.hudSlot;
+    memcpy(rename->name, taken, sizeof(taken));
+    return isOther;
+}
+
+void SetName(u32 idx, const wchar_t* name) {
+    if(table == nullptr || idx >= table->playerCount) return;
+    Player& player = table->players[idx];
+    u32 same = 0;
+    while(same < maxNameLength && name[same] != 0 && name[same] == player.name[same]) ++same;
+    if(name[same] == player.name[same]) return; //the same name
+    if(!TakeName(player, name)) return;
+    player.revision = GetNextRevision();
+    OnChange();
+}
+
+void SetPoints(u32 idx, u32 gp, u32 points) {
+    if(table == nullptr || idx >= table->playerCount || gp >= table->gpCount || points > maxPoints) return;
+    Player& player = table->players[idx];
+    if(player.points[gp] == static_cast<s16>(points)) return;
+    player.points[gp] = points;
+    player.changes |= 1 << gp;
+    player.revision = GetNextRevision();
+    OnChange();
+}
+
+static u16 Hash(const u8* bytes, u32 length) {
+    u32 hash = 0x5A17;
+    for(u32 i = 0; i < length; ++i) hash = hash * 31 + bytes[i];
+    return static_cast<u16>(hash ^ hash >> 16);
+}
+
+static u16 GetMiiHash(const RFL::CreateID& id) { //0: no Mii
+    if(IsNoMii(id)) return 0;
+    const u16 hash = Hash(reinterpret_cast<const u8*>(&id), sizeof(RFL::CreateID));
+    return hash != 0 ? hash : 1;
+}
+
+static u16 GetChecksum(const Network::PulROOMTable& row) { //of what comes after it
+    const u8* start = reinterpret_cast<const u8*>(&row.revision);
+    return Hash(start, sizeof(Network::PulROOMTable) - (start - reinterpret_cast<const u8*>(&row)));
+}
+
+//revisions go round after 65535
+static bool IsAfter(u16 revision, u16 other) { return static_cast<s16>(static_cast<u16>(revision - other)) > 0; }
+
+bool WriteChange(u8 aid, Network::PulROOMTable& dest) {
+    if(table == nullptr || table->gpCount == 0 || aid >= 12) return false;
+    Player* player = nullptr;
+    for(u32 i = 0; i < table->playerCount; ++i) { //the oldest change this guest hasn't been sent
+        Player& other = table->players[i];
+        if(other.changes == 0) continue;
+        if(other.revision == 0) other.revision = GetNextRevision(); //a new table's player, with the name from before
+        if(IsAfter(other.revision, changes->sent[aid]) && (player == nullptr || IsAfter(player->revision, other.revision))) player = &other;
+    }
+    if(player != nullptr) changes->sent[aid] = player->revision;
+    else for(u32 i = 0; i < table->playerCount && player == nullptr; ++i) { //all of them in turn: any packet can get lost
+        const u32 idx = (changes->next[aid] + i) % table->playerCount;
+        if(table->players[idx].changes == 0) continue;
+        player = &table->players[idx];
+        changes->next[aid] = idx + 1;
+    }
+    if(player == nullptr) return false;
+    dest.gpCount = table->gpCount; //the rest of the packet is there already
+    dest.place = player->aid << 4 | (player->hudSlot & 0xF);
+    dest.changes = player->changes;
+    dest.miiHash = GetMiiHash(player->createID);
+    dest.revision = player->revision;
+    for(u32 g = 0; g < maxGPs; ++g) dest.points[g] = player->points[g];
+    for(u32 i = 0; i < maxNameLength; ++i) dest.name[i] = player->name[i];
+    dest.checksum = GetChecksum(dest);
+    return true;
+}
+
+//The GPs are counted from the last one: a console that came into the room later has fewer of them, or started its table at another one
+void ReadChange(const Network::PulROOMTable& row) {
+    if(table == nullptr || table->gpCount == 0) return;
+    if(row.checksum != GetChecksum(row) || row.gpCount == 0 || row.gpCount > maxGPs) return;
+    Player* player = nullptr;
+    for(u32 i = 0; i < table->playerCount; ++i) { //console, slot and Mii; one of the two without a Mii if there is nobody closer
+        Player& other = table->players[i];
+        if(other.aid != row.place >> 4 || other.hudSlot != (row.place & 0xF)) continue;
+        const u16 hash = GetMiiHash(other.createID);
+        if(hash != row.miiHash && hash != 0 && row.miiHash != 0) continue;
+        player = &other;
+        if(hash == row.miiHash) break;
+    }
+    if(player == nullptr) return; //one who left before this console came
+    if(player->revision != 0 && !IsAfter(row.revision, player->revision)) return;
+    player->revision = row.revision;
+    bool isChanged = false;
+    const s32 shift = static_cast<s32>(table->gpCount) - row.gpCount;
+    for(s32 g = 0; g < row.gpCount; ++g) {
+        const s32 own = g + shift;
+        const s16 points = row.points[g];
+        if((row.changes & 1 << g) == 0 || own < 0 || points < 0 || points > maxPoints) continue;
+        player->changes |= 1 << own;
+        if(player->points[own] == points) continue;
+        player->points[own] = points;
+        isChanged = true;
+    }
+    if((row.changes & changedName) != 0) {
+        wchar_t name[maxNameLength + 1];
+        for(u32 i = 0; i < maxNameLength; ++i) name[i] = row.name[i];
+        name[maxNameLength] = 0;
+        if(TakeName(*player, name)) isChanged = true;
+    }
+    if(isChanged) OnChange();
 }
 
 //---------------- teams ----------------
@@ -178,9 +375,13 @@ static void CopyMsg(wchar_t* dest, u32 length, u32 bmgId, const wchar_t* fallbac
     dest[i] = 0;
 }
 
-static void RankText(wchar_t* dest, u32 length, u32 rank) {
-    if(rank >= 1 && rank <= 12) CopyMsg(dest, length, BMG_EVENT_TABLE_RANK + rank - 1, L"-");
-    else swprintf(dest, length, L"%uth", rank);
+void GetRankText(wchar_t* dest, u32 length, u32 rank) {
+    if(rank >= 1 && rank <= 12) {
+        CopyMsg(dest, length, BMG_EVENT_TABLE_RANK + rank - 1, L"-");
+        return;
+    }
+    const u32 digit = rank < 20 ? 0 : rank % 10;
+    swprintf(dest, length, L"%u%ls", rank, digit == 1 ? L"st" : digit == 2 ? L"nd" : digit == 3 ? L"rd" : L"th");
 }
 
 static void PointsText(wchar_t* dest, u32 length, s32 points) {
@@ -198,9 +399,10 @@ struct PictureJob {
     u8* work;
     char tables[IOS::ipcMaxPath];
     char folder[IOS::ipcMaxPath];
-    char path[IOS::ipcMaxPath];
+    char path[IOS::ipcMaxPath]; //the file; from the start for a GP whose picture is there already, which the new one takes the place of
     char baseName[16];
 };
+static const u32 changeDelay = 3000; //milliseconds after the host's last change: they often come one after the other
 
 static PictureJob* job = nullptr;
 static IO* pictureIO = nullptr;
@@ -225,9 +427,9 @@ static void FillPicture(Picture::Data& data) {
         Picture::Row& row = data.rows[r];
         const u32 total = GetPlayerTotal(player);
         if(r == 0 || total != GetPlayerTotal(table->players[order[r - 1]])) rank = r + 1;
-        RankText(row.rank, 8, rank);
+        GetRankText(row.rank, 8, rank);
         u32 n = 0;
-        for(; n < 10 && player.name[n] != 0; ++n) row.name[n] = player.name[n];
+        for(; n < maxNameLength && player.name[n] != 0; ++n) row.name[n] = player.name[n];
         row.name[n] = 0;
         if(n == 0) swprintf(row.name, 16, L"Player");
         for(u32 c = 0; c < maxGPs; ++c) PointsText(row.cells[c], 8, player.points[c]);
@@ -246,7 +448,7 @@ static void FillPicture(Picture::Data& data) {
         const u32 t = sums.order[k];
         Picture::Row& row = data.rows[count + k];
         if(k == 0 || sums.totals[t] != sums.totals[sums.order[k - 1]]) rank = k + 1;
-        RankText(row.rank, 8, rank);
+        GetRankText(row.rank, 8, rank);
         CopyMsg(row.name, 16, BMG_EXTENDEDTEAMS_TEAM_NAME + t, L"Team");
         for(u32 c = 0; c < maxGPs; ++c) PointsText(row.cells[c], 8, c < columns ? sums.points[t][c] : -1);
         PointsText(row.total, 8, sums.totals[t]);
@@ -258,14 +460,23 @@ static void FillPicture(Picture::Data& data) {
     data.teamRows = teams;
 }
 
-//On the picture's own thread: the folders, a file name not taken yet ("22-51.png", then "22-51_2.png"...), the file
+//On the picture's own thread: the folders, a file name not taken yet ("22-51.png", then "22-51_2.png"...), the file. A changed table goes
+//over its last picture instead: what is left of a longer one is filled up (PngWriter::End), as Riivolution's card and the NAND have no
+//way to shorten a file that works for all of them
 static void RunPicture(void* arg) {
     PictureJob& j = *static_cast<PictureJob*>(arg);
     IO& io = *pictureIO;
     io.CreateFolder(j.tables);
     io.CreateFolder(j.folder);
     bool isOpen = false;
+    s32 oldSize = 0;
+    if(j.path[0] != 0 && io.OpenFile(j.path, FILE_MODE_READ)) {
+        oldSize = io.GetFileSize();
+        io.Close();
+        isOpen = io.OpenFile(j.path, FILE_MODE_WRITE);
+    }
     for(u32 n = 1; n < 10 && !isOpen; ++n) {
+        oldSize = 0;
         if(n == 1) snprintf(j.path, IOS::ipcMaxPath, "%s/%s.png", j.folder, j.baseName);
         else snprintf(j.path, IOS::ipcMaxPath, "%s/%s_%u.png", j.folder, j.baseName, n);
         const bool exists = io.OpenFile(j.path, FILE_MODE_READ);
@@ -275,7 +486,7 @@ static void RunPicture(void* arg) {
         if(!isOpen) break;
     }
     const OS::Time start = OS::GetTime();
-    const bool isSaved = isOpen && Picture::Save(j.data, *j.font, io, j.work);
+    const bool isSaved = isOpen && Picture::Save(j.data, *j.font, io, j.work, oldSize > 0 ? oldSize : 0);
     io.Close();
     OS::Report("Pulsar: room table picture %s: %s (%d ms)\n", j.path, isSaved ? "saved" : "NOT saved",
         OS::TicksToMilliseconds(OS::GetTime() - start));
@@ -292,15 +503,30 @@ static void ReleaseJob() {
     job = nullptr;
 }
 
-void StartPicture(const nw4r::ut::Font* font) {
-    if(table == nullptr || table->gpCount == 0 || table->savedGPs == table->gpCount || font == nullptr) return;
+static void SetPictureMade() {
+    table->savedGPs = table->gpCount;
+    table->savedChanges = table->changeCount;
+}
+
+void StartPicture(bool isNow) {
+    if(table == nullptr || table->gpCount == 0) return;
+    const bool isNewGP = table->savedGPs != table->gpCount;
+    if(!isNewGP) {
+        if(table->savedChanges == table->changeCount) return;
+        if(!isNow && OS::TicksToMilliseconds(OS::GetTime() - table->changeTime) < changeDelay) return;
+    }
+    //the layouts' kart_kanji_font is the game's own; in the Korean game kart_font_korea, which it has in that one's place
+    const nw4r::ut::Font* font = Text::FontMgr::sInstance != nullptr ? Text::FontMgr::sInstance->fonts[Text::KART_KANJI_FONT]
+        : static_cast<Text::GameFont*>(nullptr);
+    if(font == nullptr) return;
     const IO* mainIO = IO::sInstance;
     if(mainIO == nullptr || mainIO->type == IOType_ISO) { //an ISO without Riivolution, on a Wii: no SD card through Pulsar
         pictureState = PICTURE_NO_STORAGE;
-        table->savedGPs = table->gpCount;
+        SetPictureMade();
         return;
     }
     if(pictureState == PICTURE_SAVING) return; //the last one is still being written: next time
+    const bool isOver = !isNewGP && picturePath[0] != 0; //this GP's picture again
     EGG::Heap* heap = System::sInstance->heap;
     if(job == nullptr) {
         job = EGG::Heap::alloc<PictureJob>(sizeof(PictureJob), 0x20, heap);
@@ -325,7 +551,7 @@ void StartPicture(const nw4r::ut::Font* font) {
     }
     if(job->work == nullptr || pictureIO == nullptr || pictureThread == nullptr) {
         pictureState = PICTURE_FAILED;
-        table->savedGPs = table->gpCount;
+        SetPictureMade();
         ReleaseJob();
         return;
     }
@@ -333,14 +559,15 @@ void StartPicture(const nw4r::ut::Font* font) {
     FillPicture(job->data);
     job->font = font;
     OS::CalendarTime time;
-    OS::TicksToCalendarTime(OS::GetTime(), &time);
+    OS::TicksToCalendarTime(table->gpTime, &time); //the GP's: a picture made again has the same
     swprintf(job->data.date, 24, L"%04d-%02d-%02d  %02d:%02d", time.year, time.mon + 1, time.mday, time.hour, time.min);
     snprintf(job->tables, IOS::ipcMaxPath, "%s/Tables", System::sInstance->GetModFolder());
     snprintf(job->folder, IOS::ipcMaxPath, "%s/%04d-%02d-%02d", job->tables, time.year, time.mon + 1, time.mday);
     snprintf(job->baseName, 16, "%02d-%02d", time.hour, time.min);
-    job->path[0] = 0;
+    if(isOver) memcpy(job->path, picturePath, sizeof(job->path));
+    else job->path[0] = 0;
     picturePath[0] = 0;
-    table->savedGPs = table->gpCount;
+    SetPictureMade();
     pictureState = PICTURE_SAVING;
     if(!pictureThread->Request(&RunPicture, job, 0)) pictureState = PICTURE_FAILED;
 }
@@ -422,7 +649,7 @@ struct LinkWriter {
         if(written == 0) this->Ascii("Player");
     }
     void PlayerLine(const Player& player, u32 columns) {
-        this->Name(player.name, 10);
+        this->Name(player.name, maxNameLength);
         this->Byte(' ');
         for(u32 g = 0; g < columns; ++g) {
             if(g > 0) this->Byte('|');

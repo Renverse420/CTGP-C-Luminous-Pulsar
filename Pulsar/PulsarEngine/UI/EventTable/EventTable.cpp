@@ -1,6 +1,8 @@
 #include <UI/EventTable/EventTable.hpp>
 #include <core/RK/RKSystem.hpp>
 #include <UI/EventTable/RoomTable.hpp>
+#include <UI/EventTable/KeyboardPage.hpp>
+#include <Settings/UI/NumberPadPage.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
@@ -11,16 +13,16 @@
 #include <core/nw4r/lyt/Picture.hpp>
 #include <core/nw4r/lyt/TextBox.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
-#include <MarioKartWii/UI/Text/FontMgr.hpp>
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/RKNet/USER.hpp>
 #include <MarioKartWii/Input/ControllerHolder.hpp>
-#include <Network/PacketExpansion.hpp>
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <PulsarSystem.hpp>
 #include <include/c_string.h>
+#include <Network/PacketExpansion.hpp>
+#pragma pack() //PacketExpansion.hpp leaves everything after it packed on single bytes: a float at an odd address stops a real Wii
 
 extern "C" void GXInvalidateTexAll();
 
@@ -286,13 +288,20 @@ bool EventTablePage::IsQRPressed() {
     return IsButtonPressed(&GetQRButton);
 }
 
-static bool IsPlayerOneOnGameCube() {
+bool EventTablePage::IsOnGameCube() {
     const Input::RealControllerHolder* holder = SectionMgr::sInstance->pad.padInfos[0].controllerHolder;
     return holder != nullptr && holder->curController != nullptr && holder->curController->GetType() == GCN;
 }
 
 u32 EventTablePage::GetHintBmg() {
-    return IsPlayerOneOnGameCube() ? BMG_EVENT_TABLE_HINT : BMG_EVENT_TABLE_HINT_MINUS;
+    return IsOnGameCube() ? BMG_EVENT_TABLE_HINT : BMG_EVENT_TABLE_HINT_MINUS;
+}
+
+bool EventTablePage::IsRoomHost() {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if(controller == nullptr) return false;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    return sub.localAid == sub.hostAid;
 }
 
 //---------------- the page ----------------
@@ -359,6 +368,11 @@ static const TextSize qrCaptionText ={ 24.0f, 29.0f, 32.0f };
 static const TextSize qrStatusText ={ 14.0f, 17.0f, 19.0f };
 static const u32 qrStatusColor = 0xB4C3E0FF;
 
+//The host's cursor: how much bigger than its cell the button is, on both sides together (a key is drawn smaller while it isn't chosen), and
+//about what it takes of the section's memory
+static const float cellMargin = 8.0f;
+static const u32 cellMemory = 24000;
+
 static const char* const blockPanes[EventTablePage::maxColumns] ={ "b0", "b1", "b2", "b3" };
 static_assert(EventTablePage::maxTeams <= TEAM_COUNT, "Event Table: a row for each of the best Extended Teams teams");
 static_assert(RoomTable::maxGPs <= EventTablePage::maxColumns, "Event Table: a column for each of the room table's GPs");
@@ -378,7 +392,9 @@ struct EventTablePage::View {
     u32 teams[maxPlayers]; //TEAM_COUNT: none
     Mii* miis[maxPlayers]; //the vote's: its name and face
     const wchar_t* names[maxPlayers]; //the room's, without a Mii
-    const MiiGroup* faces; //player i's face is this group's Mii i
+    const MiiGroup* faces; //player i's face is this group's Mii faceIdx[i], noPlayer for none
+    u32 faceIdx[maxPlayers];
+    u32 ranks[maxPlayers]; //from 1; the same for equal sums
     u32 teamCount;
     u32 teamOrder[TEAM_COUNT];
     s32 teamSums[TEAM_COUNT];
@@ -386,12 +402,18 @@ struct EventTablePage::View {
 };
 
 EventTablePage::EventTablePage() : isClosing(false), isRoomPage(isNextInRoom), rowControls(maxPlayers), teamControls(maxTeams), isQRShown(false),
-    hasQR(false), framesToRefresh(0), shownPictureState(0xFF), roomMiis(nullptr), qrTexture(nullptr), qrSide(0), tableFont(nullptr) {
+    hasQR(false), framesToRefresh(0), shownPictureState(0xFF), roomMiis(nullptr), qrTexture(nullptr), qrWork(nullptr), qrSide(0), qrChanges(0),
+    canEdit(isNextInRoom && IsRoomHost()), isCellUp(false), isComingBack(false), cursorPlayer(0), cursorColumn(0), topRow(0), shownChanges(0),
+    cell(nullptr) {
     hasBackButton = true;
     externControlCount = 0;
     if(this->isRoomPage) GetRoomControls(this->rowControls, this->teamControls);
     //the header, the rows, the teams' header and rows; Menu::OnInit adds its own after
     internControlCount = 1 + this->rowControls + (this->teamControls > 0 ? 1 + this->teamControls : 0);
+    if(this->canEdit) { //the last one: it lies over the rows
+        this->cell = new PushButton;
+        ++internControlCount;
+    }
     extraControlNumber = 0;
     controlSources = 2; //the title and the bottom bar
     titleBmg = BMG_EVENT_TABLE_TITLE;
@@ -402,7 +424,10 @@ EventTablePage::EventTablePage() : isClosing(false), isRoomPage(isNextInRoom), r
     isLocked = false;
     activePlayerBitfield = 1;
     statusText[0] = 0;
-    for(u32 i = 0; i < maxPlayers; ++i) roomMiiPlayers[i] = 0xFF;
+    for(u32 i = 0; i < maxPlayers; ++i) {
+        roomMiiPlayers[i] = noPlayer;
+        rowPlayers[i] = noPlayer;
+    }
 
     onButtonClickHandler.subject = this;
     onButtonClickHandler.ptmf = &EventTablePage::OnButtonClick;
@@ -414,16 +439,27 @@ EventTablePage::EventTablePage() : isClosing(false), isRoomPage(isNextInRoom), r
     onBackPressHandler.ptmf = &EventTablePage::OnBackPress;
     onBackButtonClickHandler.subject = this;
     onBackButtonClickHandler.ptmf = &EventTablePage::OnBackButtonClick;
+    onDirectionPressHandler.subject = this;
+    onDirectionPressHandler.ptmf = &EventTablePage::OnDirectionPress;
+    onNamePickHandler.subject = this;
+    onNamePickHandler.ptmf = &EventTablePage::OnNamePick;
+    onPointsPickHandler.subject = this;
+    onPointsPickHandler.ptmf = &EventTablePage::OnPointsPick;
 
     this->controlsManipulatorManager.Init(1, false);
     this->SetManipulatorManager(this->controlsManipulatorManager);
     this->controlsManipulatorManager.SetGlobalHandler(BACK_PRESS, this->onBackPressHandler, false, false);
+    for(int action = UP_PRESS; this->canEdit && action <= RIGHT_PRESS; ++action) { //with a handler for them, the game doesn't move the cursor itself
+        this->controlsManipulatorManager.SetGlobalHandler(static_cast<Action>(action), this->onDirectionPressHandler, false, false);
+    }
 }
 
 //the room's page's own memory (its section's heap): its faces and the QR code's
 EventTablePage::~EventTablePage() {
     delete this->roomMiis;
+    delete this->cell;
     if(this->qrTexture != nullptr) EGG::Heap::free(this->qrTexture, nullptr);
+    if(this->qrWork != nullptr) EGG::Heap::free(this->qrWork, nullptr);
 }
 
 //The room's table's rows: its players, as many as the page shows; with Extended Teams, its teams in play, as many as it shows
@@ -450,29 +486,21 @@ void EventTablePage::GetRoomControls(u8& rows, u8& teams) {
 //At most what the room's page takes from its section's heap. In the room all of a layout comes from that heap (in the vote and offline
 //its panes come from the scene's other one), so these are the room's figures, measured 2026-12-15 with LoadRow's text sizes: the first
 //row 34,860 bytes (it keeps the usual text size), every other line 12,488, the menu's own title, bottom bar and Back 47,500 together;
-//then the QR code's texture and its encoder's memory (given back right away), the faces' group, the page itself. 2 players: 122,144
-//bytes. (Before the text sizes every line took 34,860 there, and the 25,600 this counted with was the offline figure: with 16 lines or
-//more, 12 players in teams, the page would not have fit the 630 KB the room had)
+//then the QR code's texture and its encoder's memory (both kept at their biggest since 2026-12-23: the table can change), the faces' group,
+//the page itself, and for the host the cursor's button. (Before the text sizes every line took 34,860 there, and the 25,600 this counted
+//with was the offline figure: with 16 lines or more, 12 players in teams, the page would not have fit the 630 KB the room had)
 u32 EventTablePage::GetRoomPageSize() {
     u8 rows;
     u8 teams;
     GetRoomControls(rows, teams);
     const u32 lines = 1 + rows + (teams > 0 ? 1 + teams : 0);
-    char link[2048];
-    const u32 side = RoomTable::QRSideFor(RoomTable::MakeLink(link, sizeof(link)));
-    const u32 textureSide = side == 0 ? 0 : (side + 8 + 7) & ~7;
-    return 36000 + (lines - 1) * 13000 + 60000 + textureSide * textureSide + RoomTable::QRWorkSize + 4096 + sizeof(EventTablePage);
+    return 36000 + (lines - 1) * 13000 + 60000 + qrTextureSide * qrTextureSide + RoomTable::QRWorkSize + 4096 + sizeof(EventTablePage)
+        + (IsRoomHost() ? cellMemory + sizeof(PushButton) : 0);
 }
 
 void EventTablePage::OnInit() {
     Menu::OnInit();
     this->backButton.SetOnClickHandler(this->onBackButtonClickHandler, 0);
-    //the rows' font as the layout has it (kart_kanji_font), for the room table's picture: messages can change a text box's font
-    const nw4r::lyt::TextBox* name = static_cast<const nw4r::lyt::TextBox*>(this->header.layout.GetPaneByName("name"));
-    this->tableFont = name != nullptr ? name->font : static_cast<const nw4r::ut::Font*>(nullptr);
-    //The Korean game loads kart_font_korea.brfnt in kart_kanji_font's place, and the layouts' kart_kanji_font.brfnt finds no font by that
-    //name: their text boxes get their font when a message is set. The game's own (Text::FontMgr) is the one they get
-    if(this->tableFont == nullptr && Text::FontMgr::sInstance != nullptr) this->tableFont = Text::FontMgr::sInstance->fonts[Text::KART_KANJI_FONT];
     //the header's plate_top as it is: the room's QR view puts the code there for a while
     nw4r::lyt::Pane* plate = this->header.layout.GetPaneByName("plate_top");
     nw4r::lyt::Material* material = plate != nullptr ? plate->GetMaterial() : static_cast<nw4r::lyt::Material*>(nullptr);
@@ -485,7 +513,9 @@ void EventTablePage::OnInit() {
     if(this->isRoomPage) {
         this->roomMiis = new MiiGroup;
         this->roomMiis->Init(this->rowControls, 4, nullptr);
-        this->MakeQR();
+        this->qrTexture = EGG::Heap::alloc<u8>(qrTextureSide * qrTextureSide, 0x20);
+        this->qrWork = EGG::Heap::alloc<u8>(RoomTable::QRWorkSize, 0x20);
+        this->CheckQR();
     }
 }
 
@@ -509,6 +539,15 @@ UIControl* EventTablePage::CreateControl(u32 id) {
     else if(id <= rows) line = &this->rows[id - 1];
     else if(this->teamControls > 0 && id == rows + 1) line = &this->teamHeader;
     else if(this->teamControls > 0 && id <= rows + 1 + this->teamControls) line = &this->teamRows[id - rows - 2];
+    else if(this->cell != nullptr) {
+        TextBoxChars chars(lineTextChars);
+        this->AddControl(this->controlCount++, *this->cell, 0);
+        this->cell->Load(UI::buttonFolder, "NumberPadKeyboard", "Key1", this->activePlayerBitfield, 0, false);
+        this->cell->SetPaneVisibility("shadow", false); //it would darken the row below
+        this->cell->buttonId = 1;
+        this->SetButtonHandlers(*this->cell);
+        return this->cell;
+    }
     if(line == nullptr) return nullptr;
     this->LoadRow(*line);
     return line;
@@ -556,17 +595,25 @@ void EventTablePage::OnActivate() {
     this->prevPageId = PAGE_NONE;
     this->header.isHidden = false;
     if(this->isRoomPage) {
-        //the room's table: a GP that just ended is seen now, its picture is made (the QR code was made with the page)
+        //the room's table: a GP that just ended is seen now, its picture is made
         RoomTable::ClearPending();
         this->isQRShown = false;
+        if(!this->isComingBack) {
+            this->isCellUp = false;
+            this->topRow = 0;
+        }
+        this->isComingBack = false;
         this->RestoreHeader();
-        this->LoadRoomMiis();
+        this->CheckQR();
         this->FillRoom();
-        RoomTable::StartPicture(this->tableFont);
+        RoomTable::StartPicture(false);
         this->shownPictureState = 0xFF;
         this->framesToRefresh = refreshFrames;
         MenuInteractable::OnActivate();
         this->SetRoomBottomText();
+        //coming back from the keyboard, Menu keeps the button the cursor was on
+        if(this->isCellUp) this->cell->SelectInitial(0);
+        else if(this->canEdit) this->backButton.SelectInitial(0);
         return;
     }
     ExpVR* vr = GetVRPage();
@@ -600,13 +647,15 @@ void EventTablePage::BeforeControlUpdate() {
             this->Close(1, 0.0f);
             return;
         }
+        if(this->shownChanges != RoomTable::Get().changeCount) this->OnTableChanged(); //the host's, on another console
         if(this->hasQR && IsQRPressed()) this->SetQRShown(!this->isQRShown);
         if(this->framesToRefresh > 0 && --this->framesToRefresh == 0) {
             if(!this->isQRShown) this->FillRoom(); //the faces, once they're made
-            RoomTable::StartPicture(this->tableFont); //if the last picture was still being written when the page opened
+            RoomTable::StartPicture(false); //if the last picture was still being written, or the table changed
             this->framesToRefresh = refreshFrames;
         }
         if(this->isQRShown) this->UpdateQRStatus();
+        else if(this->canEdit) this->HandleCursor();
         return;
     }
     if(GetVoteTimeLeft() <= closeBeforeVoteEnd || IsTogglePressed()) {
@@ -639,6 +688,7 @@ void EventTablePage::Close(u32 animDirection, float delay) {
     if(this->isClosing) return;
     this->isClosing = true;
     this->nextPageId = PAGE_NONE;
+    if(this->isRoomPage) RoomTable::StartPicture(true); //the last changes too, before the room goes on
     this->EndStateAnimated(animDirection, delay);
 }
 
@@ -723,6 +773,7 @@ static void PlacePlates(LayoutUIControl& line, float width, float height) {
 //Mii idx's face in SetMiiPane's texture 2 is made: that texture's MiiTexObj::hasMiiObj, after its GX::TexObj (what
 //MiiGroup::HasMiiTexObjs looks at in each texture); SetMiiPane leaves a pane without one as it is
 static bool HasFace(const MiiGroup& group, u32 idx) {
+    if(idx >= group.miiCount) return false;
     const u8* faces = reinterpret_cast<const u8*>(group.texObj[2]);
     return faces != nullptr && faces[idx * sizeof(MiiTexObj) + sizeof(GX::TexObj)] != 0;
 }
@@ -835,6 +886,11 @@ void EventTablePage::Fill() {
         }
         view.order[k] = i;
     }
+    for(u32 r = 0; r < playerCount; ++r) {
+        const u32 i = view.order[r];
+        view.ranks[i] = r > 0 && view.sums[i] == view.sums[view.order[r - 1]] ? view.ranks[view.order[r - 1]] : r + 1;
+        view.faceIdx[i] = view.miis[i] != nullptr ? i : noPlayer;
+    }
 
     //each player's points in each column: -1 when unknown, 0 for a column not started yet (no race played)
     for(u32 i = 0; i < playerCount; ++i) {
@@ -876,7 +932,7 @@ void EventTablePage::Fill() {
     this->Show(view);
 }
 
-//The room's table: a column per GP, the best maxPlayers of its players (those who left too), their faces in roomMiis (LoadRoomMiis)
+//The room's table: a column per GP, and of its players (those who left too), best first, the rows' from topRow on
 void EventTablePage::FillRoom() {
     const RoomTable::Table& table = RoomTable::Get();
     View view;
@@ -885,24 +941,43 @@ void EventTablePage::FillRoom() {
     view.faces = this->roomMiis;
     u8 order[RoomTable::maxPlayers];
     const u32 count = RoomTable::SortPlayers(order);
-    view.playerCount = count < maxPlayers ? count : maxPlayers;
+    const u32 rows = this->rowControls;
+    view.playerCount = count < rows ? count : rows;
+    this->shownChanges = table.changeCount;
+    if(this->isCellUp) { //the cursor stays with its player, whose place may be another one now
+        u32 place = 0;
+        while(place < count && order[place] != this->cursorPlayer) ++place;
+        if(place < this->topRow) this->topRow = place;
+        else if(place >= this->topRow + rows) this->topRow = place + 1 - rows;
+    }
+    if(this->topRow + view.playerCount > count) this->topRow = count - view.playerCount;
+    for(u32 r = 0; r < rows; ++r) this->rowPlayers[r] = r < view.playerCount ? order[this->topRow + r] : noPlayer;
+    this->LoadRoomMiis();
     bool isTeamShown[TEAM_COUNT];
     for(u32 t = 0; t < TEAM_COUNT; ++t) {
         view.teamSums[t] = 0;
         isTeamShown[t] = false;
         for(u32 c = 0; c < maxColumns; ++c) view.teamBlocks[t][c] = 0;
     }
-    for(u32 r = 0; r < count; ++r) {
-        const RoomTable::Player& player = table.players[order[r]];
+    u32 rank = 0;
+    s32 lastTotal = -1;
+    for(u32 place = 0; place < count; ++place) {
+        const RoomTable::Player& player = table.players[order[place]];
         const s32 total = RoomTable::GetPlayerTotal(player);
+        if(total != lastTotal) rank = place + 1;
+        lastTotal = total;
         const u32 team = table.hasTeams ? player.team : TEAM_COUNT;
         if(team < TEAM_COUNT) { //the teams count every player, those not shown too
             isTeamShown[team] = true;
             view.teamSums[team] += total;
             for(s32 c = 0; c < view.columnCount; ++c) if(player.points[c] > 0) view.teamBlocks[team][c] += player.points[c];
         }
-        if(r >= view.playerCount) continue;
+        if(place < this->topRow || place >= this->topRow + view.playerCount) continue;
+        const u32 r = place - this->topRow;
         view.order[r] = r; //the rows are in the table's order already
+        view.ranks[r] = rank;
+        view.faceIdx[r] = noPlayer;
+        for(u32 f = 0; f < rows; ++f) if(this->roomMiiPlayers[f] == order[place]) view.faceIdx[r] = f;
         view.sums[r] = total;
         for(s32 c = 0; c < view.columnCount; ++c) view.blockPoints[r][c] = player.points[c] < 0 ? -1 : player.points[c];
         view.isLocal[r] = player.isLocal;
@@ -912,24 +987,36 @@ void EventTablePage::FillRoom() {
     }
     OrderTeams(view, isTeamShown);
     this->Show(view);
+    this->ShowCell();
 }
 
-//The room's faces: row r's player's Mii in roomMiis' Mii r (the rows' order changes with each GP)
+//The room's faces: those who are still shown keep theirs, whatever their row now; the others' places are free for new ones
 void EventTablePage::LoadRoomMiis() {
     if(this->roomMiis == nullptr) return;
     const RoomTable::Table& table = RoomTable::Get();
-    u8 order[RoomTable::maxPlayers];
-    const u32 count = RoomTable::SortPlayers(order);
-    for(u32 r = 0; r < this->rowControls; ++r) {
-        const RoomTable::Player* player = r < count ? &table.players[order[r]] : static_cast<const RoomTable::Player*>(nullptr);
-        if(player != nullptr && player->hasMii) {
-            this->roomMiis->LoadMii(r, const_cast<RFL::StoreData*>(&player->mii));
-            this->roomMiiPlayers[r] = order[r];
+    const u32 rows = this->rowControls;
+    for(u32 f = 0; f < rows; ++f) {
+        if(this->roomMiiPlayers[f] == noPlayer) continue;
+        bool isShown = false;
+        for(u32 r = 0; r < rows; ++r) if(this->rowPlayers[r] == this->roomMiiPlayers[f]) isShown = true;
+        if(isShown) continue;
+        this->roomMiis->DeleteMii(f);
+        this->roomMiiPlayers[f] = noPlayer;
+    }
+    for(u32 r = 0; r < rows; ++r) {
+        const u8 player = this->rowPlayers[r];
+        if(player == noPlayer || !table.players[player].hasMii) continue;
+        u32 place = rows;
+        for(u32 f = 0; f < rows; ++f) {
+            if(this->roomMiiPlayers[f] == player) {
+                place = rows;
+                break;
+            }
+            if(this->roomMiiPlayers[f] == noPlayer && place == rows) place = f;
         }
-        else if(this->roomMiiPlayers[r] != 0xFF) {
-            this->roomMiis->DeleteMii(r);
-            this->roomMiiPlayers[r] = 0xFF;
-        }
+        if(place == rows) continue; //they have one
+        this->roomMiis->LoadMii(place, const_cast<RFL::StoreData*>(&table.players[player].mii));
+        this->roomMiiPlayers[place] = player;
     }
 }
 
@@ -1036,13 +1123,20 @@ void EventTablePage::Show(const View& view) {
     //the players: glass plates, this console's orange in a black border (as the race results' own row); with Extended Teams, in the
     //player's team's color
     const float firstRowY = tableTop - headerHeight - headerGap - rowHeight / 2.0f;
-    u32 rank = 0;
+    this->grid.firstRowY = firstRowY;
+    this->grid.pitch = pitch;
+    this->grid.rowHeight = rowHeight;
+    this->grid.x[0] = nameX;
+    this->grid.width[0] = nameWidth;
+    for(u32 c = 0; c < maxColumns; ++c) {
+        this->grid.x[1 + c] = blockX[c];
+        this->grid.width[1 + c] = blockWidth;
+    }
     for(u32 r = 0; r < rowControls; ++r) {
         LayoutUIControl& row = this->rows[r];
         row.isHidden = r >= playerCount;
         if(row.isHidden) continue;
         const u32 i = view.order[r];
-        if(r == 0 || view.sums[i] != view.sums[view.order[r - 1]]) rank = r + 1;
         PlaceRow(row, firstRowY - r * pitch);
         if(view.teams[i] < TEAM_COUNT) {
             u8 color[3];
@@ -1067,11 +1161,12 @@ void EventTablePage::Show(const View& view) {
         row.SetPaneVisibility("border", view.isLocal[i]);
 
         //the face (the vote's member list's, or the room's own), once its textures are made: until then the panes have none
-        const bool hasFace = view.faces != nullptr && (view.miis[i] != nullptr || view.isGPs) && HasFace(*view.faces, i);
+        const u32 faceIdx = view.faceIdx[i];
+        const bool hasFace = view.faces != nullptr && HasFace(*view.faces, faceIdx);
         row.SetPaneVisibility("icon_null", hasFace);
         if(hasFace) {
-            row.SetMiiPane("chara_icon", *view.faces, i, 2);
-            row.SetMiiPane("chara_icon_sha", *view.faces, i, 2);
+            row.SetMiiPane("chara_icon", *view.faces, faceIdx, 2);
+            row.SetMiiPane("chara_icon_sha", *view.faces, faceIdx, 2);
         }
 
         if(view.miis[i] != nullptr) {
@@ -1094,7 +1189,14 @@ void EventTablePage::Show(const View& view) {
         SetNumber(row, "total", view.sums[i]);
         SetTextColor(row, "total", pointsColor);
 
-        row.SetTextBoxMessage("rank", BMG_EVENT_TABLE_RANK + rank - 1);
+        if(view.ranks[i] <= maxPlayers) row.SetTextBoxMessage("rank", BMG_EVENT_TABLE_RANK + view.ranks[i] - 1);
+        else { //only the room's table, scrolled
+            wchar_t text[8];
+            RoomTable::GetRankText(text, 8, view.ranks[i]);
+            Text::Info rankInfo;
+            rankInfo.strings[0] = text;
+            row.SetTextBoxMessage("rank", BMG_TEXT, &rankInfo);
+        }
         SetTextColor(row, "rank", rankColor);
     }
 
@@ -1135,36 +1237,222 @@ void EventTablePage::Show(const View& view) {
     }
 }
 
-//---------------- the room mode's QR code ----------------
+//---------------- the host's changes ----------------
 
-//The code of the table's link (RoomTable::MakeLink) as an IA4 texture, one texel a module with a light border of 4 or more: made while
-//the section loads (OnInit), the only time its heap gives memory; the encoder's work memory is given back at once
-void EventTablePage::MakeQR() {
-    this->hasQR = false;
-    char link[2048];
-    const u32 length = RoomTable::MakeLink(link, sizeof(link));
-    if(length == 0) return;
-    u8* work = EGG::Heap::alloc<u8>(RoomTable::QRWorkSize, 0x20);
-    if(work == nullptr) return;
-    const u32 side = RoomTable::MakeQR(link, length, work);
-    const u32 textureSide = (side + 8 + 7) & ~7;
-    if(side != 0 && textureSide <= qrTextureSide) this->qrTexture = EGG::Heap::alloc<u8>(textureSide * textureSide, 0x20);
-    if(this->qrTexture != nullptr) {
-        const u32 offset = (textureSide - side) / 2;
-        for(u32 y = 0; y < textureSide; ++y) {
-            for(u32 x = 0; x < textureSide; ++x) {
-                const bool isInCode = x >= offset && y >= offset && x - offset < side && y - offset < side;
-                const bool isDark = isInCode && RoomTable::QRModule(work, side, x - offset, y - offset);
-                //IA4: 8x4 texel tiles of 32 bytes, alpha in the high nibble
-                this->qrTexture[((y >> 2) * (textureSide >> 3) + (x >> 3)) * 32 + (y & 3) * 8 + (x & 7)] = isDark ? 0xF0 : 0xFF;
+//the table changed: its rows, or its code
+void EventTablePage::OnTableChanged() {
+    this->CheckQR();
+    if(this->isQRShown && this->hasQR) {
+        this->shownChanges = RoomTable::Get().changeCount;
+        this->ShowQRView();
+    }
+    else if(this->isQRShown) this->SetQRShown(false); //the longer names don't fit
+    else {
+        this->FillRoom();
+        this->SetRoomBottomText();
+    }
+}
+
+u32 EventTablePage::GetFirstColumn() const {
+    return ExpSection::GetSection()->GetPulPage<Keyboard>() != nullptr ? 0 : 1;
+}
+
+//Where the pointer is in the table. It is measured on the screen, as the panes' matrices of the last drawn frame are
+bool EventTablePage::GetPointedCell(const Vec2& pointer, u32& row, u32& column) {
+    const u32 columns = 1 + RoomTable::Get().gpCount;
+    for(u32 r = 0; r < this->rowControls && this->rowPlayers[r] != noPlayer; ++r) {
+        const nw4r::lyt::Pane* pane = this->rows[r].layout.GetPaneByName("et_null");
+        if(pane == nullptr) return false;
+        const Mtx& mtx = pane->effectiveMtx;
+        if(mtx[0][0] == 0.0f || mtx[1][1] == 0.0f) return false;
+        const float y = (pointer.z - mtx[1][3]) / mtx[1][1];
+        if(y > this->grid.pitch / 2.0f || y < -this->grid.pitch / 2.0f) continue;
+        const float x = (pointer.x - mtx[0][3]) / mtx[0][0];
+        for(u32 c = this->GetFirstColumn(); c < columns; ++c) {
+            const float reach = (this->grid.width[c] + blockGap) / 2.0f;
+            if(x > this->grid.x[c] + reach || x < this->grid.x[c] - reach) continue;
+            row = r;
+            column = c;
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+void EventTablePage::HandleCursor() {
+    const ControlManipulatorHolder& holder = this->controlsManipulatorManager.holders[0];
+    const u32 columns = 1 + RoomTable::Get().gpCount;
+    const u32 first = this->GetFirstColumn();
+
+    //when the game looks at the pointer: a second after the last direction (ControlButtonInfo::GetFramesOnCurControl)
+    if(holder.info.isPointerActive && holder.info.direction == DIRECTION_NONE && holder.info.framesOnCurControl >= 60) {
+        u32 row;
+        u32 column;
+        if(this->GetPointedCell(holder.info.pointerPosition, row, column)) {
+            if(!this->isCellUp || this->rowPlayers[row] != this->cursorPlayer || column != this->cursorColumn) {
+                this->MoveCell(this->rowPlayers[row], column, true);
             }
         }
-        OS::DCFlushRange(this->qrTexture, textureSide * textureSide);
-        this->qrSide = textureSide;
-        this->hasQR = true;
-        OS::Report("Pulsar: room table QR code, %d modules, link %d bytes\n", side, length);
+        else if(this->isCellUp && holder.curManipulator == &this->backButton.manipulator) {
+            this->isCellUp = false;
+            this->ShowCell();
+        }
+        return;
     }
-    EGG::Heap::free(work, nullptr);
+
+    const u32* const held = holder.info.pressTimes;
+    if(!this->isCellUp) { //on Back
+        u32 shown = 0;
+        while(shown < this->rowControls && this->rowPlayers[shown] != noPlayer) ++shown;
+        if(shown == 0) return;
+        const u32 column = this->cursorColumn < first || this->cursorColumn >= columns ? first : this->cursorColumn;
+        if(held[UP_PRESS] == 0) this->MoveCell(this->rowPlayers[shown - 1], column, false);
+        else if(held[DOWN_PRESS] == 0) {
+            u8 order[RoomTable::maxPlayers];
+            RoomTable::SortPlayers(order);
+            this->MoveCell(order[0], column, false);
+        }
+        return;
+    }
+    s32 x = 0;
+    s32 y = 0;
+    if(Keyboard::IsRepeated(held[UP_PRESS], 8, 4)) y = -1;
+    else if(Keyboard::IsRepeated(held[DOWN_PRESS], 8, 4)) y = 1;
+    else if(Keyboard::IsRepeated(held[LEFT_PRESS], 8, 4)) x = -1;
+    else if(Keyboard::IsRepeated(held[RIGHT_PRESS], 8, 4)) x = 1;
+    else return;
+    if(x != 0) {
+        const s32 count = columns - first;
+        this->MoveCell(this->cursorPlayer, first + (this->cursorColumn - first + count + x) % count, false);
+        return;
+    }
+    u8 order[RoomTable::maxPlayers];
+    const s32 count = RoomTable::SortPlayers(order);
+    s32 place = 0;
+    while(place < count && order[place] != this->cursorPlayer) ++place;
+    place += y;
+    if(place >= 0 && place < count) this->MoveCell(order[place], this->cursorColumn, false);
+    else if(held[y < 0 ? UP_PRESS : DOWN_PRESS] == 0) this->LeaveCells(); //a held direction stops at the end
+}
+
+void EventTablePage::MoveCell(u32 player, u32 column, bool isByPointer) {
+    this->isCellUp = true;
+    this->cursorPlayer = player;
+    this->cursorColumn = column;
+    bool isShown = false;
+    for(u32 r = 0; r < this->rowControls; ++r) if(this->rowPlayers[r] == player) isShown = true;
+    if(isShown) this->ShowCell();
+    else this->FillRoom(); //scrolls to them
+    if(this->controlsManipulatorManager.holders[0].curManipulator == &this->cell->manipulator) this->PlaySound(SOUND_ID_BUTTON_SELECT, -1);
+    else if(!isByPointer) this->cell->Select(0); //plays its sound. The pointer's button is the game's to choose, the next frame
+}
+
+void EventTablePage::LeaveCells() {
+    this->backButton.Select(0);
+    this->isCellUp = false;
+    this->ShowCell();
+}
+
+//The button over the cursor's cell, with its text, which hides in the row; or away. The pointer finds hidden buttons too, so it isn't any
+//player's then
+void EventTablePage::ShowCell() {
+    if(this->cell == nullptr) return;
+    PushButton& cell = *this->cell;
+    const RoomTable::Table& table = RoomTable::Get();
+    u32 row = this->rowControls;
+    for(u32 r = 0; r < this->rowControls && this->rowPlayers[r] != noPlayer; ++r) {
+        if(this->isCellUp && this->rowPlayers[r] == this->cursorPlayer) row = r;
+        for(u32 c = 0; c <= table.gpCount; ++c) {
+            this->rows[r].SetPaneVisibility(c == 0 ? "name" : blockPanes[c - 1], row != r || c != this->cursorColumn);
+        }
+    }
+    const bool isUp = row < this->rowControls;
+    cell.isHidden = !isUp;
+    cell.manipulator.inaccessible = !isUp;
+    cell.SetPlayerBitfield(isUp ? this->activePlayerBitfield : 0);
+    if(!isUp) return;
+
+    const u32 c = this->cursorColumn;
+    const TextSize& size = c == 0 ? nameText : blockText;
+    const float scale = this->grid.rowHeight / raceRowHeight;
+    Keyboard::ShapeKey(cell, this->grid.width[c] + cellMargin * scale, this->grid.rowHeight + cellMargin * scale, this->grid.width[c] + blockGap,
+        this->grid.pitch, size.x * scale, size.y * scale);
+    Keyboard::PlaceKey(cell, this->grid.x[c], this->grid.firstRowY - row * this->grid.pitch);
+    const RoomTable::Player& player = table.players[this->cursorPlayer];
+    Text::Info info;
+    if(c == 0) {
+        info.strings[0] = const_cast<wchar_t*>(player.name);
+        cell.SetMessage(player.name[0] != 0 ? BMG_TEXT : BMG_EVENT_TABLE_UNKNOWN, &info);
+    }
+    else {
+        const s16 points = player.points[c - 1];
+        info.intToPass[0] = points;
+        cell.SetMessage(points >= 0 ? BMG_NUMBER_RACE : BMG_EVENT_TABLE_UNKNOWN, &info);
+    }
+}
+
+void EventTablePage::OnButtonClick(PushButton& button, u32 hudSlotId) {
+    if(this->isClosing || !this->isCellUp || this->isQRShown) return;
+    const RoomTable::Player& player = RoomTable::Get().players[this->cursorPlayer];
+    if(this->cursorColumn == 0) {
+        Keyboard* keyboard = ExpSection::GetSection()->GetPulPage<Keyboard>();
+        if(keyboard == nullptr) return;
+        keyboard->Prepare(BMG_EVENT_TABLE_NAME, player.name, RoomTable::maxNameLength, id, this->onNamePickHandler);
+        this->nextPageId = static_cast<PageId>(Keyboard::id);
+    }
+    else {
+        NumberPad* pad = ExpSection::GetSection()->GetPulPage<NumberPad>();
+        if(pad == nullptr) return;
+        const s16 points = player.points[this->cursorColumn - 1];
+        pad->Prepare(BMG_EVENT_TABLE_POINTS, points > 0 ? points : 0, RoomTable::maxPoints, id, this->onPointsPickHandler);
+        pad->SetTableBottom(BMG_EVENT_TABLE_POINTS_BOTTOM, player.name, this->cursorColumn);
+        this->nextPageId = static_cast<PageId>(NumberPad::id);
+    }
+    this->isComingBack = true;
+    this->isClosing = true;
+    this->EndStateAnimated(0, button.GetAnimationFrameSize());
+}
+
+void EventTablePage::OnNamePick(const wchar_t* name) {
+    RoomTable::SetName(this->cursorPlayer, name);
+}
+
+void EventTablePage::OnPointsPick(u32 points) {
+    RoomTable::SetPoints(this->cursorPlayer, this->cursorColumn - 1, points);
+}
+
+//---------------- the room mode's QR code ----------------
+
+void EventTablePage::CheckQR() {
+    char link[RoomTable::linkSize];
+    const u32 side = RoomTable::QRSideFor(RoomTable::MakeLink(link, sizeof(link)));
+    this->hasQR = side != 0 && side + 8 <= qrTextureSide && this->qrTexture != nullptr && this->qrWork != nullptr;
+}
+
+//The code of the table's link (RoomTable::MakeLink) as an IA4 texture, one texel a module with a light border of 4 or more: made when it is
+//shown, and again after a change of the table
+void EventTablePage::MakeQR() {
+    const u32 changes = RoomTable::Get().changeCount;
+    if(this->qrSide != 0 && this->qrChanges == changes) return;
+    char link[RoomTable::linkSize];
+    const u32 length = RoomTable::MakeLink(link, sizeof(link));
+    const u32 side = length == 0 ? 0 : RoomTable::MakeQR(link, length, this->qrWork);
+    if(side == 0) return; //CheckQR said there is one
+    const u32 textureSide = (side + 8 + 7) & ~7;
+    const u32 offset = (textureSide - side) / 2;
+    for(u32 y = 0; y < textureSide; ++y) {
+        for(u32 x = 0; x < textureSide; ++x) {
+            const bool isInCode = x >= offset && y >= offset && x - offset < side && y - offset < side;
+            const bool isDark = isInCode && RoomTable::QRModule(this->qrWork, side, x - offset, y - offset);
+            //IA4: 8x4 texel tiles of 32 bytes, alpha in the high nibble
+            this->qrTexture[((y >> 2) * (textureSide >> 3) + (x >> 3)) * 32 + (y & 3) * 8 + (x & 7)] = isDark ? 0xF0 : 0xFF;
+        }
+    }
+    OS::DCFlushRange(this->qrTexture, textureSide * textureSide);
+    this->qrSide = textureSide;
+    this->qrChanges = changes;
+    OS::Report("Pulsar: room table QR code, %d modules, link %d bytes\n", side, length);
 }
 
 //The header's plate_top: the code's texture (black and white, sampled without blending so that the modules stay sharp), or its own
@@ -1220,6 +1508,7 @@ void EventTablePage::ShowQRView() {
     ShowOnlyPane(code, "plate_top");
     PlacePane(code, "plate_top", 0.0f, 0.0f, qrSize, qrSize);
     SetPlateColor(code, "plate_top", 0xFFFFFFFF, 0xFFFFFFFF);
+    this->MakeQR();
     SetPlateTexture(code, &this->headerTexMap, this->headerColors, this->qrTexture, this->qrSide);
     PlaceRow(code, qrCenterY);
     LayoutUIControl& lines = this->rows[0];
@@ -1246,6 +1535,8 @@ void EventTablePage::ShowQRView() {
 void EventTablePage::SetQRShown(bool isShown) {
     this->isQRShown = isShown;
     if(isShown) {
+        if(this->isCellUp) this->LeaveCells();
+        this->shownChanges = RoomTable::Get().changeCount;
         this->ShowQRView();
         this->shownPictureState = 0xFF;
         this->UpdateQRStatus();
@@ -1254,6 +1545,7 @@ void EventTablePage::SetQRShown(bool isShown) {
         this->RestoreHeader();
         this->FillRoom(); //Show places, sizes and shows everything again
     }
+    this->SetRoomBottomText();
 }
 
 //The line under the code: where the table's picture went, or that it's still being written
@@ -1283,13 +1575,15 @@ void EventTablePage::UpdateQRStatus() {
     this->rows[0].SetTextBoxMessage("total", BMG_TEXT, &info);
 }
 
-//"After GP 2 of 3", and the QR code's button when there's a code
+//"After GP 2 of 3", and the QR code's button when there's a code; for the host, that the names and scores can be changed
 void EventTablePage::SetRoomBottomText() {
     Text::Info info;
     info.intToPass[0] = RoomTable::Get().gpCount;
     info.intToPass[1] = RoomTable::maxGPs;
-    u32 bmgId = BMG_EVENT_TABLE_AFTER_GP;
-    if(this->hasQR) bmgId = IsPlayerOneOnGameCube() ? BMG_EVENT_TABLE_AFTER_GP_Y : BMG_EVENT_TABLE_AFTER_GP_PLUS;
+    const bool isEditing = this->canEdit && !this->isQRShown;
+    u32 bmgId = isEditing ? BMG_EVENT_TABLE_EDIT : BMG_EVENT_TABLE_AFTER_GP;
+    if(this->hasQR && IsOnGameCube()) bmgId = isEditing ? BMG_EVENT_TABLE_EDIT_Y : BMG_EVENT_TABLE_AFTER_GP_Y;
+    else if(this->hasQR) bmgId = isEditing ? BMG_EVENT_TABLE_EDIT_PLUS : BMG_EVENT_TABLE_AFTER_GP_PLUS;
     this->bottomText->SetMessage(bmgId, &info);
 }
 

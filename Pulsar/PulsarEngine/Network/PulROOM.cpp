@@ -7,6 +7,7 @@
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <UI/EventTable/RoomTable.hpp>
 
 namespace Pulsar {
 namespace Network {
@@ -90,6 +91,8 @@ static bool ApplyHostContextLocally(u32 hostContext) {
 }
 
 static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* src, u32 len) {
+    register u32 destAid; //the guest this one is for
+    asm(mr destAid, r29;);
     packetHolder->Copy(src, len); //default
 
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
@@ -224,6 +227,13 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
     if(sub.localAid == sub.hostAid) {
         if(packetHolder->packetSize < sizeof(PulROOM)) packetHolder->packetSize = sizeof(PulROOM);
         destPacket->liveGameMode = liveGameModeMark | Settings::Mgr::Get().GetHostLiveMode(); //Worldwide's type too, for the bubble
+
+        //the room's table of GPs as the host changed it (UI::RoomTable), one player of it with each packet. The start and team packets need
+        //those places themselves
+        if(destPacket->messageType != 1 && !isUpdateTeamMessage
+           && UI::RoomTable::WriteChange(destAid, *reinterpret_cast<PulROOMTable*>(destPacket))) {
+            packetHolder->packetSize = sizeof(PulROOMTable);
+        }
     }
 }
 kmCall(0x8065b15c, BeforeROOMSend);
@@ -273,6 +283,11 @@ static void AfterROOMReception(const RKNet::PacketHolder<PulROOM>* packetHolder,
         const u8 liveGameMode = src.liveGameMode;
         if((liveGameMode & 0xF0) == liveGameModeMark && (liveGameMode & 0x0F) < HOSTLIVEMODE_COUNT) { //Battle and Worldwide's two too
             UI::ExpFroom::hostGameMode = liveGameMode & 0x0F;
+        }
+        //the room's table as the host changed it (BeforeROOMSend)
+        if(packetHolder->packetSize == sizeof(PulROOMTable) && src.messageType != 1
+           && src.messageType != UI::ExtendedTeamManager::MSG_TYPE_UPDATE_TEAMS) {
+            UI::RoomTable::ReadChange(reinterpret_cast<const PulROOMTable&>(src));
         }
     }
 

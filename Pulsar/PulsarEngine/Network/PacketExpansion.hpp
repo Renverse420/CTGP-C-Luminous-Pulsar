@@ -68,6 +68,22 @@ struct PulROOM : public     RKNet::ROOMPacket {
     u8 extendedTeams[6];
 };
 
+//The same packet with one player of the friend room's table of GPs as the host changed them (UI::RoomTable::WriteChange), in the places of
+//a PulROOM that only its start and team packets use, so never on those. Older betas only look at liveGameMode here. It has to stay shorter
+//than the vote's SELECTPacket: the vote takes everything from that length on as a vote (ROOM and SELECT share their buffers, and the last
+//packet of the room is still there when the vote starts), and a player joining the room tells by it where the host is (LateJoin's FindHost)
+struct PulROOMTable : public RKNet::ROOMPacket {
+    u16 checksum; //of everything after it
+    u16 revision; //the change's number
+    u8 place; //the player's aid << 4 | their slot on that console
+    u8 changes; //UI::RoomTable::Player::changes: which of the points and the name below count
+    u8 gpCount; //the host's table's
+    u8 liveGameMode; //0xb, PulROOM's
+    u16 miiHash; //of the Mii's create id, 0 without a Mii
+    s16 points[3];
+    u16 name[16]; //without an end if it has 16 letters
+}; //0x34
+
 enum SELECTComboStatus {
     SELECT_COMBO_DISABLED,
     SELECT_COMBO_ENABLED,
@@ -119,6 +135,7 @@ struct PulEVENT : public    RKNet::EVENTPacket {}; //NOT RECOMMENDED as this has
 #pragma pack(pop)
 
 static_assert(sizeof(PulROOM) < sizeof(PulSELECT), "ROOM SELECT");
+static_assert(sizeof(PulROOMTable) > sizeof(PulROOM) && sizeof(PulROOMTable) < sizeof(RKNet::SELECTPacket), "ROOM SELECT: told apart by their lengths");
 
 class ExpSELECTHandler {
 public:

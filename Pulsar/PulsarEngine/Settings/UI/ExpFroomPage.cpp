@@ -127,6 +127,7 @@ void ExpFroom::OnActivate() {
     const u32 groupId = controller != nullptr ? controller->subs[controller->currentSub].groupId : 0;
     RoomTable::OnRoomEntered(SectionMgr::sInstance->curSection->sectionId, groupId);
     this->isTableOpening = RoomTable::IsPending();
+    if(ExpSection::GetSection()->GetPulPage<EventTablePage>() == nullptr) RoomTable::ClearPending(); //no page here: its picture is still made
     FriendRoom::OnActivate();
     //Without this the extended teams state stays DONE after the first race: coming back to the teams page, BeforeControlUpdate would
     //see it and start the race at once, which shows as a jump to the character select
@@ -283,6 +284,11 @@ void ExpFroom::AfterControlUpdate() {
         this->isTableOpening = false;
         this->areControlsHidden = true;
         this->AddPageLayer(static_cast<PageId>(EventTablePage::id), 0);
+    }
+    //the table's picture, again after the host's changes, whether the table is open or not (this page goes on under the others)
+    if(RoomTable::HasTable() && !RoomTable::IsPending()) {
+        RoomTable::StartPicture(false);
+        RoomTable::GetPictureState(); //gives a finished one's memory back
     }
     Pages::Globe* globe = section->Get<Pages::Globe>();
     Pages::FriendRoomWaiting* waiting = section->Get<Pages::FriendRoomWaiting>();

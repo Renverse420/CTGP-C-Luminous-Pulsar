@@ -28,6 +28,7 @@
 #include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
 #include <UI/EventTable/EventTable.hpp>
+#include <UI/EventTable/KeyboardPage.hpp>
 #include <UI/EventTable/RoomTable.hpp>
 #include <Update/UpdatePage.hpp>
 #include <Update/LicensePage.hpp>
@@ -188,6 +189,16 @@ void ExpSection::CreatePulPages() {
                 EventTablePage::isNextInRoom = false;
                 OS::Report("Pulsar: room table page made%s: %d bytes, %d left\n", EventTablePage::isRoomTeamSectionDropped ? " without its teams" : "",
                     left - heap->getAllocatableSize(4), heap->getAllocatableSize(4));
+                //the host changes the players' names there: without the memory for the keyboard, only the points
+                if(EventTablePage::IsRoomHost()) {
+                    const s32 leftForKeys = heap->getAllocatableSize(4);
+                    if(leftForKeys > static_cast<s32>(Keyboard::memoryNeeded + margin)) {
+                        this->CreateAndInitPage(*this, Keyboard::id);
+                        OS::Report("Pulsar: keyboard page made: %d bytes, %d left\n", leftForKeys - heap->getAllocatableSize(4),
+                            heap->getAllocatableSize(4));
+                    }
+                    else OS::Report("Pulsar: no keyboard page here: %d bytes left\n", leftForKeys);
+                }
             }
             else OS::Report("Pulsar: no room table page here: %d bytes left, about %d needed\n", left, needed);
         }
@@ -319,6 +330,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case EventTablePage::id:
             page = new EventTablePage;
+            break;
+        case Keyboard::id:
+            page = new Keyboard;
             break;
         case ExtendedTeamSelect::id:
             page = new ExtendedTeamSelect;
