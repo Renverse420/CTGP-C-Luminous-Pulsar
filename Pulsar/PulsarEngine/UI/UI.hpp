@@ -66,8 +66,9 @@ enum PulPageId {
     PULPAGE_EVENTTABLE, //the friend room GP's points, over the VR page (UI/EventTable)
     PULPAGE_CUPORGANIZER, //the player's own cups, from the cup select (SlotExpansion/UI/CupOrganizer)
     PULPAGE_UPDATE, //over the main menu or the license page: a newer beta, and its download (Update/UpdatePage)
+    PULPAGE_KEYBOARD, //the names of the friend room's table, for its host (UI/EventTable/KeyboardPage)
 
-    PULPAGE_MAX = PULPAGE_UPDATE - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_KEYBOARD - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -236,6 +237,19 @@ enum BMG {
     BMG_EVENT_TABLE_AFTER_GP_PLUS = 0x288e, //"After GP {0} of {1}. Press + for the QR code": a Wii Remote or a Classic Controller
     BMG_EVENT_TABLE_AFTER_GP_Y = 0x288f, //"After GP {0} of {1}. Press Y for the QR code": a GameCube controller
     BMG_EVENT_TABLE_QR_CAPTION = 0x2890, //over the room table's QR code
+    //the room's host can change the table: its three bottom texts then (as the ones from 0x288d), and what changes a name or points
+    BMG_EVENT_TABLE_EDIT = 0x2891, //"Pick a name or score to change it": the host's bottom text
+    BMG_EVENT_TABLE_EDIT_PLUS = 0x2892,
+    BMG_EVENT_TABLE_EDIT_Y = 0x2893,
+    BMG_EVENT_TABLE_NAME = 0x2894, //the keyboard's title
+    BMG_EVENT_TABLE_POINTS = 0x2895, //the number pad's title
+    BMG_EVENT_TABLE_POINTS_BOTTOM = 0x2896, //its bottom text: whose (strings[0]), the GP {1}, the highest value {0}
+    //the keyboard (UI/EventTable/KeyboardPage)
+    BMG_KEYBOARD_BOTTOM = 0x2897, //"-: Delete   +: OK"
+    BMG_KEYBOARD_BOTTOM_GCN = 0x2898, //"X: Delete   START: OK"
+    BMG_KEYBOARD_SPACE = 0x2899,
+    BMG_KEYBOARD_TEXT = 0x289a, //the text in its box (strings[0]) with the caret
+    BMG_KEYBOARD_TEXT_NO_CARET = 0x289b, //the same with a clear one, so that the text stays in its place while the caret blinks
 
     BMG_SETTINGSBUTTON_BOTTOM = 0x2901,
     BMG_TEAMS_BOTTOM = 0x2910,
@@ -390,7 +404,9 @@ enum BMG {
     BMG_SETTINGS_PAGE = 0x2f01, //+ page: a page's tab
     BMG_SETTINGS_BOTTOM = 0x2f10, //Save's description; + 1 + page: a tab's (and the first page's for the buttons that open the settings)
     BMG_SETTINGS_TITLE = 0x2f20,
-    BMG_NUMBERPAD_BOTTOM = 0x2f30, //takes the highest value; 0x2f31-0x2f33 are the pad's OK and Delete keys and its box's hidden dashes (UIAssets' NumberPad brctrs)
+    BMG_NUMBERPAD_BOTTOM = 0x2f30, //takes the highest value; 0x2f33 is its box's hidden dashes (UIAssets' NumberPad brctrs)
+    BMG_NUMBERPAD_OK = 0x2f31, //the pad's keys, and the keyboard's
+    BMG_NUMBERPAD_DELETE = 0x2f32,
     //the host settings check before a friend room start (SettingsPanel::BeginStartCheck): its title, its Start button, that button's bottom
     //text and its Back button's
     BMG_START_CHECK_TITLE = 0x2f40,

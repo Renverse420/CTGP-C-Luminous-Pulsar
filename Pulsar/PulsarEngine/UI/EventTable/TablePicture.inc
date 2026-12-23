@@ -10,7 +10,7 @@ static const u32 maxColumns = RoomTable::maxGPs;
 
 struct Row {
     wchar_t rank[8];
-    wchar_t name[16];
+    wchar_t name[RoomTable::maxNameLength + 2]; //a player's or a team's
     wchar_t cells[maxColumns][8];
     wchar_t total[8];
     u8 color[3]; //Extended Teams' team color
@@ -363,8 +363,8 @@ static const u8 lengthExtra[29] ={ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 
 
 class PngWriter {
 public:
-    PngWriter(IO& io, u8* chunk, u32 capacity) : io(io), chunk(chunk), capacity(capacity), used(0), bits(0), bitCount(0), adlerA(1),
-        adlerB(0), previous(-1), run(0), failed(false) {}
+    PngWriter(IO& io, u8* chunk, u32 capacity) : io(io), chunk(chunk), capacity(capacity), used(0), written(0), bits(0), bitCount(0),
+        adlerA(1), adlerB(0), previous(-1), run(0), failed(false) {}
 
     //the signature and the header chunk, then the start of the zlib stream (its header, one deflate block with fixed codes)
     void Begin(u32 width, u32 height) {
@@ -407,7 +407,9 @@ public:
         }
     }
 
-    bool End() {
+    //oldSize: the size of the file this one is written over (0: a new file). Every byte of it gets written: chunks of zeros that no program
+    //reads (a private type, "flLr") fill up what this picture leaves of a longer one, so that its end isn't the old one's
+    bool End(u32 oldSize) {
         this->FlushRun();
         this->Symbol(256); //the block's end
         if(this->bitCount > 0) this->Put(0, 8 - this->bitCount);
@@ -417,6 +419,16 @@ public:
         this->Byte(this->adlerA & 0xFF);
         this->FlushChunk();
         u8* p = this->chunk;
+        while(!this->failed && this->written + 12 < oldSize) {
+            u32 zeros = oldSize - this->written - 12; //up to the last chunk, less this one's own 12 bytes
+            zeros = zeros > 12 ? zeros - 12 : 0;
+            if(zeros > this->capacity) zeros = this->capacity;
+            PutU32(p, zeros);
+            p[4] = 'f'; p[5] = 'l'; p[6] = 'L'; p[7] = 'r';
+            for(u32 i = 0; i < zeros; ++i) p[8 + i] = 0;
+            PutU32(p + 8 + zeros, Crc(p + 4, zeros + 4));
+            this->Write(p, zeros + 12);
+        }
         PutU32(p, 0);
         p[4] = 'I'; p[5] = 'E'; p[6] = 'N'; p[7] = 'D';
         PutU32(p + 8, Crc(p + 4, 4));
@@ -428,6 +440,7 @@ private:
     void Write(const u8* data, u32 length) {
         if(this->failed) return;
         if(this->io.Write(length, data) != static_cast<s32>(length)) this->failed = true;
+        this->written += length;
     }
 
     //the stream's bytes go after the chunk's length and type; a full chunk is written with its CRC
@@ -487,6 +500,7 @@ private:
     u8* chunk; //8 + capacity + 4 bytes, 32 aligned
     u32 capacity;
     u32 used;
+    u32 written; //bytes of the file so far
     u32 bits;
     u32 bitCount;
     u32 adlerA;
@@ -547,8 +561,8 @@ static const u32 chunkCapacity = 16 * 1024;
 static const u32 workSize = (sizeof(Layout) + 31 & ~31) + (maxWidth * 3 + 31 & ~31) * 2 + (maxWidth * 3 + 1 + 31 & ~31)
     + (chunkCapacity + 12 + 31 & ~31);
 
-//Draws data into an open file; false if a write failed
-static bool Save(const Data& data, const nw4r::ut::Font& font, IO& io, u8* work) {
+//Draws data into an open file, over the oldSize bytes it has; false if a write failed
+static bool Save(const Data& data, const nw4r::ut::Font& font, IO& io, u8* work, u32 oldSize) {
     Layout& layout = *reinterpret_cast<Layout*>(work);
     u8* line = work + (sizeof(Layout) + 31 & ~31);
     u8* above = line + (maxWidth * 3 + 31 & ~31);
@@ -567,7 +581,7 @@ static bool Save(const Data& data, const nw4r::ut::Font& font, IO& io, u8* work)
         above = line;
         line = swap;
     }
-    return png.End();
+    return png.End(oldSize);
 }
 
 }//namespace Picture

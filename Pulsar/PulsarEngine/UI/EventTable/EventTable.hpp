@@ -31,6 +31,11 @@ namespace UI {
     a column per GP ("GP 1" to "GP 3"), opened by the room itself after each GP and with - / L / Z there (ExpFroom). There, + (Y on a
     GameCube controller) shows the table's QR code instead of the rows, with where its picture was saved; + or B again goes back.
 
+    There the host can change the names and the points (asked 2026-12-23): Up from Back goes into the table, and a button in the number pad's
+    look (cell) lies over the chosen name or score; the pointer brings it to where it points. A on a name opens the keyboard (Keyboard), on a
+    score the number pad. RoomTable keeps the changes and gives them to the other consoles; every console's page shows them as they come,
+    in its QR code too. With more players than rows (those who left are in the table too) the cursor scrolls it.
+
     The header and the rows are UIAssets' control/ctrl/EventTableRow.brctr and control/blyt/EventTableRow.brlyt, made for this page (no
     animations) in the race results' style (Race.szs' position_12players.brlyt): everything in et_null, location adjusted (flags 0x07)
     so that in 16:9 the row keeps its 4:3 shape. Pictures: plate_top and plate_bot (a white glass, ht_squareWhite_00.tpl tinted by
@@ -47,6 +52,7 @@ public:
     static const u32 maxColumns = 4; //blocks of races shown; more are merged into the first column
     static const u32 maxTeams = 6; //rows for Extended Teams' teams: the best 6 of the teams in play (TEAM_COUNT is 15 since 2026-12-14)
     static const u32 qrTextureSide = 192; //texels: the biggest code (177 modules) with its light border, in IA4's 8 texel tiles
+    static const u8 noPlayer = 0xFF;
 
     EventTablePage();
     ~EventTablePage() override;
@@ -73,6 +79,9 @@ public:
     static void RecordRace(const RacedataScenario& scenario);
     static void OnRaceSetUp();
 
+    static bool IsRoomHost(); //this console is the friend room's host: it can change the room's table
+    static bool IsOnGameCube(); //player 1's controller
+
     static bool isNextInRoom; //set while the friend room's section makes its page (ExpSection::CreatePulPages): its room mode
     //the room's page for its table: its rows and team rows, and about how much memory it takes (ExpSection::CreatePulPages makes it if
     //the section has that much left)
@@ -85,7 +94,7 @@ public:
 private:
     void OnBackPress(u32 hudSlotId);
     void OnBackButtonClick(PushButton& button, u32 hudSlotId);
-    void OnButtonClick(PushButton& button, u32 hudSlotId) {}
+    void OnButtonClick(PushButton& button, u32 hudSlotId); //the cell
     void OnButtonSelect(PushButton& button, u32 hudSlotId) {}
     void OnButtonDeselect(PushButton& button, u32 hudSlotId) {}
     void Close(u32 animDirection, float delay);
@@ -93,13 +102,34 @@ private:
     void FillRoom();
     void Show(const View& view);
     void LoadRow(LayoutUIControl& row); //an EventTableRow control
-    void LoadRoomMiis();
+    void LoadRoomMiis(); //the faces of the players in rowPlayers
+    void CheckQR(); //can the table have a code
     void MakeQR();
     void ShowQRView();
     void RestoreHeader(); //its plate_top's own texture again, after the QR view
     void SetQRShown(bool isShown);
     void UpdateQRStatus();
     void SetRoomBottomText();
+    void OnTableChanged();
+
+    //the host's cursor over the room's table: its columns are the name (0) and the GPs (1 on)
+    void OnDirectionPress(u32 hudSlotId) {} //HandleCursor reads them, held ones too
+    void OnNamePick(const wchar_t* name);
+    void OnPointsPick(u32 points);
+    void HandleCursor();
+    bool GetPointedCell(const Vec2& pointer, u32& row, u32& column);
+    u32 GetFirstColumn() const; //0, or 1 without a keyboard page
+    void MoveCell(u32 player, u32 column, bool isByPointer);
+    void LeaveCells(); //to the back button
+    void ShowCell(); //over its row's text, or hidden
+
+    struct Grid { //where Show put the rows and the cells, in the rows' units
+        float firstRowY;
+        float pitch;
+        float rowHeight;
+        float x[1 + maxColumns]; //the middle of each column
+        float width[1 + maxColumns];
+    };
 
     LayoutUIControl header; //the blocks' races and "Total"
     LayoutUIControl rows[maxPlayers];
@@ -114,14 +144,29 @@ private:
     bool hasQR;
     u32 framesToRefresh; //the SELECT packets keep coming: the table is filled again now and then
     u32 shownPictureState; //the picture's state the status line was made for
-    MiiGroup* roomMiis; //the room mode's faces, a row each (the rows' order); only the room's page has one (a MiiGroup never Init'ed crashes in its destructor)
-    u8 roomMiiPlayers[maxPlayers]; //the table's player each holds, 0xFF none
-    u8* qrTexture; //IA4, qrSide x qrSide, made with the page (the table doesn't change while its section is there)
-    u32 qrSide;
+    MiiGroup* roomMiis; //the room mode's faces, as many as rows; only the room's page has one (a MiiGroup never Init'ed crashes in its destructor)
+    u8 roomMiiPlayers[maxPlayers]; //the table's player each holds, noPlayer for none: a face stays where it is when the order changes
+    u8* qrTexture; //IA4, qrSide x qrSide, with room for the biggest code: the page's memory only comes while its section loads
+    u8* qrWork; //the encoder's
+    u32 qrSide; //0: no code was made yet
+    u32 qrChanges; //the table's changeCount the code was made for
     nw4r::lyt::TexMap headerTexMap; //the header's plate_top as the layout has it: the QR view shows the code there
     GX::ColorS10 headerColors[2];
-    const nw4r::ut::Font* tableFont; //the rows' font, for the picture
     wchar_t statusText[96];
+
+    bool canEdit; //the room's page on the host's console
+    bool isCellUp; //the cursor is in the table
+    bool isComingBack; //from the keyboard or the number pad
+    u8 cursorPlayer; //the table's player, whatever their place
+    u8 cursorColumn;
+    u8 topRow; //the place in the first row, from 0
+    u8 rowPlayers[maxPlayers]; //the table's player each row shows, noPlayer for none
+    u32 shownChanges; //the table's changeCount the rows show
+    Grid grid;
+    PushButton* cell; //only made with canEdit
+    PtmfHolder_1A<EventTablePage, void, u32> onDirectionPressHandler;
+    PtmfHolder_1A<EventTablePage, void, const wchar_t*> onNamePickHandler;
+    PtmfHolder_1A<EventTablePage, void, u32> onPointsPickHandler;
 };
 
 }//namespace UI

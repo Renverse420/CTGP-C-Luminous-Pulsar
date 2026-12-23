@@ -31,6 +31,9 @@ public:
     //call before going to the pad: titleBmg is its title, value (0 to maxValue) what its box shows first, returnPageId (a PageId or
     //PulPageId) the page it goes back to; onPick gets the value OK confirms
     void Prepare(u32 titleBmg, u32 value, u32 maxValue, u32 returnPageId, const PtmfHolderBase_1A<void, u32>& onPick);
+    //after Prepare, for the friend room's table (EventTablePage): a bottom text that also gets a name (strings[0], kept by the caller) and a
+    //number ({1}). The pad then closes when the room goes on
+    void SetTableBottom(u32 bmgId, const wchar_t* name, u32 number);
 
 private:
     enum Key { //the external controls: keys 0 to 9 type their digit, which is also their buttonId
@@ -56,6 +59,9 @@ private:
     u32 value; //what the box shows when the pad opens
     u32 maxValue;
     u32 returnPageId;
+    u32 tableBottomBmg; //0: the usual bottom text
+    const wchar_t* bottomName;
+    u32 bottomNumber;
     bool isShowingOldValue; //the box still shows value: typing a digit replaces it
 };
 
