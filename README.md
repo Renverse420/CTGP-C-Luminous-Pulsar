@@ -2,6 +2,10 @@ CTGP Revolution Classic and Luminous Redux
 
 ## Luminous Redux & CTGP Classic features
 
+| Luminous Redux | CTGP Classic |
+| :---: | :---: |
+| ![Luminous Redux](docs/images/main-menu-luminous.jpg) | ![CTGP Classic](docs/images/license-classic.jpg) |
+
 - (AI) = made with AI
 - (Renverse) = made by Renverse
 - (Ported from ...) = brought over from someone else's work, original source credited
@@ -20,6 +24,14 @@ CTGP Revolution Classic and Luminous Redux
 - No disconnects for being idle. (Code by Bully, turned on with AI)
 - Settings button on the online voting screen. (AI)
 
+| Retro WFC or Direct Connection | Worldwide or a friend room |
+| :---: | :---: |
+| ![Retro WFC or Direct Connection](docs/images/online-question.jpg) | ![Worldwide or a friend room](docs/images/direct-connection.jpg) |
+
+| Late join in Luminous Redux: watching until the next battle | Late join in CTGP Classic |
+| :---: | :---: |
+| ![Late join in Luminous Redux: watching until the next battle](docs/images/late-join-luminous.jpg) | ![Late join in CTGP Classic](docs/images/late-join-classic.jpg) |
+
 ### Friend rooms
 
 - Closing the room opens the Host settings, with a Start button. (AI)
@@ -29,6 +41,18 @@ CTGP Revolution Classic and Luminous Redux
 - Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
 - Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room (Luminous Redux). (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
 
+| Host settings | The room, with its MODE bubble |
+| :---: | :---: |
+| ![Host settings](docs/images/host-settings.jpg) | ![The room, with its MODE bubble](docs/images/room.jpg) |
+
+| Event Table | Room table after three Grand Prix, with teams |
+| :---: | :---: |
+| ![Event Table](docs/images/event-table.jpg) | ![Room table after three Grand Prix, with teams](docs/images/room-table.jpg) |
+
+| Its QR code | Creating or joining a Direct Connection room |
+| :---: | :---: |
+| ![Its QR code](docs/images/room-table-qr.jpg) | ![Creating or joining a Direct Connection room](docs/images/direct-connection-room.jpg) |
+
 ### Teams
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
@@ -37,12 +61,28 @@ CTGP Revolution Classic and Luminous Redux
 - Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors. (AI)
 - Balloons, battle points and team totals in your team's color. (AI)
 
+| Every team's score under the timer (Luminous Redux) | Six teams in CTGP Classic |
+| :---: | :---: |
+| ![Every team's score under the timer (Luminous Redux)](docs/images/team-battle.jpg) | ![Six teams in CTGP Classic](docs/images/team-battle-classic.jpg) |
+
+| Points by team after a battle | The host changes teams at the vote after a late join |
+| :---: | :---: |
+| ![Points by team after a battle](docs/images/team-results.jpg) | ![The host changes teams at the vote after a late join](docs/images/vote-teams.jpg) |
+
 ### In-game updater
 
 - The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
 - Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar. (AI)
 - Check for Updates button on the license page, which also shows your beta. (AI)
 - Changelog: a list of what changed in every beta, opened from the license page or Check for Updates. (AI)
+
+| What changed in each beta you missed | The download |
+| :---: | :---: |
+| ![What changed in each beta you missed](docs/images/update-message.jpg) | ![The download](docs/images/update-download.jpg) |
+
+| Changelog in Luminous Redux | Changelog in CTGP Classic |
+| :---: | :---: |
+| ![Changelog in Luminous Redux](docs/images/changelog-luminous.jpg) | ![Changelog in CTGP Classic](docs/images/changelog-classic.jpg) |
 
 ### Luminous Launcher
 
@@ -53,6 +93,14 @@ CTGP Revolution Classic and Luminous Redux
 - A screen in the pack's look. (AI)
 - A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu. (AI)
 
+| Luminous Redux | CTGP Classic |
+| :---: | :---: |
+| ![Luminous Redux](docs/images/launcher-luminous.jpg) | ![CTGP Classic](docs/images/launcher-classic.jpg) |
+
+| Its channel on the Wii Menu | Its channel on the Wii Menu |
+| :---: | :---: |
+| ![Its channel on the Wii Menu](docs/images/channel-luminous.jpg) | ![Its channel on the Wii Menu](docs/images/channel-classic.jpg) |
+
 ### Time Trials
 
 - Save states and item wheel, switched on in the pause menu. Runs that use them don't save a ghost or record. (Ported from mkw-sp)
@@ -60,12 +108,24 @@ CTGP Revolution Classic and Luminous Redux
 - Each beaten expert ghost's trophy is saved in its own file. (AI, same file format as Retro Rewind)
 - 295 expert ghosts, tested so they don't go out of sync. (Ghosts by their players; testing: AI)
 
+| Save states and item wheel in the pause menu | An item from the wheel | An expert ghost |
+| :---: | :---: | :---: |
+| ![Save states and item wheel in the pause menu](docs/images/save-states.jpg) | ![An item from the wheel](docs/images/item-wheel.jpg) | ![An expert ghost](docs/images/expert-ghost.jpg) |
+
 ### Race HUD
 
 - Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
 - Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack; code: AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values. Can be turned off. (AI)
 - HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
+
+| Classic Left | MKW-SP | Kazuki |
+| :---: | :---: | :---: |
+| ![Classic Left](docs/images/speedometer-classic-left.jpg) | ![MKW-SP](docs/images/speedometer-mkw-sp.jpg) | ![Kazuki](docs/images/speedometer-kazuki.jpg) |
+
+| HUD Colors: the menus take them too | HUD Colors in a race |
+| :---: | :---: |
+| ![HUD Colors: the menus take them too](docs/images/hud-colors-settings.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
 
 ### Menus and settings
 
@@ -78,6 +138,22 @@ CTGP Revolution Classic and Luminous Redux
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
 - Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
 - Korean discs work, along with PAL, NTSC-U and NTSC-J. (AI)
+
+| Cup Organizer | CT Layout |
+| :---: | :---: |
+| ![Cup Organizer](docs/images/cup-organizer.jpg) | ![CT Layout](docs/images/ct-layout.jpg) |
+
+| Cup select in Luminous Redux | Cup select in CTGP Classic |
+| :---: | :---: |
+| ![Cup select in Luminous Redux](docs/images/cup-select-luminous.jpg) | ![Cup select in CTGP Classic](docs/images/cup-select-classic.jpg) |
+
+| Settings in Luminous Redux | Settings in CTGP Classic |
+| :---: | :---: |
+| ![Settings in Luminous Redux](docs/images/settings-luminous.jpg) | ![Settings in CTGP Classic](docs/images/settings-classic.jpg) |
+
+| The Other tab, with My Stuff | License page |
+| :---: | :---: |
+| ![The Other tab, with My Stuff](docs/images/settings-other.jpg) | ![License page](docs/images/license-luminous.jpg) |
 
 ### Tracks and battles
 
