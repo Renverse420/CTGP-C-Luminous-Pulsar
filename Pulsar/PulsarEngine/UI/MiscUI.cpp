@@ -130,6 +130,18 @@ static void DisplayDate(CtrlMenuPressStart* start) {
 }
 kmCall(0x8063ac58, DisplayDate);
 
+//Left alone, the title screen plays its video, then the demo race. Without the video on the disc (the Korean one has none) the video's
+//page waited for it forever, until A was pressed. Such a disc goes straight to the demo; Reset is what the video's page does when it closes
+static bool IsTitleVideoNext(SectionParams& params) {
+    TitleParams& title = params.titleParams;
+    if(!title.isNextEventTitleTHP) return false;
+    if(DVD::ConvertPathToEntryNum("/thp/title/title.thp") >= 0) return true;
+    title.Reset();
+    return false;
+}
+kmCall(0x8063b0a8, IsTitleVideoNext); //lbz r0, isNextEventTitleTHP
+kmWrite32(0x8063b0ac, 0x2c030000); //cmpwi r0, 0 -> cmpwi r3, 0
+
 static void CustomRoomDenyText(Pages::MessageBoxTransparent* msgBox, u32 bmgId, const Text::Info* info) {
     if (Pulsar::System::sInstance->netMgr.denyType == Network::DENY_TYPE_BAD_PACK) bmgId = BMG_ROOM_DENY;
     msgBox->SetMessageWindowText(bmgId, info);
