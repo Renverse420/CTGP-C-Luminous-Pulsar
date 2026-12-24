@@ -181,6 +181,7 @@ CTGP Revolution Classic and Luminous Redux
 - Crash at the start of online races on real consoles.
 - Players who joined a room's races halfway racing at 100cc for the rest of the Grand Prix.
 - Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
+- Korean discs: the title screen getting stuck when left alone, instead of going on to the demo race.
 - Speedometer Decimals going back to 0.
 - The battle score overlapping with the MKW-SP speedometer.
 - The room table's QR code putting players with similar names into made-up teams.
