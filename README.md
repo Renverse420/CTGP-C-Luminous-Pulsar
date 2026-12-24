@@ -53,6 +53,10 @@ CTGP Revolution Classic and Luminous Redux
 | :---: | :---: |
 | ![Its QR code](docs/images/room-table-qr.jpg) | ![Creating or joining a Direct Connection room](docs/images/direct-connection-room.jpg) |
 
+| Room table editor: the host picks a name or a score | A new name | A new score |
+| :---: | :---: | :---: |
+| ![The host picks a name or a score in the room table](docs/images/room-table-edit.jpg) | ![The keyboard for a new name](docs/images/room-table-edit-name.jpg) | ![The number pad for a new score](docs/images/room-table-edit-score.jpg) |
+
 ### Teams
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
@@ -121,7 +125,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Classic Left | MKW-SP | Kazuki |
 | :---: | :---: | :---: |
-| ![Classic Left](docs/images/speedometer-classic-left.jpg) | ![MKW-SP](docs/images/speedometer-mkw-sp.jpg) | ![Kazuki](docs/images/speedometer-kazuki.jpg) |
+| ![Classic Left](docs/images/speedometer-classic-left.jpg) | ![MKW-SP](docs/images/mkw-sp-speedometer.jpg) | ![Kazuki](docs/images/speedometer-kazuki.jpg) |
 
 | HUD Colors: the menus take them too | HUD Colors in a race |
 | :---: | :---: |
@@ -141,7 +145,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Cup Organizer | CT Layout |
 | :---: | :---: |
-| ![Cup Organizer](docs/images/cup-organizer.jpg) | ![CT Layout](docs/images/ct-layout.jpg) |
+| ![Cup Organizer](docs/images/cup-organizer-page.jpg) | ![CT Layout](docs/images/ct-layout-menu.jpg) |
 
 | Cup select in Luminous Redux | Cup select in CTGP Classic |
 | :---: | :---: |
