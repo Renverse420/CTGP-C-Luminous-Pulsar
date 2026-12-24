@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24: Luminous Redux Beta 151, CTGP Classic v5 Beta 39
+
+### Fixes
+- **Korean disc: the title screen no longer gets stuck.** Left alone, the title screen plays its video and then the demo race. The Korean disc tested has no video files, and the video's page waited for its video until A was pressed. The game now looks for `/thp/title/title.thp` first and goes straight to the demo race without it (`UI/MiscUI.cpp`).
+- Tested in Dolphin and in the native PC version (WiiCompiled): the Korean disc reaches the demo race in both packs, and PAL, NTSC-U and NTSC-J discs play the video as before. Not tested on a console.
+
 ## 2026-12-23: Luminous Redux Beta 150
 
 ### Friend rooms
