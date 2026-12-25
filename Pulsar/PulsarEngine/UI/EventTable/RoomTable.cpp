@@ -3,10 +3,14 @@
 #include <core/rvl/OS/OS.hpp>
 #include <core/rvl/OS/OSCache.hpp>
 #include <core/egg/Thread.hpp>
+#include <core/egg/mem/ExpHeap.hpp>
 #include <core/nw4r/ut/Font.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <MarioKartWii/UI/Text/FontMgr.hpp>
 #include <IO/IO.hpp>
+#include <IO/NANDIO.hpp>
+#include <IO/RiivoIO.hpp>
+#include <IO/SDIO.hpp>
 #include <PulsarSystem.hpp>
 #include <UI/UI.hpp>
 #include <UI/EventTable/RoomTable.hpp>
@@ -56,10 +60,8 @@ struct Memory {
 //note), and a BootHook would change the order of the others (BootHook's positions are list indices)
 static Table* table = nullptr;
 static Changes* changes = nullptr;
-static void ReleaseJob(); //the picture's, below
 
 static void CreateTable() { //at every section load
-    ReleaseJob();
     if(table != nullptr) return;
     Memory* memory = EGG::Heap::alloc<Memory>(sizeof(Memory), 0x8, RKSystem::mInstance.EGGSystem);
     if(memory == nullptr) return;
@@ -391,12 +393,9 @@ static void PointsText(wchar_t* dest, u32 length, s32 points) {
 
 //---------------- the picture ----------------
 
-//The job and its work memory (39 KB of the system heap) are only held while a picture is being made: ReleaseJob gives them back. What
-//stays for the next picture is small: the file reader and the thread (17 KB with its stack)
-struct PictureJob {
+struct PictureJob { //its work memory (Picture::workSize) comes right after it
     Picture::Data data;
     const nw4r::ut::Font* font;
-    u8* work;
     char tables[IOS::ipcMaxPath];
     char folder[IOS::ipcMaxPath];
     char path[IOS::ipcMaxPath]; //the file; from the start for a GP whose picture is there already, which the new one takes the place of
@@ -404,7 +403,19 @@ struct PictureJob {
 };
 static const u32 changeDelay = 3000; //milliseconds after the host's last change: they often come one after the other
 
-static PictureJob* job = nullptr;
+//All the picture's memory: a heap of its own in MEM2, made once at the game's start, when 55 MB are free there (Beta 154). Until then it
+//came from the system heap, which has the least left of all when a room comes back after a GP. A menu's own heap won't do: the thread can
+//still be drawing when the room goes on to the next race
+static const u32 pictureTasks = 2;
+static const u32 pictureStackSize = 0x4000;
+static const u32 pictureJobSize = sizeof(PictureJob) + 31 & ~31;
+static const u32 pictureThreadSize = sizeof(EGG::TaskThread) + sizeof(OS::Thread) + pictureStackSize
+    + (sizeof(OS::Message) + sizeof(EGG::TaskThread::TJob)) * pictureTasks;
+static_assert(sizeof(SDIO) >= sizeof(NANDIO) && sizeof(SDIO) >= sizeof(RiivoIO), "RoomTable: the picture's heap counts with the biggest file reader");
+static const u32 pictureHeapSize = pictureJobSize + Picture::workSize + pictureThreadSize + sizeof(SDIO) + 0x400; //and what the heap and its 7 blocks need
+
+static EGG::ExpHeap* pictureHeap = nullptr;
+static PictureJob* job = nullptr; //this and the next two: made for the first picture, they stay for the others
 static IO* pictureIO = nullptr;
 static char picturePath[IOS::ipcMaxPath]; //the last picture's file, for the QR view's line
 static EGG::TaskThread* pictureThread = nullptr;
@@ -486,21 +497,42 @@ static void RunPicture(void* arg) {
         if(!isOpen) break;
     }
     const OS::Time start = OS::GetTime();
-    const bool isSaved = isOpen && Picture::Save(j.data, *j.font, io, j.work, oldSize > 0 ? oldSize : 0);
+    const bool isSaved = isOpen && Picture::Save(j.data, *j.font, io, reinterpret_cast<u8*>(&j) + pictureJobSize, oldSize > 0 ? oldSize : 0);
     io.Close();
     OS::Report("Pulsar: room table picture %s: %s (%d ms)\n", j.path, isSaved ? "saved" : "NOT saved",
         OS::TicksToMilliseconds(OS::GetTime() - start));
     memcpy(picturePath, j.path, sizeof(picturePath));
-    pictureState = isSaved ? PICTURE_SAVED : PICTURE_FAILED; //last: from here on the main thread may free the job
+    pictureState = isSaved ? PICTURE_SAVED : PICTURE_FAILED; //last: from here on the main thread may fill the job for the next one
 }
 
-//Main thread only (as StartPicture): the thread's last use of the job is before it sets the state
-static void ReleaseJob() {
-    if(job == nullptr || pictureState == PICTURE_SAVING) return;
-    EGG::Heap* heap = System::sInstance->heap;
-    if(job->work != nullptr) EGG::Heap::free(job->work, heap);
-    EGG::Heap::free(job, heap);
-    job = nullptr;
+void CreatePictureHeap(EGG::Heap* mem2) {
+    pictureHeap = EGG::ExpHeap::Create(pictureHeapSize, mem2, 0);
+    if(pictureHeap == nullptr) return;
+    //zeros, as the system heap has them (System::CreateSystem): on a Wii there is what the last program left, and not every class made here
+    //sets all of its fields
+    const u32 size = pictureHeap->getAllocatableSize(0x20);
+    void* block = pictureHeap->alloc(size, 0x20);
+    if(block == nullptr) return;
+    memset(block, 0, size);
+    pictureHeap->free(block);
+}
+
+static bool MakePictureJob(IOType type) {
+    if(pictureHeap == nullptr) return false;
+    if(job == nullptr) job = EGG::Heap::alloc<PictureJob>(pictureJobSize + Picture::workSize, 0x20, pictureHeap);
+    if(pictureIO == nullptr) {
+        pictureIO = IO::CreateSeparate(type, pictureHeap, System::sInstance->taskThread);
+        if(pictureIO != nullptr) pictureIO->Close(); //its file fields start set
+    }
+    if(pictureThread == nullptr) {
+        //below the game's threads: it only runs while they wait (the screen's next frame, the disc, the network). Its stack comes from
+        //the current heap whatever the heap given (the thread's constructor)
+        const EGG::Heap* previous = pictureHeap->BecomeCurrentHeap();
+        pictureThread = EGG::TaskThread::Create(pictureTasks, 28, pictureStackSize, pictureHeap);
+        previous->BecomeCurrentHeap();
+        if(pictureThread != nullptr) pictureThread->curTask = nullptr;
+    }
+    return job != nullptr && pictureIO != nullptr && pictureThread != nullptr;
 }
 
 static void SetPictureMade() {
@@ -527,34 +559,12 @@ void StartPicture(bool isNow) {
     }
     if(pictureState == PICTURE_SAVING) return; //the last one is still being written: next time
     const bool isOver = !isNewGP && picturePath[0] != 0; //this GP's picture again
-    EGG::Heap* heap = System::sInstance->heap;
-    if(job == nullptr) {
-        job = EGG::Heap::alloc<PictureJob>(sizeof(PictureJob), 0x20, heap);
-        if(job == nullptr) {
-            pictureState = PICTURE_FAILED;
-            return;
-        }
-        memset(job, 0, sizeof(PictureJob));
-    }
-    if(job->work == nullptr) job->work = EGG::Heap::alloc<u8>(Picture::workSize, 0x20, heap);
-    if(pictureIO == nullptr) {
-        pictureIO = IO::CreateSeparate(mainIO->type, heap, System::sInstance->taskThread);
-        if(pictureIO != nullptr) pictureIO->Close(); //its file fields start set
-    }
-    if(pictureThread == nullptr) {
-        //below the game's threads: it only runs while they wait (the screen's next frame, the disc, the network). Its stack comes from
-        //the current heap whatever the heap given (the thread's constructor), and a section's heap takes nothing once it's loaded
-        const EGG::Heap* previous = heap->BecomeCurrentHeap();
-        pictureThread = EGG::TaskThread::Create(2, 28, 0x4000, heap);
-        previous->BecomeCurrentHeap();
-        if(pictureThread != nullptr) pictureThread->curTask = nullptr;
-    }
-    if(job->work == nullptr || pictureIO == nullptr || pictureThread == nullptr) {
+    if(!MakePictureJob(mainIO->type)) {
         pictureState = PICTURE_FAILED;
         SetPictureMade();
-        ReleaseJob();
         return;
     }
+    memset(job, 0, sizeof(PictureJob));
     pictureIOType = mainIO->type;
     FillPicture(job->data);
     job->font = font;
@@ -572,11 +582,7 @@ void StartPicture(bool isNow) {
     if(!pictureThread->Request(&RunPicture, job, 0)) pictureState = PICTURE_FAILED;
 }
 
-//The table's page asks while it is open: a finished picture's memory goes back here, or when the next section loads (CreateTable)
-PictureState GetPictureState() {
-    ReleaseJob();
-    return static_cast<PictureState>(pictureState);
-}
+PictureState GetPictureState() { return static_cast<PictureState>(pictureState); }
 
 void GetPictureLocation(wchar_t* dest, u32 length) {
     if(picturePath[0] == 0) {

@@ -5,6 +5,7 @@
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <PulsarSystem.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
+#include <UI/EventTable/RoomTable.hpp>
 #include <Extensions/LECODE/LECODEMgr.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KOHost.hpp>
@@ -101,6 +102,7 @@ void System::Init(const ConfigFile& conf) {
     const BMGHeader* const confBMG = &conf.GetSection<PulBMG>().header;
     this->rawBmg = EGG::Heap::alloc<BMGHeader>(confBMG->fileLength, 0x4, RootScene::sInstance->expHeapGroup.heaps[1]);
     memcpy(this->rawBmg, confBMG, confBMG->fileLength);
+    UI::RoomTable::CreatePictureHeap(RootScene::sInstance->expHeapGroup.heaps[1]);
     this->customBmgs.Init(*this->rawBmg);
     this->InitAssetBMG();
 
