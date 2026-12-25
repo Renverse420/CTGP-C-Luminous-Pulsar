@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-25: Luminous Redux Beta 154, CTGP Classic v5 Beta 42
+
+### Friend rooms
+- **More free memory while the room table is saved as a picture.** After a Grand Prix the picture took 56 KB of the game's system heap, at the moment that heap has the least left. It now has a heap of its own in the Wii's larger memory (MEM2), set aside once at the game's start (`UI/EventTable/RoomTable.cpp`). In a full room the system heap keeps 109 KB free instead of 52 KB.
+- The picture itself is unchanged: old and new builds write the same file, byte for byte.
+- Tested in Dolphin in both packs: all four discs, rooms with two consoles (also a slowed picture that was still being drawn all through the next race), the start through both Wii launchers, and the native PC version (WiiCompiled). Not tested on a console.
+
 ## 2026-12-25: Luminous Redux Beta 153, CTGP Classic v5 Beta 41
 
 ### Extended Teams battles
