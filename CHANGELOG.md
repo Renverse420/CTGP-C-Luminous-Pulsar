@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-24: Luminous Redux Beta 152, CTGP Classic v5 Beta 40
+
+### Fixes
+- **The title screen's demo race no longer crashes.** Left alone, the title screen goes on to a demo race on the last track chosen, but the game gave that race the slot of one of its own 32 courses at random. Tracks with objects that only work on certain slots crashed there, for example SNES Koopa Beach 2 with its ships. The demo race now has the track's own slot (`SlotExpansion/SlotExpansion.cpp`). With a Nintendo track as the last one nothing changes.
+- Tested in Dolphin: without the fix both packs crashed at the first demo race. With it, every track and variant that needs a certain slot (27 in Luminous Redux, 23 in CTGP Classic) ran its demo race, and on all four discs the title screen went through six demos in a row, the battle included. Not tested on a console.
+
+### CTGP Classic
+- v5 Beta 40 also has Luminous Redux's changes of Betas 147, 149 and 150, listed below: the host's team changes at the vote after someone joined during a race, the settings page with tabs, and the host's changes to the room table with the QR code fix.
+
 ## 2026-12-24: Luminous Redux Beta 151, CTGP Classic v5 Beta 39
 
 ### Fixes
