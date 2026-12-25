@@ -27,6 +27,7 @@ namespace UI {
 void Racedata_InitRace(Racedata *racedata) {
     racedata->InitRace();
     ForgetItemRingColors(); //the items are made after this, with the race's own rings (ExtendedTeamBattle.cpp)
+    ForgetItemColors(); //and team colors (ExtendedTeamItemColors.cpp)
 
     const RacedataSettings &settings = racedata->menusScenario.settings;
     if (settings.gamemode == MODE_VS_RACE && (settings.modeFlags & ExtendedTeamManager::TEAM_MODE_FLAG) && ExtendedTeamManager::IsActivated()) {

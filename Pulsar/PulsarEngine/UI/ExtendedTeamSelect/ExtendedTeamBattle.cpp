@@ -49,6 +49,7 @@ namespace UI {
       team, applied to the six teams (TeammatesFlag). Unlike the game's friendly hits, a teammate who takes your last balloon still
       costs you the usual point, or a teammate could refill your balloons for free.
     - the balloons have the teams' colors (MakeBalloon, at the end), and so does the HUD's point counter (BattlePointMessage, 2026-12-14).
+    - fake item boxes and the explosions of bombs and blue shells have their owner's team color (ExtendedTeamItemColors.cpp, 2026-12-25).
     - the voting screen lists its players one row each, since nobody has a red or blue team for its team layout (VotePlayersByTeam).
     Offline (asked the same day, "make offline battles use extended teams too"): every Balloon Battle and Coin Runners with the Extended Teams
     setting on, since the game's offline battles are always team battles (ExtendedTeamManager::IsActivated). The red and blue teams
