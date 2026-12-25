@@ -125,7 +125,7 @@ CTGP Revolution Classic and Luminous Redux
 
 - Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
 - Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack; code: AI)
-- HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values. Can be turned off. (AI)
+- HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
 - HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
 
 | Classic Left | MKW-SP | Kazuki |
@@ -135,6 +135,10 @@ CTGP Revolution Classic and Luminous Redux
 | HUD Colors: the menus take them too | HUD Colors in a race |
 | :---: | :---: |
 | ![HUD Colors: the menus take them too](docs/images/hud-colors-settings.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
+
+| Custom: a red, green and blue value for each color | The number pad for a value |
+| :---: | :---: |
+| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-rgb.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad.jpg) |
 
 ### Menus and settings
 
