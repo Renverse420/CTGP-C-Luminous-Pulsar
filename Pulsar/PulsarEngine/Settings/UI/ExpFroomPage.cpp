@@ -286,10 +286,7 @@ void ExpFroom::AfterControlUpdate() {
         this->AddPageLayer(static_cast<PageId>(EventTablePage::id), 0);
     }
     //the table's picture, again after the host's changes, whether the table is open or not (this page goes on under the others)
-    if(RoomTable::HasTable() && !RoomTable::IsPending()) {
-        RoomTable::StartPicture(false);
-        RoomTable::GetPictureState(); //gives a finished one's memory back
-    }
+    if(RoomTable::HasTable() && !RoomTable::IsPending()) RoomTable::StartPicture(false);
     Pages::Globe* globe = section->Get<Pages::Globe>();
     Pages::FriendRoomWaiting* waiting = section->Get<Pages::FriendRoomWaiting>();
     Pages::FriendRoomManager* mgr = section->Get<Pages::FriendRoomManager>();

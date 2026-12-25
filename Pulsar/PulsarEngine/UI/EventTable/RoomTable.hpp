@@ -4,6 +4,7 @@
 #include <core/rvl/RFL/RFLTypes.hpp>
 #include <core/rvl/OS/OS.hpp>
 
+namespace EGG { class Heap; }
 namespace Pulsar {
 namespace Network { struct PulROOMTable; }
 namespace UI {
@@ -122,6 +123,8 @@ enum PictureState {
 };
 void StartPicture(bool isNow);
 PictureState GetPictureState();
+//System::Init, once: the picture's memory, from the MEM2 heap that is there as long as the game runs
+void CreatePictureHeap(EGG::Heap* mem2);
 //"SD: /LumRedux/Tables/2026-12-15/22-51.png" or "Dolphin: Wii/shared2/Pulsar/LumRedux/..."
 void GetPictureLocation(wchar_t* dest, u32 length);
 
