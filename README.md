@@ -4,7 +4,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
-| ![Luminous Redux](docs/images/main-menu-luminous.jpg) | ![CTGP Classic](docs/images/license-classic.jpg) |
+| ![Luminous Redux](docs/images/main-menu-luminous.jpg) | ![CTGP Classic](docs/images/classic-license.jpg) |
 
 - (AI) = made with AI
 - (Renverse) = made by Renverse
@@ -39,7 +39,7 @@ CTGP Revolution Classic and Luminous Redux
 - "MODE: ..." bubble showing the host's game mode. (AI)
 - Combo Change After Vote: pick a new character and vehicle once the track is known, in Online TT. (Pulsar's)
 - Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
-- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room (Luminous Redux). (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
+- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
 
 | Host settings | The room, with its MODE bubble |
 | :---: | :---: |
@@ -86,7 +86,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Changelog in Luminous Redux | Changelog in CTGP Classic |
 | :---: | :---: |
-| ![Changelog in Luminous Redux](docs/images/changelog-luminous.jpg) | ![Changelog in CTGP Classic](docs/images/changelog-classic.jpg) |
+| ![Changelog in Luminous Redux](docs/images/luminous-changelog.jpg) | ![Changelog in CTGP Classic](docs/images/classic-changelog.jpg) |
 
 ### Luminous Launcher
 
@@ -137,7 +137,7 @@ CTGP Revolution Classic and Luminous Redux
 - CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
 - My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures and music change without a restart. (AI)
 - Your own menu files win over the pack's. (AI)
-- Settings in 3 tabs: Menu & Race, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). In CTGP Classic they are pages. (AI)
+- Settings in 3 tabs: Menu & Race, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). (AI)
 - Cup select with 5 columns. (AI)
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
 - Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
@@ -153,11 +153,11 @@ CTGP Revolution Classic and Luminous Redux
 
 | Settings in Luminous Redux | Settings in CTGP Classic |
 | :---: | :---: |
-| ![Settings in Luminous Redux](docs/images/settings-luminous.jpg) | ![Settings in CTGP Classic](docs/images/settings-classic.jpg) |
+| ![Settings in Luminous Redux](docs/images/settings-luminous.jpg) | ![Settings in CTGP Classic](docs/images/classic-settings.jpg) |
 
 | The Other tab, with My Stuff | License page |
 | :---: | :---: |
-| ![The Other tab, with My Stuff](docs/images/settings-other.jpg) | ![License page](docs/images/license-luminous.jpg) |
+| ![The Other tab, with My Stuff](docs/images/settings-other.jpg) | ![License page](docs/images/luminous-license.jpg) |
 
 ### Tracks and battles
 
