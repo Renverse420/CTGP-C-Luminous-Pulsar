@@ -3095,3 +3095,7 @@ PlayAnmNoBlend__18ModelTransformatorFUiff = 0x805573cc
 GetAnmObjByIdx__18ModelTransformatorCFUi = 0x8055723c
 #Title (UI/MiscUI.cpp)
 Reset__11TitleParamsFv = 0x805E3DFC
+#Extended Teams battles: item and explosion colors (UI/ExtendedTeamSelect/ExtendedTeamItemColors.cpp)
+SpawnModel__Q24Item3ObjFv = 0x8079d9fc
+CreateBombHeiEffect__Q27Effects5ItemsFRC4Vec3Uif = 0x8068d608
+CreateHaneKouraEffect__Q27Effects5ItemsFRC4Vec3 = 0x8068d748

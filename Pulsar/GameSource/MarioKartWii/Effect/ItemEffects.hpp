@@ -13,6 +13,7 @@
 namespace Effects {
 
 class Items {
+public:
     Items(); //8068cedc
     void Init(); //8068d274
 

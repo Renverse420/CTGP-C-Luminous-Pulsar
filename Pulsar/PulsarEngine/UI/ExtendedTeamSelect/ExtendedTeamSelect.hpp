@@ -31,6 +31,8 @@ TeamNumbers* GetTeamNumbers(ExtendedTeamID team, const LayoutUIControl& control,
 bool ShowTeamNumbers(LayoutUIControl& control, TeamNumbers* numbers, ExtendedTeamID team);
 //a new race (Racedata::InitRace): the last race's copies of the item rings' colors are gone with its heap (ExtendedTeamBattle.cpp)
 void ForgetItemRingColors();
+//the same for the fake item boxes' and the explosions' colors (ExtendedTeamItemColors.cpp)
+void ForgetItemColors();
 
 class ExtendedTeamSelect : public Pages::MenuInteractable {
 public:
