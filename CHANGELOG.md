@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-25: Luminous Redux Beta 153, CTGP Classic v5 Beta 41
+
+### Extended Teams battles
+- **Fake item boxes are in their team's color**, and so are **the explosions of bombs and blue shells**: the glowing ball, the smoke, the fire and the sparks. A blue shell's dark smoke stays dark. Until now they all looked like nobody's.
+- Every console shows an item in its owner's color, online too. A blue shell dropped by a player who was hit is nobody's, as in the game itself, and keeps the game's look.
+- The game's own red and blue battles and VS races look as before.
+- No new assets: the colors are made from the game's red look while a battle loads, 16 KB of the race's memory per team, and the smoke and sparks are tinted as they are drawn (`UI/ExtendedTeamSelect/ExtendedTeamItemColors.cpp`).
+- Tested in Dolphin in both packs: all fifteen team colors, all four discs, two and four players on one console, Coin Runners and a room with two consoles. In the native PC version (WiiCompiled) too. Not tested on a console.
+
 ## 2026-12-24: Luminous Redux Beta 152, CTGP Classic v5 Beta 40
 
 ### Fixes
