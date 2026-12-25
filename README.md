@@ -168,6 +168,7 @@ CTGP Revolution Classic and Luminous Redux
 - Crash after a Time Trial: on the first solo run, when starting a race right after one, and on Call of The Glassheart.
 - Times not saving on track variants.
 - Crash when the random button picked a track with a variant.
+- Crash in the title screen's demo race, depending on the last track chosen.
 - Crash in the worldwide battle vote.
 - Crash as the online menu or a friend room loaded when the game had no memory left for its ghost list.
 - The voting screen showing only one player in Extended Teams battles.
