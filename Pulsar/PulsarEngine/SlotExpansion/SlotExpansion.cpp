@@ -3,6 +3,8 @@
 #include <MarioKartWii/UI/Page/Menu/CourseSelect.hpp>
 #include <MarioKartWii/UI/Page/Other/Votes.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
+#include <MarioKartWii/Archive/ArchiveMgr.hpp>
+#include <MarioKartWii/Race/Racedata.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/BattleArenas.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
@@ -204,6 +206,20 @@ CourseId VSNextTrackFix(PulsarId pulsarId) {//properly sets the next track
 }
 kmBranch(0x808606cc, VSNextTrackFix);
 
+//The title screen's demo race (Pages::Title::PrepareDemo): the game picks one of its 32 courses for it, but the file loaded is the last chosen
+//track's (FormatTrackPath), so the track raced on any slot. It gets its own: objects that only work on theirs crashed the game (the ships of SNES
+//Koopa Beach 2). Without a track of the pack as the last one, the file is the picked course's and nothing changes
+static void LoadDemoCourse(ArchiveMgr* root, CourseId course) {
+    const CupsConfig* cupsConfig = CupsConfig::sInstance;
+    if (!CupsConfig::IsReg(cupsConfig->GetWinning())) {
+        course = cupsConfig->GetCorrectTrackSlot();
+        Racedata::sInstance->menusScenario.settings.courseId = course;
+    }
+    root->RequestLoadCourseAsync(course);
+}
+kmCall(0x8063b2b8, LoadDemoCourse);
+
+//The award ceremony's course
 kmWrite32(0x8085a944, 0x48000018);
 static void DemoFix(register Racedata* raceData) {
     register CourseId id;
