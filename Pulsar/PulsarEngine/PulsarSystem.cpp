@@ -16,6 +16,7 @@
 #include <Settings/Settings.hpp>
 #include <Config.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <SlotExpansion/CustomLayout.hpp>
 #include <core/egg/DVD/DvdRipper.hpp>
 #include <core/System/SystemManager.hpp>
@@ -105,6 +106,7 @@ void System::Init(const ConfigFile& conf) {
     
     //InitInstances
     CupsConfig::sInstance = new CupsConfig(conf.GetSection<CupsHolder>());
+    BattleArenas::Load();
     this->info.Init(conf.GetSection<InfoHolder>().info);
     this->InitIO(type);
     this->InitSettings(&conf.GetSection<CupsHolder>().trophyCount[0]);

@@ -188,7 +188,7 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
     if ((mode == RKNet::ONLINEMODE_PRIVATE_VS || isFriendBattle) && Settings::Mgr::Get().IsHostAlwaysWins() && !system->IsContext(PULSAR_MODE_KO)) {
         self.toSendPacket.winningVoterAid = hostAid;
         u16 hostVote = self.toSendPacket.pulVote;
-        if (hostVote == 0xFF) hostVote = isFriendBattle ? DELFINO_PIER + random.NextLimited(BattleArenas::placeCount) : cupsConfig->RandomizeTrack();
+        if (hostVote == 0xFF) hostVote = isFriendBattle ? BattleArenas::PickRandomPlace(random) : cupsConfig->RandomizeTrack();
         self.toSendPacket.pulWinningTrack = hostVote;
         if(self.toSendPacket.pulVote == 0xFF) self.toSendPacket.variantIdx = cupsConfig->RandomizeVariant(static_cast<PulsarId>(hostVote));
         else self.toSendPacket.variantIdx = self.toSendPacket.voteVariantIdx[0];
@@ -216,10 +216,8 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
                     const bool isVS = (mode == RKNet::ONLINEMODE_PRIVATE_VS || mode == RKNet::ONLINEMODE_PUBLIC_VS);
                     const bool isBattle = (mode == RKNet::ONLINEMODE_PRIVATE_BATTLE || mode == RKNet::ONLINEMODE_PUBLIC_BATTLE);
                     u32 next;
-                    if (isBattle) { //any of the arenas' places, 0x20 to 0x33 (SlotExpansion/BattleArenas.hpp)
-                        next = random.NextLimited(BattleArenas::placeCount);
-                        next += DELFINO_PIER;
-                    } else {
+                    if (isBattle) next = BattleArenas::PickRandomPlace(random); //any of the arenas (SlotExpansion/BattleArenas.hpp)
+                    else {
                         const u32 trackCount = isVS ? 32 : 10;
                         next = random.NextLimited(trackCount);
                         const CourseId prev = Racedata::sInstance->racesScenario.settings.courseId;

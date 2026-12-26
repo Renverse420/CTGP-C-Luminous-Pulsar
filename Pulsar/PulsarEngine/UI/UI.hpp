@@ -281,6 +281,10 @@ enum BMG {
 
     //the custom battle arenas' authors (SlotExpansion/BattleArenas.hpp): 10, by place from the game's first arena id (0x20)
     BMG_ARENA_AUTHORS = 0x2940,
+    BMG_ARENA_NONE = 0x295f, //nothing: a battle cup's place without an arena
+    BMG_ARENA_TEXTS = 0x620000, //+ an arena's number in the pack's list (SlotExpansion/BattleArenas.hpp): its name, in Config.pul as the tracks'
+    BMG_ARENA_TEXT_AUTHORS = 0x621000,
+    BMG_BATTLE_CUP_TEXTS = 0x622000, //+ battle cup
 
     //Direct Join (DirectJoin/DirectJoinUI.cpp)
     BMG_DJ_ASK_ROLE = 0x2a00,

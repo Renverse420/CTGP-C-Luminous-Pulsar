@@ -3114,3 +3114,4 @@ SaveState__Q34nw4r3snd9SoundHeapFv = 0x800a3100
 SectionGetRaceSoundType = 0x80632080
 characterSoundGroups = 0x808afb58
 GlobeMgrCreateInstance = 0x8074d650
+InitSelf__30CtrlMenuBattleStageSelectStageFv = 0x807e1ed0

@@ -1,5 +1,6 @@
 #include <kamek.hpp>
 #include <DirectJoin/LateJoin.hpp>
+#include <SlotExpansion/BattleArenas.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <Network/RoomKey.hpp>
 #include <Network/Network.hpp>
@@ -904,7 +905,8 @@ static void WatchRaceClock(const RKNet::RH1Handler& rh1) {
     for (u32 aid = 0; aid < 12; ++aid) {
         const RKNet::RH1Data& data = rh1.rh1Data[aid];
         const u32 track = static_cast<u32>(data.trackId);
-        if (track != 0xFFFFFFFF && (track <= 0x42 || track > 0xff) && data.timer > clock) clock = data.timer;
+        const bool isCourse = track <= 0x42 || track > 0xff || BattleArenas::IsArena(track);  // as PulRH1.cpp's IsCourse
+        if (track != 0xFFFFFFFF && isCourse && data.timer > clock) clock = data.timer;
     }
     if (s_lastClock != 0 && clock > s_lastClock) s_hasClockMoved = true;
     if (clock != 0) s_lastClock = clock;

@@ -57,13 +57,28 @@ static void AfterRH1Reception(register u8* aidArrDest, const RKNet::PacketHolder
 }
 kmCall(0x806652d0, AfterRH1Reception);
 
+//The game's own three functions that look through the racers' headers for one with a course take ids up to 66, its last. A console that joins to watch a battle on a place past
+//that (0x44 to 0x7F) would get no battle type, team or select id, and its battle would be of a type that doesn't exist: a crash in its first frame. 127 in all of them (cmplwi)
+kmWrite32(0x806646e4, 0x2804007f); //RH1Handler's battle type, 3 headers a round
+kmWrite32(0x80664720, 0x2804007f);
+kmWrite32(0x8066475c, 0x2804007f);
+kmWrite32(0x80664798, 0x2804007f);
+kmWrite32(0x80664504, 0x2800007f); //a player's team
+kmWrite32(0x80664960, 0x2804007f); //the select id
+kmWrite32(0x80664998, 0x2804007f);
+kmWrite32(0x806649d0, 0x2804007f);
+kmWrite32(0x80664a08, 0x2804007f);
+
+//A course the race can be on: the game's (0x43 is none), a track of the pack's, or an arena's place (SlotExpansion/BattleArenas.hpp)
+static bool IsCourse(CourseId course) { return course <= 0x42 || course > 0xff || BattleArenas::IsArena(course); }
+
 CourseId ReturnCorrectId(const RKNet::RH1Handler& rh1Handler) {
     CupsConfig* cupsConfig = CupsConfig::sInstance;
     const System* system = System::sInstance;
     for(int aid = 0; aid < 12; ++aid) {
         const RKNet::RH1Data& cur = rh1Handler.rh1Data[aid];
         const CourseId curTrack = cur.trackId;
-        if(curTrack != 0xFFFFFFFF && (curTrack <= 0x42 || curTrack > 0xff) && cur.timer != 0) {
+        if(curTrack != 0xFFFFFFFF && IsCourse(curTrack) && cur.timer != 0) {
             PulsarId id;
             u8 variantIdx = 0;
             const RKNet::Controller* controller = RKNet::Controller::sInstance;
@@ -113,7 +128,7 @@ static u8 GetEngineClass(const RKNet::RH1Handler& rh1Handler) {
         if(aid >= 12) continue;
         const RKNet::RH1Data& cur = rh1Handler.rh1Data[aid];
         const CourseId curTrack = cur.trackId;
-        if(curTrack != 0xFFFFFFFF && (curTrack <= 0x42 || curTrack > 0xff) && cur.timer != 0 && cur.engineClass != 0) return cur.engineClass;
+        if(curTrack != 0xFFFFFFFF && IsCourse(curTrack) && cur.timer != 0 && cur.engineClass != 0) return cur.engineClass;
     }
     return 0;
 }
@@ -123,7 +138,7 @@ const u8* GetRH1aidArray(const RKNet::RH1Handler& rh1) {
     for(int i = 0; i < 12; ++i) {
         const RKNet::RH1Data& cur = rh1.rh1Data[i];
         const CourseId curTrack = cur.trackId;
-        if(curTrack != 0xFFFFFFFF && (curTrack <= 0x42 || curTrack > 0xff)) return &cur.aidsBelongingToPlayer[0];
+        if(curTrack != 0xFFFFFFFF && IsCourse(curTrack)) return &cur.aidsBelongingToPlayer[0];
     }
     return nullptr;
 }
@@ -136,7 +151,7 @@ static bool IsThereAValidId() {
     for(int i = 0; i < 12; ++i) {
         const RKNet::RH1Data& cur = rh1->rh1Data[i];
         const CourseId curTrack = cur.trackId;
-        if(curTrack != 0xFFFFFFFF && (curTrack <= 0x42 || curTrack > 0xff)) {
+        if(curTrack != 0xFFFFFFFF && IsCourse(curTrack)) {
             isValid = true;
             break;
         }

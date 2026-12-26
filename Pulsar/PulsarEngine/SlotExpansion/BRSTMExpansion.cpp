@@ -32,9 +32,10 @@ s32 CheckBRSTM(const nw4r::snd::DVDSoundArchive* archive, PulsarId id, bool isFi
     return ret;
 }
 
-//A custom battle arena's music (BattleArenas.hpp), named as its course file. "Final lap" there is the fast music of a battle's last minute
+//A custom battle arena's music (BattleArenas.hpp), by the name the list has for it. "Final lap" there is the fast music of a battle's last minute
 static s32 CheckArenaBRSTM(const nw4r::snd::DVDSoundArchive* archive, const BattleArenas::Arena& arena, bool isFinalLap) {
-    snprintf(pulPath, 0x100, "%sstrm/%s%s.brstm", archive->extFileRoot, arena.name, isFinalLap ? "_f" : "_n");
+    if(arena.music[0] == '\0') return -1; //its slot's own
+    snprintf(pulPath, 0x100, "%sstrm/%s%s.brstm", archive->extFileRoot, arena.music, isFinalLap ? "_f" : "_n");
     return DVD::ConvertPathToEntryNum(pulPath);
 }
 

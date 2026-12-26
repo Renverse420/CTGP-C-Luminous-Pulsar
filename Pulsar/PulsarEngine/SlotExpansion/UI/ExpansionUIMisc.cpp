@@ -82,10 +82,7 @@ kmCall(0x807e5f24, LoadCorrectTrackListBox);
 */
 int GetTrackVariantBMGId(PulsarId pulsarId, u8 variantIdx) {
     const u32 realId = CupsConfig::ConvertTrack_PulsarIdToRealId(pulsarId);
-    if (CupsConfig::IsReg(pulsarId)) {
-        const u32 base = (realId >= 32) ? BMG_BATTLE : BMG_REGS; //32 is the first arena (Delfino Pier's place), which a > left without a name
-        return base + realId;
-    }
+    if (CupsConfig::IsReg(pulsarId)) return realId >= 32 ? BattleArenas::GetNameBmgId(realId) : BMG_REGS + realId; //32: the first arena's place
     if (variantIdx == 8) variantIdx = 0;
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
     if (cupsConfig == nullptr) return BMG_TRACKS + realId;
@@ -124,10 +121,7 @@ int GetTrackBMGIdForVariant(PulsarId pulsarId, u8 variantIdx) {
 
 int GetTrackBMGId(PulsarId pulsarId, bool useCommonName) {
     const u32 realId = CupsConfig::ConvertTrack_PulsarIdToRealId(pulsarId);
-    if (CupsConfig::IsReg(pulsarId)) {
-        const u32 base = (realId >= 32) ? BMG_BATTLE : BMG_REGS;
-        return base + realId;
-    }
+    if (CupsConfig::IsReg(pulsarId)) return realId >= 32 ? BattleArenas::GetNameBmgId(realId) : BMG_REGS + realId;
 
     u8 variantIdx = 0;
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
@@ -233,7 +227,7 @@ static void SetVSIntroBmgId(LayoutUIControl* trackName) {
     info.bmgToPass[0] = bmgId;
     u32 authorId;
     const CourseId arenaPlace = BattleArenas::GetCurrentPlace(); //a custom battle arena isn't Nintendo's, though its id is a game's arena
-    if (arenaPlace != COURSEID_NONE) authorId = BMG_ARENA_AUTHORS + (arenaPlace - DELFINO_PIER);
+    if (arenaPlace != COURSEID_NONE) authorId = BattleArenas::GetAuthorBmgId(arenaPlace);
     else authorId = GetTrackAuthorBMGId(bmgId); //a variant's author isn't BMG_AUTHORS away from its name
     info.bmgToPass[1] = authorId;
     trackName->SetMessage(BMG_INFO_DISPLAY, &info);
@@ -296,6 +290,8 @@ kmWrite32(0x808406e8, 0x388000ff); //store 0xFF on timeout instead of -1
 kmWrite32(0x808415ac, 0x388000ff);
 kmWrite32(0x80643004, 0x3be000ff);
 kmWrite32(0x808394e8, 0x388000ff);
+kmWrite32(0x8083cfa4, 0x388000ff); //the battle stage select's two: with -1 the vote was 0xFFFF, which isn't random, and when it won the room waited for the end of the page's time
+kmWrite32(0x8083d288, 0x388000ff);
 kmWrite32(0x80644104, 0x3b5b0000);
 /*
     Each row of the vote list belongs to a different console, so the variant has to come
@@ -314,6 +310,7 @@ static void CourseVoteBMG(VoteControl* vote, bool isCourseIdInvalid, PulsarId co
         }
         bmgId = GetTrackBMGIdForVariant(courseVote, variantIdx);
     }
+    else if (bmgId >= BMG_BATTLE) bmgId = BattleArenas::GetNameBmgId(bmgId - BMG_BATTLE); //an arena's place, which the game adds to its own first arena's text
     vote->Fill(isCourseIdInvalid, bmgId, miiGroup, playerId, isLocalPlayer, team);
     SetVoteControlMessage(*vote, bmgId, courseVote, playerId);
 }
