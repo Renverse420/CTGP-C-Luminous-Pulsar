@@ -87,12 +87,18 @@ CTGP Revolution Classic and Luminous Redux
 
 - The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
 - Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar. (AI)
-- Check for Updates button on the license page, which also shows your beta. (AI)
-- Changelog: a list of what changed in every beta, opened from the license page or Check for Updates. (AI)
+- Check for Updates button on the license page, which also shows your beta and track update. (AI)
+- Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. (AI)
+- Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new beta. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks. (AI)
+- Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, and the tracks of an earlier update can come back. (AI)
 
 | What changed in each beta you missed | The download |
 | :---: | :---: |
 | ![What changed in each beta you missed](docs/images/update-message.jpg) | ![The download](docs/images/update-download.jpg) |
+
+| A track update in the game (a made-up one) | The Track Tool | One of its tracks |
+| :---: | :---: | :---: |
+| ![A track update in the game](docs/images/track-update.jpg) | ![The Track Tool](docs/images/track-tool.jpg) | ![One of its tracks](docs/images/track-tool-track.jpg) |
 
 | Changelog in Luminous Redux | Changelog in CTGP Classic |
 | :---: | :---: |
@@ -176,6 +182,7 @@ CTGP Revolution Classic and Luminous Redux
 ### Tracks and battles
 
 - Cups with fewer than 4 tracks work. (AI)
+- Up to 16 battle cups, with arenas that track updates can bring. (AI)
 
 ### Fixes (all AI)
 
@@ -184,6 +191,8 @@ CTGP Revolution Classic and Luminous Redux
 - Crash when the random button picked a track with a variant.
 - Crash in the title screen's demo race, depending on the last track chosen.
 - Crash in the worldwide battle vote.
+- A battle vote holding up the whole room when it went to a player whose time had run out on the arena list.
+- Crash when a crate broke on some tracks.
 - Crash as the online menu or a friend room loaded when the game had no memory left for its ghost list.
 - The voting screen showing only one player in Extended Teams battles.
 - The vote's arena select showing the character without a vehicle in Extended Teams battles.
