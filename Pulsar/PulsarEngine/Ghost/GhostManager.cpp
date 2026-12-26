@@ -71,14 +71,15 @@ void Mgr::Init(PulsarId id, u8 variantIdx) {
     this->expertEntryNum = DVD::ConvertPathToEntryNum(expertName);
     if(this->expertEntryNum >= 0) {
 
-        DVD::FastOpen(this->expertEntryNum, &info);
+        const bool isThere = DVD::FastOpen(this->expertEntryNum, &info);
+        const bool isOpen = isThere && info.length <= sizeof(RKG);
 
 
         GhostData& curData = this->files[0];
         this->rkg.ClearBuffer();
 
-        DVD::ReadPrio(&info, &this->rkg, info.length, 0, 2);
-        if(this->rkg.CheckValidity()) {
+        if(isOpen) DVD::ReadPrio(&info, &this->rkg, info.length, 0, 2);
+        if(isOpen && this->rkg.CheckValidity()) {
             curData.Init(rkg);
             expertCRC32 = this->GetRKGcrc32(this->rkg);
             if(this->cb != nullptr) {
@@ -95,7 +96,8 @@ void Mgr::Init(PulsarId id, u8 variantIdx) {
             curData.padding = expertFileIdx;
             if(ttMode <= TTMODE_200 && this->leaderboard.GetFavGhost(ttMode)[0] == '?') this->favGhostFileIndex[ttMode] = expertFileIdx;
         }
-        DVD::Close(&info);
+        if(isThere) DVD::Close(&info);
+        if(!isOpen) this->expertEntryNum = -1;
     }
     u32 counter = this->HasExpert(); //starts at 1 if the expert for this track exists
 
@@ -193,9 +195,10 @@ bool Mgr::LoadGhost(RKG& rkg, u32 fileIndex) const {
     rkg.ClearBuffer();
     if(fileIndex == expertFileIdx && this->HasExpert() == true) {
         DVD::FileInfo info;
-        DVD::FastOpen(this->expertEntryNum, &info);
-        DVD::ReadPrio(&info, &rkg, info.length, 0, 2);
-        DVD::Close(&info);
+        if(DVD::FastOpen(this->expertEntryNum, &info)) {
+            if(info.length <= sizeof(RKG)) DVD::ReadPrio(&info, &rkg, info.length, 0, 2);
+            DVD::Close(&info);
+        }
     }
     else IO::sInstance->ReadFolderFile(&rkg, fileIndex, sizeof(RKG));
     return rkg.CheckValidity();

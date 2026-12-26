@@ -188,7 +188,7 @@ static const GOBJ *GetObjectGobj(const Object &object) {
 
 static bool TryGetTrackDefinedLapCount(u8 &lapCount) {
     const KMP::Manager *kmp = KMP::Manager::sInstance;
-    if (kmp == nullptr || kmp->stgiSection == nullptr || kmp->stgiSection->holdersArray[0] == nullptr || kmp->stgiSection->holdersArray[0]->raw == nullptr) {
+    if (kmp == nullptr || kmp->stgiSection == nullptr || kmp->stgiSection->holdersArray == nullptr || kmp->stgiSection->holdersArray[0] == nullptr || kmp->stgiSection->holdersArray[0]->raw == nullptr) {
         return false;
     }
 

@@ -64,9 +64,11 @@ void AddGhostToVS() {
         if(initial == '?') { //the fav is the expert
             cupsConfig->GetExpertPath(ghostPath, id, ttMode, variantIdx);
             DVD::FileInfo info;
-            DVD::Open(ghostPath, &info);
-            DVD::ReadPrio(&info, rkg, info.length, 0, 2);
-            DVD::Close(&info);
+            rkg->ClearBuffer();
+            if(DVD::Open(ghostPath, &info)) {
+                if(info.length <= sizeof(RKG)) DVD::ReadPrio(&info, rkg, info.length, 0, 2);
+                DVD::Close(&info);
+            }
         }
         else { //the fav is a user ghost
             snprintf(ghostPath, IOS::ipcMaxPath, "%s/%s/%s", folderPath, System::ttModeFolders[ttMode], favGhost);

@@ -9,12 +9,22 @@
 
 namespace Pulsar {
 namespace Race {
+static const u8 maxLapCount = 9; //the lap pictures go up to it, and the results page of a time trial has no room for 12
+
+static const STGI* GetStageInfo() { //nullptr: a KMP whose STGI section has no entry
+    const KMP::Manager* kmp = KMP::Manager::sInstance;
+    if (kmp == nullptr || kmp->stgiSection == nullptr || kmp->stgiSection->holdersArray == nullptr || kmp->stgiSection->holdersArray[0] == nullptr) return nullptr;
+    return kmp->stgiSection->holdersArray[0]->raw;
+}
+
 //Mostly a port of MrBean's version with better hooks and arguments documentation
 RaceinfoPlayer* LoadCustomLapCount(RaceinfoPlayer* player, u8 id) {
-    u8 lapCount = KMP::Manager::sInstance->stgiSection->holdersArray[0]->raw->lapCount;
+    const STGI* stage = GetStageInfo();
+    u8 lapCount = stage != nullptr ? stage->lapCount : 0;
     if (lapCount == 0) {
         lapCount = 3;
     }
+    if (lapCount > maxLapCount) lapCount = maxLapCount;
     Racedata::sInstance->racesScenario.settings.lapCount = lapCount;
     return new(player) RaceinfoPlayer(id, lapCount);
 }
@@ -39,7 +49,8 @@ Kart::Stats* ApplySpeedModifier(KartId kartId, CharacterId characterId) {
 
     Kart::Stats* stats = Kart::ComputeStats(kartId, characterId);
     SpeedModConv speedModConv;
-    speedModConv.kmpValue = (KMP::Manager::sInstance->stgiSection->holdersArray[0]->raw->speedMod << 16);
+    const STGI* stage = GetStageInfo();
+    speedModConv.kmpValue = stage != nullptr ? stage->speedMod << 16 : 0;
     if(speedModConv.speedMod == 0.0f) speedModConv.speedMod = 1.0f;
     float factor = System::sInstance->IsContext(PULSAR_200) ? speedFactor : 1.0f;
     factor *= speedModConv.speedMod;
