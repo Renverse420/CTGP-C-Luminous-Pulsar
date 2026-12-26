@@ -194,6 +194,11 @@ CTGP Revolution Classic and Luminous Redux
 - A battle vote holding up the whole room when it went to a player whose time had run out on the arena list.
 - Crash of an online room when a player's time ran out on the page with a track's versions.
 - Crash of a KO room with Host Always Wins after somebody lost their connection.
+- KO rooms breaking up after the host was knocked out.
+- Crash of every game in a KO room when 3 or 4 were knocked out per race and nobody was left at the end.
+- Force 1v1 Final doing nothing.
+- KO with two players on a console: the second one could be lost together with the first, and a crash or a stuck vote once both were out.
+- A track's version picked in the last moment of a vote not counting.
 - Crash when a crate broke on some tracks.
 - Crash as the online menu or a friend room loaded when the game had no memory left for its ghost list.
 - The voting screen showing only one player in Extended Teams battles.
