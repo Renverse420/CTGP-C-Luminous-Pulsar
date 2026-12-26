@@ -21,15 +21,22 @@ Since 2026-12-18 it serves **two packs**, Luminous Redux and CTGP Classic. Rooms
 room key, the worldwide pool). New betas do: each pack has its own announcements, files and key. A game says which pack it is in its questions (CTGP Classic's
 code sends 0x29C); every Luminous Redux game sends 0, as all of them did before, so they need no new code.
 
+Since 2026-12-26 it also keeps each pack's **track updates**: new tracks, cups and battle arenas that the pack's project managers publish without a new beta (see
+"Track updates" below). That part is a file of its own, `djtracks.py`; without it everything else works as always.
+
 Files here:
 
 | File | What it is |
 | --- | --- |
-| `djserver.py` | The server. Python 3.7 or newer, nothing else to install. |
+| `djserver.py` | The server. Python 3.7 or newer (3.9 for the track updates), nothing else to install. |
+| `djtracks.py` | Its part for the track updates. Goes next to `djserver.py`. |
 | `djserver.service` | Runs it as a service on Linux (systemd), restarting it if it stops. |
 | `check_server.py` | Tests a running server from any PC. |
 | `Announce Beta.bat` | Tells all players of one pack that a new beta is out, and uploads its files. It asks which pack (1 = Luminous Redux, 2 = CTGP Classic). Double-click it on the PC that has the keys. |
 | `announce.ps1` | What it runs, with more options (its first lines list them). |
+
+What this page names under `.claude/` (tests, scripts, `tracktool.exe`) isn't in the public repository, and neither is the Track Tool. For a server of your own, the first
+lines of `djtracks.py` have the formats and every question it answers.
 
 ## What you need
 
@@ -37,38 +44,41 @@ Files here:
   "Always Free" VMs) or a small rented server. Only this machine needs an open port; players need nothing.
 - One UDP port open on it. The default is 47800. Since Beta 112 the same number as a TCP port too, for the in-game downloads of new betas (optional:
   without it the games take the files in UDP parts, several times slower).
+- For the track updates also **TCP port 47802** (`--public-api` in `djserver.service`): the Track Tool publishes through it, and the PC launcher asks there. The games don't use it.
 
 ## 1. Set up the machine
 
 These steps assume Ubuntu, which comes with Python 3.
 
 1. Create the VM, note its **public IP address**, and log in with SSH.
-2. In the cloud provider's firewall, allow incoming **UDP port 47800** from anywhere (`0.0.0.0/0`), and **TCP port 47800** for the beta downloads.
+2. In the cloud provider's firewall, allow incoming **UDP port 47800** from anywhere (`0.0.0.0/0`), **TCP port 47800** for the beta downloads and
+   **TCP port 47802** for the track updates.
    On Oracle Cloud that is an "ingress rule" in the VM's network security list.
 3. Allow the same port in the VM's own firewall:
    - Oracle Cloud's Ubuntu images block everything but SSH by default:
      ```
      sudo iptables -I INPUT -p udp --dport 47800 -j ACCEPT
      sudo iptables -I INPUT -p tcp --dport 47800 -j ACCEPT
+     sudo iptables -I INPUT -p tcp --dport 47802 -j ACCEPT
      sudo netfilter-persistent save
      ```
-   - On images that use ufw: `sudo ufw allow 47800/udp` and `sudo ufw allow 47800/tcp`
-   - With nftables (the rented server's, `/etc/nftables.conf`): a line `tcp dport 47800 accept` next to `udp dport 47800 accept`, checked with
+   - On images that use ufw: `sudo ufw allow 47800/udp`, `sudo ufw allow 47800/tcp` and `sudo ufw allow 47802/tcp`
+   - With nftables (the rented server's, `/etc/nftables.conf`): the lines `tcp dport 47800 accept` and `tcp dport 47802 accept` next to `udp dport 47800 accept`, checked with
      `nft -c -f /etc/nftables.conf`, applied with `systemctl reload nftables`
 
 ## 2. Install the server
 
-From your PC, copy the two files over (replace `ubuntu@203.0.113.10` with your user and IP):
+From your PC, copy the three files over (replace `ubuntu@203.0.113.10` with your user and IP):
 
 ```
-scp djserver.py djserver.service ubuntu@203.0.113.10:/tmp/
+scp djserver.py djtracks.py djserver.service ubuntu@203.0.113.10:/tmp/
 ```
 
 Then, on the VM:
 
 ```
 sudo mkdir -p /opt/djserver
-sudo mv /tmp/djserver.py /opt/djserver/
+sudo mv /tmp/djserver.py /tmp/djtracks.py /opt/djserver/
 sudo mv /tmp/djserver.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now djserver
@@ -152,8 +162,9 @@ keys or addresses are in it.
   channel, next to the Retro WFC rooms, and one message of who is searching. An rwfc.net outage leaves these messages alone.
 - It listens on this machine only (`--api 127.0.0.1:47801`, the default; `--api ""` turns it off). Don't open it in the firewall.
 - **The public list** (since 2026-12-21): `--public-api 0.0.0.0:47802` (in `djserver.service`) answers the same `GET /worldwide` to anyone, for the
-  Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second per address (4 at once), 4 connections per
-  address, and nothing else of the server (any other path: 404). TCP 47802 is open in the firewall for it. It shows what the Discord bots already post.
+  Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second per address (4 at once), 8 connections per
+  address. TCP 47802 is open in the firewall for it. It shows what the Discord bots already post. Besides it only the track updates are there (`/tracks/...`,
+  see "Track updates"), and nothing else of the server (any other path: 404). 200 connections in all.
 - A room whose host plays an older beta shows its player count only.
 - Tests: `.claude/tools/autotest/test_djserver.py`, and the bot's own in `.claude/tools/lumbot` (its readme.txt).
 
@@ -208,6 +219,7 @@ others in bundles of 64 MB at most, one for the files each beta brought. Each fi
 is that beta or newer doesn't download it: a player one beta behind gets only what that beta changed, even when the release reaches back to old packs. A beta
 with another `Loader.pul` or another XML can't be downloaded: players with an older beta see the message without the Download button and need the zip, as before.
 `announce.ps1` finds this out by itself. It compares the beta's zip with the zips of the betas before it (in the Riivolution folder they were made in), so keep those zips there.
+Since Beta 159 (v5 Beta 47) a beta's download has the tracks, arenas, ghosts and music of that first beta, whatever its own zip has: new ones come as track updates (below).
 
 **On the player's side:** the files don't go into the pack's folder, which the game can't write to in Dolphin, but next to its saved data: `LumRedux/Update` on the SD card with
 Riivolution, `Wii/shared2/Pulsar/LumRedux/Update` in Dolphin's user folder (CTGP Classic: `ctgpclassic/Update`, `Wii/shared2/Pulsar/ctgpclassic/Update`). The pack itself stays as it was. At its next start the game uses the new files in place of the pack's.
@@ -232,7 +244,8 @@ How it works:
 - **Keep the private keys safe.** Whoever has one can send any code to every player of that pack. Don't share them, and make a backup of each: `announce.ps1 -Pack Classic -BackupKey <file>`,
   locked with a password you choose (`-RestoreKey <file>` puts it back on a new PC). If one is lost, that pack's betas already out can't be told about newer ones any more.
 - For a third pack: an entry in `announce.ps1`'s `$packs` and in `djserver.py`'s packs (`PACK_NAMES`, `pack_key`, `RoomServer`), `announce.ps1 -Pack <it> -NewKey` makes its key,
-  `-ShowKey` writes its public half for both files.
+  `-ShowKey` writes its public half for both files. Track updates for it need an entry in `djtracks.py` (`SLUGS`, `NAMES`), its key where `djserver.py`'s `serve` makes `djtracks.Tracks`, and
+  `FirstWithTracks` in `$packs`; without that value `announce.ps1` takes every beta's own tracks.
 - The server keeps the announcements and the files in `/var/lib/djserver` (the `StateDirectory` line in `djserver.service`), CTGP Classic's in `/var/lib/djserver/classic` (`--classic`):
   those of the newest beta and of the one before, for downloads that are still running. Without that line it works too, but forgets them when it restarts; `announce.ps1` says so.
 - It also keeps what every beta's announcement said, the last 40 (`news.bin.past`, since the server of Beta 103): a player who missed several betas sees what
@@ -251,6 +264,48 @@ How it works:
   Nothing happens when the beta is on GitHub already or a newer one is, and nothing from a test (another `-Server`, `-Port`, `-KeyFolder` or `-BetaFolder`); `-NoRelease`
   leaves it out. It signs in with GitHub Desktop's git. When the upload fails, the announcement stays out: the script says how to try again and ends with exit code 3.
 
+## Track updates
+
+Since Beta 159 and CTGP Classic v5 Beta 47 new tracks need no new beta. A pack's project managers have a program of their own, the **Track Tool** (one for Luminous Redux, one
+for CTGP Classic). With it they add, replace and remove race tracks with their variants, music and expert ghosts, battle arenas, cups and cup icons, and press Publish. That is the
+pack's "Track Update 1", then 2, 3 and so on, and it is live right away:
+
+- The game's main menu offers it, downloads what the pack doesn't have yet, and starts the game again with the new tracks. Before a player goes online it makes sure of the newest ones.
+- The PC launcher puts it into the pack before it starts the game or copies the pack to an SD card.
+- The game's and the launcher's changelogs list it, and the pack's Discord bot writes its owner a message.
+
+There is never code in one, and the games take nothing but track files from it. So `CodeR.pul` stays as it is, and with it the hash that Retro WFC knows.
+
+**Who may publish:** the pack's main key (the one the betas are announced with) signs a certificate for each project manager, who has a key of their own; their updates are signed with that.
+The games and this server check both. The server also has the list of the certificates that count: somebody taken off it can't publish any more from that moment on. Nobody but the
+owner of the main key can change that list, or publish code. **The names are public:** the server tells anyone who may publish and who published what (`GET /tracks/luminous`), and every
+update has its author's name in it. So give people a nickname there, not their real name.
+
+**What the pack's owner does,** in the Track Tool on the PC with the main key (page "People"), or with `tracktool.exe` (`.claude/tools/tracks`):
+
+```
+tracktool luminous init <the pack's folder> 159        once: the tracks of Beta 159 are where the updates start from (CTGP Classic: tracktool classic init <folder> 47)
+tracktool luminous give "Somebody" <new file>          a project manager's access: the file, and the code that it says, for them alone
+tracktool luminous take <number>                       their access ends (tracktool luminous status has the numbers)
+tracktool luminous history                             all updates; tracktool luminous back <number> "why" publishes an earlier one's tracks again
+tracktool luminous sync <the pack's folder>            the newest tracks into the pack's own folder (the script that zips the betas does that by itself)
+```
+
+**Betas after that** come with the newest tracks in their zips, and their downloads leave the tracks alone: whoever gets a new beta in the game gets the tracks as a track update, as
+always. `announce.ps1` takes them from the zip of the beta that everything started from (Beta 159, v5 Beta 47), so **that zip has to stay** in the betas' folder, and its release on GitHub too, where
+the Track Tool takes old files from.
+
+**Rooms:** only games with the same tracks meet, in friend rooms, in worldwides and on Retro WFC: the room key they compare has the track list in it. Somebody with other tracks is told so.
+
+**On the player's side** the files are in `LumRedux/Tracks`, next to the betas' `LumRedux/Update` (CTGP Classic: `ctgpclassic/Tracks`). They go over the pack's own files; when they don't start three
+times, or some are missing, the pack's own are played and the game offers them again.
+
+**What the games take:** 1536 files in all (tracks, variants, arenas, songs and ghosts), 64 MB for one, 2 MB of cup icons. The server and the Track Tool check the same limits, and the
+Track Tool looks into every track first: what would stop the game (a file missing in it, a minimap without its corners, objects that only work on another slot) isn't published.
+
+**On the server** they are in the folder `tracks` of the service's state directory (`--tracks` for another one), with the files of the last 40 updates, for going back. What travels how is in the first lines
+of `djtracks.py`. Its tests: `.claude/tools/autotest/test_djtracks.py`. The scripts that brought it to the rented server, with a rehearsal of everything that can go wrong: `.claude/tools/vps_update/tracks`.
+
 ## Good to know
 
 - **Logs:** `journalctl -u djserver` shows a line every 10 minutes with how many rooms are open and how many
@@ -266,9 +321,9 @@ How it works:
   the server through the router, so the server sees them at a home-network address (such as `192.168.1.1`),
   which is no use to anyone outside. For them it tells the others the public address their game sends instead.
   `check_server.py` run from that network says so in a `note` line and checks it.
-- **Updating:** copy the new `djserver.py` to `/opt/djserver/` and run `sudo systemctl restart djserver`. Rooms that are open come
+- **Updating:** copy the new `djserver.py` and `djtracks.py` to `/opt/djserver/` and run `sudo systemctl restart djserver`. Rooms that are open come
   back by themselves within 10 seconds (each host's next message), games that look for a worldwide room within 2. If `djserver.service`
-  changed too (it did on 2026-12-16), copy it to `/etc/systemd/system/` and run `sudo systemctl daemon-reload` before the restart.
+  changed too (it did on 2026-12-16, and on 2026-12-21 with the `--public-api` that track updates need), copy it to `/etc/systemd/system/` and run `sudo systemctl daemon-reload` before the restart.
 - **Another port:** change `--port` in `djserver.service`, run `sudo systemctl daemon-reload` and
   `sudo systemctl restart djserver`, open that port instead, and use it as `traversalServerPort` in the code.
 - **Without a server:** with an empty server name in the code, Direct Join works as before, and the host may

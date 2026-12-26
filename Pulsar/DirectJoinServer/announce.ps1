@@ -18,6 +18,9 @@
 # a release can have 1 GB: the big files go by themselves while there is room, all others in bundles of the files each beta brought (Get-Packing), and each file says from which
 # beta on it is as it is now, so that a game whose pack is that beta or newer skips it. A beta with another Loader.pul or another XML can't be downloaded by packs from before
 # it; they get the message alone, and the script says so
+# The tracks, arenas, cups, expert ghosts and songs have updates of their own since Beta 159 (CTGP Classic: v5 Beta 47): PulsarEngine/Tracks, the track tool. The zips have the
+# newest ones, but here every beta has them as they were in that first beta (FirstWithTracks): a game that takes a beta gets the rest as track updates, a new beta
+# never undoes one, and it stays small. So that beta's zip has to stay in -BetaFolder for good (Get-Contents)
 #   announce.ps1 -Status             only says what the games are told now
 # The Luminous & Classic Launcher (PC) installs and updates the packs from GitHub releases (Renverse420/Luminous-Classic-Releases): once the games have the
 # message, the beta goes there too (..\.claude\tools\releases\publish_pack_release.py --auto: the full and Mini zips, and a "Beta A to Beta N" zip when
@@ -44,6 +47,7 @@ $packs = @{
         FirstWithDownload = 92 # the oldest beta that can download another one: its Loader.pul starts an update
         FirstWithNewFiles = 102 # the first beta whose code serves new files and the bundle: only a release of it or a later one may have them
         FirstWithPacks = 112 # the first whose code serves any /~update/ bundle, and whose games skip what their pack has (Get-Packing)
+        FirstWithTracks = 159 # the beta that the track updates start from (revision 0): its zip stays
         FirstWithInstall = 129 # the first whose games, started by a launcher that installs (0.10.0), take the launcher's files too (PulsarEngine/Update/UpdateInstall.hpp)
         Xml = 'Riivolution/LuminousReduxBETA.xml' # the Riivolution XML in the zips: only an install can bring another one
         # the Luminous Launcher, in the beta zips since Beta 128 (make-beta-zip.ps1), and its channel's WADs, since Beta 134: no game reads them from the disc
@@ -59,6 +63,7 @@ $packs = @{
         Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
         FirstWithDownload = 1; FirstWithNewFiles = 1 # every v5 beta has the loader and the code for both
         FirstWithPacks = 14 # v5 Beta 14 has Luminous Beta 112's UpdateStorage.cpp (any /~update/ bundle) and UpdateClient.cpp (Since); Betas 1-13 only knew the one bundle
+        FirstWithTracks = 47 # the beta that the track updates start from
         # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8. And the CTGP Classic Launcher, in the zips since v5 Beta 30,
         # and its channel's WADs, since v5 Beta 33: no game reads them from the disc
         Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$|^(apps/CTGPClassicLauncher|CTGPClassicLauncher|wad/CTGPClassicLauncher)/'
@@ -83,6 +88,8 @@ $firstWithNewFiles = $p.FirstWithNewFiles
 $firstWithPacks = $p.FirstWithPacks
 $firstWithInstall = [int]$p.FirstWithInstall # 0: this pack has no launcher that installs
 $firstWithSelf = [int]$p.FirstWithSelf # 0: nor one that replaces itself
+$firstWithTracks = [int]$p.FirstWithTracks # 0: this pack has no track updates
+$trackLine = '^' + [regex]::Escape($packFolder) + '/(Binaries/(Config\.pul|Arenas\.pul|CupIcons\.pul|Tracks\.txt)|Tracks/[^/]+\.szs|Ghosts/Experts/[^/]+\.rkg|CTBRSTM/[^/]+_[nf]\.brstm)$' # djtracks.py's PATHS
 function Get-BetaName([int]$number) { return $p.BetaName -f $number }
 $newOn = Get-BetaName $firstWithPacks # the first beta with Beta 112's updater (long notes, QR code, Since): Beta 112, CTGP Classic v5 Beta 14
 $bundlePath = '/~update/bundle.pul'; $bundleMax = 64KB # the files up to this size go in the bundle (UpdateStorage.cpp's bundlePath)
@@ -319,6 +326,19 @@ function Test-Installable([string]$name) {
 }
 function Get-CardPath([string]$name) { if ($p.Xml -and $name -ieq $p.Xml) { return '/riivolution/' + ($name -split '/')[-1] }; return '/' + $name }
 function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) { if ($f.Name -match $p.Zip) { $list[[int]$Matches[1]] = $f.FullName } }; return $list }
+# A beta's files as its download has them: the track line's are the ones of the beta that the track updates start from, in every beta after it
+$tracksZip = ''
+function Get-Contents([int]$number, $betas) {
+    $all = [BetaFiles]::Contents($betas[$number])
+    if (-not $firstWithTracks -or $number -le $firstWithTracks) { return $all }
+    if (-not $betas.ContainsKey($firstWithTracks)) { throw "The zip of $(Get-BetaName $firstWithTracks) isn't in $BetaFolder. It has the tracks that every later beta's download starts from: put it back." }
+    $script:tracksZip = $betas[$firstWithTracks]
+    foreach ($k in @($all.Keys | Where-Object { $_ -match $trackLine })) { [void]$all.Remove($k) }
+    $first = [BetaFiles]::Contents($tracksZip)
+    foreach ($k in $first.Keys) { if ($k -match $trackLine) { $all[$k] = $first[$k] } }
+    return $all
+}
+function Read-BetaFile([string]$zip, [string]$name) { return , [BetaFiles]::Read($(if ($tracksZip -and $name -match $trackLine) { $tracksZip } else { $zip }), $name) }
 function Test-Skipped([string]$name) { return $p.Skip -and $name -match $p.Skip } # in the zips, but no game reads it: neither downloaded nor in the way
 function Test-Extra([string]$name) { return $p.Extras -and $name -match $p.Extras } # only an install brings it, and without it nothing is missing
 
@@ -328,7 +348,8 @@ function Test-Extra([string]$name) { return $p.Extras -and $name -match $p.Extra
 function Get-Release([int]$number) {
     $betas = Get-Betas; $code = "$packFolder/Binaries/CodeR.pul"; $left = "$packFolder/Binaries/Version.txt"; $canNew = $number -ge $firstWithNewFiles
     if (-not $betas.ContainsKey($number)) { return @{ Oldest = 0; Why = "there is no zip of $(Get-BetaName $number) in $BetaFolder" } }
-    $new = [BetaFiles]::Contents($betas[$number]); $files = [ordered]@{}; $bundled = [ordered]@{}; $gone = [ordered]@{}; $oldest = 0; $why = ''
+    $script:tracksZip = ''
+    $new = Get-Contents $number $betas; $files = [ordered]@{}; $bundled = [ordered]@{}; $gone = [ordered]@{}; $oldest = 0; $why = ''
     if (-not $new.ContainsKey($code)) { return @{ Oldest = 0; Why = "$(Get-BetaName $number)'s zip has no CodeR.pul" } }
     $packed = $number -ge $firstWithPacks; $contents = @{}; $plan = $null
     # From FirstWithInstall on the walk back goes on past a beta that changed something no game can use on top of its pack, as long as an install can bring it:
@@ -336,7 +357,7 @@ function Get-Release([int]$number) {
     $installs = $packed -and $firstWithInstall -and $number -ge $firstWithInstall; $isOpen = $true; $launcherOldest = 0; $launcherFiles = @(); $launcherGone = @()
     for ($m = $number - 1; $m -ge $firstWithDownload; $m--) {
         if (-not $betas.ContainsKey($m)) { if ($isOpen) { $why = "there is no zip of $(Get-BetaName $m) to compare with" }; break }
-        $old = [BetaFiles]::Contents($betas[$m]); $contents[$m] = $old
+        $old = Get-Contents $m $betas; $contents[$m] = $old
         $changed = @($new.Keys | Where-Object { $_ -ne $left -and -not (Test-Skipped $_) -and (-not $old.ContainsKey($_) -or $old[$_] -ne $new[$_]) } | Sort-Object)
         $removed = @(if ($canNew) { $old.Keys | Where-Object { -not $new.ContainsKey($_) -and (Get-DiscPath $_) -ne '' } | Sort-Object })
         $cant = @($changed | Where-Object { $_ -ne $code -and ((Get-DiscPath $_) -eq '' -or (-not $canNew -and -not $old.ContainsKey($_))) })
@@ -452,7 +473,7 @@ function Get-Bundle([string]$zip, $files, $gone) { # $files: their Disc paths an
         $p = [Text.Encoding]::ASCII.GetBytes($path); if ($p.Length -gt 0x4F) { throw "a path is too long for the bundle: $path" }
         $head.AddRange($p); $head.AddRange((New-Object byte[] (0x50 - $p.Length))); Add-BigEndian $head $offset 4; Add-BigEndian $head $size 4; Add-BigEndian $head $flags 4; Add-BigEndian $head 0 4 }
     foreach ($f in $files) {
-        $data = [BetaFiles]::Read($zip, $f.Name)
+        $data = Read-BetaFile $zip $f.Name
         & $entry $f.Disc ([uint32]($start + $body.Count)) ([uint32]$data.Length) 0
         $body.AddRange([byte[]]$data); $body.AddRange((New-Object byte[] ((0x20 - $data.Length % 0x20) % 0x20)))
     }
@@ -488,7 +509,7 @@ function Get-Upload([int]$number, [string]$name, [uint32]$serial, $release) {
         & $add ([int][char]('PEJK'[$r])) 1 $part ''; $count++; $bytes[$r] += $size; $codeBytes[$r] = $size
     }
     if ($release.Packed) {
-        foreach ($f in $release.Alone) { $data = [BetaFiles]::Read($release.Zip, $f.Name); & $add 0 2 $data $f.Disc $f.Since; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }; [void]$sinces.Add([pscustomobject]@{ Since = $f.Since; Size = $data.Length }) }
+        foreach ($f in $release.Alone) { $data = Read-BetaFile $release.Zip $f.Name; & $add 0 2 $data $f.Disc $f.Since; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }; [void]$sinces.Add([pscustomobject]@{ Since = $f.Since; Size = $data.Length }) }
         foreach ($b in $release.Bundles) { $data = Get-Bundle $release.Zip $b.Files $b.Gone; & $add 0 2 $data $b.Path $b.Since; $count++; for ($r = 0; $r -lt 4; $r++) { $bytes[$r] += $data.Length }; [void]$sinces.Add([pscustomobject]@{ Since = $b.Since; Size = $data.Length }) }
     }
     else {

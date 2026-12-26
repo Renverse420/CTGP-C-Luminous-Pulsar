@@ -16,7 +16,10 @@ in their main menu, and gives them that beta's files (see "Releases" below), for
 has its own: announcements, files and the key they are signed with (PACKS below). Rooms and worldwides need nothing of the
 kind: a pack's games only meet its own already, by the room key and the worldwide pool.
 
-Needs Python 3.7 or newer and nothing else. Run: python3 djserver.py --port 47800
+And (since Beta 159 and CTGP Classic v5 Beta 47) it keeps each pack's track updates: new tracks and arenas that a project manager publishes
+without a new beta. That part is djtracks.py, next to this file; without it, everything else here works as always.
+
+Needs Python 3.7 or newer (3.9 for the track updates) and nothing else. Run: python3 djserver.py --port 47800
 
 Protocol: one 32-byte UDP datagram per message, big-endian (the Wii's byte order).
    0  u32 magic    'PULS' (0x50554C53)
@@ -118,8 +121,8 @@ is starting), "state" ("racing", else "voting", else "starting" when closed, els
 "since", "named" (whether its host sent who plays), "members": [{"name", "fc" ("1234-5678-9012" or ""), "rating" (or null)}]}],
 "searching": [{"mode", "players": [...as members], "unnamed": consoles looking alone that sent no names}]}. No room keys, no addresses.
 The public worldwide list (2026-12-21): --public-api (none unless given, e.g. 0.0.0.0:47802) answers the same GET /worldwide to anyone, for the
-Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second (burst 4) and 4 connections per address,
-questions of 8 KB at most, 429 when an address asks too often. Only that path; nothing else of the server is reachable through it.
+Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second (burst 4) and 8 connections per address,
+questions of 8 KB at most, 429 when an address asks too often. Besides it only the track updates are there (/tracks/..., djtracks.py); nothing else of the server is reachable through it.
 
 News: the newest beta, as the pack's maker announced it (announce.ps1). One UDP datagram per message, big-endian.
    0  u32 magic     'PULU' (0x50554C55)
@@ -329,6 +332,12 @@ def pack_tag(pack):
     """For the log: nothing for Luminous Redux (as before), " (CTGP Classic)" for the other."""
     return "" if pack == PACK_LUMINOUS else " (%s)" % PACK_NAMES[pack]
 
+
+try:
+    import djtracks  # each pack's track updates
+except Exception as error:  # a mistake there must not keep the rooms from opening
+    djtracks = None
+    djtracks_error = error
 
 log = logging.getLogger("djserver")
 
@@ -899,7 +908,7 @@ class RateLimiter:
 
 
 class RoomServer(asyncio.DatagramProtocol):
-    def __init__(self, ttl, max_rooms, limiter, news=None, releases=None, classic_news=None, classic_releases=None):
+    def __init__(self, ttl, max_rooms, limiter, news=None, releases=None, classic_news=None, classic_releases=None, tracks=None):
         self.ttl = ttl
         self.max_rooms = max_rooms
         self.limiter = limiter
@@ -909,6 +918,11 @@ class RoomServer(asyncio.DatagramProtocol):
         self.packs = {PACK_LUMINOUS: (self.news, self.releases),
                       PACK_CLASSIC: (classic_news if classic_news is not None else News(None, PACK_CLASSIC),
                                      classic_releases if classic_releases is not None else Releases(None, PACK_CLASSIC))}
+        self.tracks = tracks  # djtracks.Tracks, or None: each pack's track updates, as packs of their own for the games
+        for channel, updates in (tracks.packs() if tracks is not None else {}).items():
+            self.packs[channel] = (None, updates)
+            news = self.packs[PACK_LUMINOUS if channel == djtracks.LUMINOUS else PACK_CLASSIC][0]
+            updates.newest_beta = lambda news=news: news.current.number if news.current is not None else 0
         self.publish_limiter = RateLimiter(2.0, 10.0)  # for all addresses together, per pack: checking a signature takes time
         self.get_limiter = RateLimiter(2000.0, 500.0)  # a download's parts: about 2 MB a second for one address
         self.rooms = {}  # room code -> Room
@@ -1212,6 +1226,9 @@ class RoomServer(asyncio.DatagramProtocol):
             self.counts["ignored"] += 1
             return
         news, releases = self.packs[pack]
+        if news is None and ptype != ROOT:  # track updates have no announcements, and come in over HTTP (djtracks.py)
+            self.counts["ignored"] += 1
+            return
         if ptype in (NEWS_ASK, NEWS_PAST):
             # ASK: [u32 the newest format the game understands]; PAST: u32 the beta, [u32 that format]. Games from before Beta 112 send no format: 1
             values = struct.unpack_from(">%dI" % min(length // 4, 2), data, NEWS_HEADER.size)
@@ -1286,7 +1303,7 @@ class RoomServer(asyncio.DatagramProtocol):
         magic, version, ptype, _length, nonce, pack = NEWS_HEADER.unpack_from(data)
         at = NEWS_HEADER.size
         upload_pass, sha_id = data[at:at + PASS_SIZE], data[at + PASS_SIZE:at + PASS_SIZE + ID_SIZE]
-        releases = self.packs[pack][1] if pack in self.packs else None
+        releases = self.packs[pack][1] if pack in self.packs and self.packs[pack][0] is not None else None
         if magic != NEWS_MAGIC or version != NEWS_VERSION or ptype != PUT or releases is None or releases.upload_pass is None \
                 or not hmac.compare_digest(upload_pass, releases.upload_pass):
             self.counts["ignored"] += 1
@@ -1365,13 +1382,15 @@ class FileServer:
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError, ValueError):
             pass
         finally:
-            self.total -= 1
-            left = self.connections.get(ip, 1) - 1
-            if left > 0:
-                self.connections[ip] = left
-            else:
-                self.connections.pop(ip, None)
-            await self.close(writer)
+            try:
+                await self.close(writer)  # it counts until it is gone
+            finally:
+                self.total -= 1
+                left = self.connections.get(ip, 1) - 1
+                if left > 0:
+                    self.connections[ip] = left
+                else:
+                    self.connections.pop(ip, None)
 
     @staticmethod
     async def close(writer):
@@ -1379,7 +1398,7 @@ class FileServer:
             writer.close()
             await asyncio.wait_for(writer.wait_closed(), 5.0)
         except (asyncio.TimeoutError, ConnectionError, OSError):
-            pass
+            writer.transport.abort()  # it doesn't take the rest: without this the connection would stay open for good
 
     def sweep(self, now):
         hour = int(now // 3600)
@@ -1399,8 +1418,12 @@ class ApiServer:
         try:
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5.0)
             words = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+            tracks = self.server.tracks
             if len(words) >= 2 and words[0] == "GET" and words[1].split("?")[0] == "/worldwide":
                 body, status = json.dumps(self.server.worldwide_report(self.clock()), ensure_ascii=False).encode("utf-8"), "200 OK"
+            elif len(words) >= 2 and words[0] == "GET" and words[1].split("?")[0] == "/tracks/events" and tracks is not None:
+                after = words[1].partition("?after=")[2]
+                body, status = json.dumps(tracks.events_after(int(after) if after.isdigit() else 0), ensure_ascii=False).encode("utf-8"), "200 OK"
             else:
                 body, status = b'{"error": "not found"}', "404 Not Found"
             writer.write(("HTTP/1.1 %s\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
@@ -1417,8 +1440,10 @@ class PublicApiServer:
 
     CACHE_SECONDS = 2.0
     HEAD_MAX = 8192
+    TOTAL_MAX = 200  # connections of all addresses together
+    CLOSE_SECONDS = 30.0  # for the last of an answer
 
-    def __init__(self, server, clock=None, rate=2.0, burst=4.0, connections=4):
+    def __init__(self, server, clock=None, rate=2.0, burst=4.0, connections=8):
         self.server = server
         self.clock = clock or time.monotonic
         self.limiter = RateLimiter(rate, burst)
@@ -1436,7 +1461,7 @@ class PublicApiServer:
     async def handle(self, reader, writer):
         peer = writer.get_extra_info("peername")
         ip = peer[0] if peer else "?"
-        if self.open.get(ip, 0) >= self.connections:
+        if self.open.get(ip, 0) >= self.connections or sum(self.open.values()) >= self.TOTAL_MAX:
             writer.close()
             return
         self.open[ip] = self.open.get(ip, 0) + 1
@@ -1445,7 +1470,12 @@ class PublicApiServer:
             if len(head) > self.HEAD_MAX:
                 return
             now = self.clock()
-            words = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+            lines = head.decode("latin-1").split("\r\n")
+            words = lines[0].split()
+            if len(words) >= 2 and self.server.tracks is not None and self.server.tracks.is_ours(words[1]):
+                headers = {name.strip().lower(): value.strip() for name, _, value in (line.partition(":") for line in lines[1:] if line)}
+                await self.server.tracks.handle(ip, words[0], words[1], headers, reader, writer, now)
+                return
             if not self.limiter.allow(ip, now):
                 body, status = b'{"error": "too many requests"}', "429 Too Many Requests"
             elif len(words) >= 2 and words[0] == "GET" and words[1].split("?")[0] == "/worldwide":
@@ -1458,10 +1488,15 @@ class PublicApiServer:
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError, OSError, ValueError):
             pass
         finally:
-            self.open[ip] -= 1
-            if self.open[ip] <= 0:
-                del self.open[ip]
-            writer.close()
+            try:
+                writer.close()
+                await asyncio.wait_for(writer.wait_closed(), self.CLOSE_SECONDS)
+            except (asyncio.TimeoutError, ConnectionError, OSError):
+                writer.transport.abort()  # a client that doesn't read: it counts as one of its address's until here
+            finally:
+                self.open[ip] -= 1
+                if self.open[ip] <= 0:
+                    del self.open[ip]
 
 
 async def serve(args):
@@ -1473,11 +1508,22 @@ async def serve(args):
         except OSError as error:
             log.warning("CTGP Classic's folder can't be made, its announcements and files are only kept until the server stops: %s", error)
             classic = None
+    tracks = None
+    if djtracks is None:
+        log.warning("no track updates: djtracks.py can't be used: %r", djtracks_error)
+    elif args.tracks:
+        try:
+            tracks = djtracks.Tracks(args.tracks, {djtracks.LUMINOUS: pack_key(PACK_LUMINOUS), djtracks.CLASSIC: pack_key(PACK_CLASSIC)})
+        except Exception as error:  # as above
+            log.warning("no track updates: %r", error)
     server = RoomServer(args.ttl, args.max_rooms, RateLimiter(args.rate, args.burst), News(args.news or None), Releases(args.releases or None),
-                        News(os.path.join(classic, "news.bin") if classic else None, PACK_CLASSIC), Releases(classic, PACK_CLASSIC))
+                        News(os.path.join(classic, "news.bin") if classic else None, PACK_CLASSIC), Releases(classic, PACK_CLASSIC), tracks)
     transport, _ = await loop.create_datagram_endpoint(lambda: server, local_addr=(args.host, args.port))
     log.info("Direct Join room server listening on UDP %s:%d", args.host, args.port)
     files = FileServer(server)
+    if tracks is not None:  # what an address may have in an hour: over TCP and over HTTP together
+        tracks.is_over = lambda ip: files.is_over(ip, int(time.monotonic() // 3600))
+        tracks.note_sent = lambda ip, size: files.note_sent(ip, int(time.monotonic() // 3600), size)
     tcp = None
     if args.tcp_port:
         try:
@@ -1502,6 +1548,9 @@ async def serve(args):
         except (OSError, ValueError) as error:
             log.warning("no public worldwide list on %s: %s", args.public_api, error)
     for pack, (news, releases) in server.packs.items():
+        if news is None:
+            log.info("tracks%s: %s", releases.tag, "%s is live" % releases.current.name if releases.current is not None else "no update yet")
+            continue
         current, release, tag = news.current, releases.current, pack_tag(pack)
         log.info("news%s: %s%s", tag, "%s is announced" % current.name if current is not None and current.number else "nothing is announced",
                  "" if news.path is not None else " (no file for it: an announcement is only kept until the server stops)")
@@ -1514,6 +1563,8 @@ async def serve(args):
             now = time.monotonic()
             server.sweep(now)
             files.sweep(now)
+            if tracks is not None:
+                tracks.sweep(now)
             if now - last_report >= args.report:
                 c, f = server.counts, files.counts
                 hosting = sum(1 for s in server.seekers.values() if s.players >= 2)
@@ -1545,7 +1596,7 @@ def main():
     parser.add_argument("--api", default="127.0.0.1:47801",
                         help="address:port of the worldwide API for the pack's Discord bot (default: 127.0.0.1:47801, this machine only; \"\": none)")
     parser.add_argument("--public-api", default="",
-                        help="address:port of the public worldwide list for the launcher's Direct Connection tab (default: none; e.g. 0.0.0.0:47802)")
+                        help="address:port of the public worldwide list for the launcher's Direct Connection tab, and of the track updates (default: none; e.g. 0.0.0.0:47802)")
     parser.add_argument("--ttl", type=float, default=180.0, help="seconds a room is kept without a keep-alive")
     parser.add_argument("--max-rooms", type=int, default=20000, help="most rooms kept at once")
     parser.add_argument("--rate", type=float, default=20.0, help="packets a second allowed per address")
@@ -1557,6 +1608,8 @@ def main():
     parser.add_argument("--releases", default=state, help="folder that keeps the newest beta's files (default: systemd's state directory; else none)")
     parser.add_argument("--classic", default=os.path.join(state, "classic") if state else "",
                         help="folder that keeps CTGP Classic's announced beta and files (default: classic in systemd's state directory; else none)")
+    parser.add_argument("--tracks", default=os.path.join(state, "tracks") if state else "",
+                        help="folder that keeps both packs' track updates (default: tracks in systemd's state directory; else none)")
     parser.add_argument("--verbose", action="store_true", help="log every room opened and closed")
     args = parser.parse_args()
     if args.tcp_port < 0:
