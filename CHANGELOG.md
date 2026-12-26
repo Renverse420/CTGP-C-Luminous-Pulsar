@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-26: Luminous Redux Beta 161, CTGP Classic v5 Beta 49
+
+### Knockout
+- **A room could break up at a vote after its host was knocked out.** The draw goes by the consoles that are still in, and for a moment the vote's page went by the same list: it took the host for gone. Now the list is only changed while the draw and the players' places are worked out, and is as before right after (`Gamemodes/KO/KOMgr.cpp`, `Gamemodes/KO/KOMisc.cpp`, `Network/PulSELECT.cpp`).
+- **Two players on a console:** when the first one was knocked out, the second one could be lost as well and only watch. Now the second one plays on.
+- With both of them out, the console came back to the room as one player, and the next Grand Prix's vote got stuck, waiting for the other one. Both are back in the room now.
+- With both of them out in the same race, that console's game could crash, at the vote after the next race or on the way back to the room.
+- A host whose two players are out in the same race watches, as a host with one player does, and isn't asked whether to quit.
+- After a lost room, two players on a console are in the online menu as two, also when one of them was knocked out.
+- **Force 1v1 Final works.** The setting was never sent to the room (`Network/PulSELECT.cpp`).
+- With 3 or 4 knocked out per race, the last race could take out everybody. Then there was no winner, and all games in the room crashed. Now one always stays, or two with Force 1v1 Final, as the message at the race's start says.
+- The winner is the player who is still in. When the last race took out two or more, it was the one with the most points up to now, who could have been knocked out in that very race.
+
+### Votes
+- A vote is only taken when the pack has its track. Any other one is a random vote, a version the track doesn't have is its main one, and a race doesn't start on a track that isn't there (`Network/PulSELECT.cpp`). The same goes for the track of a race that somebody joins halfway (`Network/PulRH1.cpp`).
+- A version of a track that was picked in the last moment of a vote counts (`UI/SelectStage/VariantSelect.cpp`).
+- When the host of a worldwide leaves right after the draw, the others don't get stuck any more, and don't end up on two different tracks. A guest could give up the draw it had for the next host's packet, which had none yet (`Network/PulSELECT.cpp`).
+
+### Tests
+- In Dolphin, in rooms on one PC, first with the code from before and then with the new one (Luminous Redux): the room that breaks up once its host is out, two players on a console lost together, the crash once both are out, the crash with three out per race, Force 1v1 Final, wrong votes, and the version picked in the last moment. The new code was also tried with two Grand Prix in a row, a host that leaves at a vote or during a race, somebody who joins halfway, worldwides, and a room with a console on Beta 160. CTGP Classic has the same code; two knockouts and the wrong votes were tried there.
+- The host that leaves right after the draw was only tried in a simulation, which runs the game's and the pack's own vote code for 4 to 10 consoles with lost packets: before, 5 of 220 rooms went wrong, now none.
+- With the released files both packs start on all four discs, and rooms over Direct Connection get through the vote into the race, also with one player still on v5 Beta 48.
+- Only checked in the code: 4 out per race, the number in the message at the race's start, and the wrong winner of before. Not tested on a console.
+
 ## 2026-12-26: Luminous Redux Beta 160, CTGP Classic v5 Beta 48
 
 ### Fixes
