@@ -69,8 +69,8 @@ kmWrite32(0x80664998, 0x2804007f);
 kmWrite32(0x806649d0, 0x2804007f);
 kmWrite32(0x80664a08, 0x2804007f);
 
-//A course the race can be on: the game's (0x43 is none), a track of the pack's, or an arena's place (SlotExpansion/BattleArenas.hpp)
-static bool IsCourse(CourseId course) { return course <= 0x42 || course > 0xff || BattleArenas::IsArena(course); }
+//A course the race can be on: one of the game's tracks or the pack's, or an arena's place (SlotExpansion/BattleArenas.hpp)
+static bool IsCourse(CourseId course) { return CupsConfig::sInstance->IsRaceTrack(course) || BattleArenas::IsArena(course); }
 
 CourseId ReturnCorrectId(const RKNet::RH1Handler& rh1Handler) {
     CupsConfig* cupsConfig = CupsConfig::sInstance;

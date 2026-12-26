@@ -85,6 +85,11 @@ public:
     bool IsValidTrack(PulsarId id) {
         return id < 0x2000 && IsValidCup(static_cast<PulsarCupId>(id / 4));
     }
+    //A track a race can be on, whatever this console's layout shows: one of the game's 32, or a place of the pack's cups with a track. For what the other consoles name (Network/PulSELECT.cpp)
+    bool IsRaceTrack(u32 id) const {
+        const u32 trackIdx = id - PULSARID_FIRSTCT;
+        return id < 32 || (trackIdx < this->definedCTsCupCount * 4 && !this->IsEmptyTrack(trackIdx));
+    }
 
     //Slot Expansion
     void SaveSelectedCourse(const PushButton& courseButton);

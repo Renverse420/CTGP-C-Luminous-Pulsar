@@ -56,6 +56,32 @@ void BeforeSELECTSend(RKNet::PacketHolder<PulSELECT>* packetHolder, PulSELECT* s
 }
 kmCall(0x80661040, BeforeSELECTSend);
 
+//A track this vote can be about: a race's, or a place with an arena in a battle
+static bool IsCourseOfVote(const ExpSELECTHandler& handler, u32 id) {
+    if (handler.mode == RKNet::ONLINEMODE_PUBLIC_BATTLE || handler.mode == RKNet::ONLINEMODE_PRIVATE_BATTLE) return BattleArenas::IsArena(id);
+    return CupsConfig::sInstance->IsRaceTrack(id);
+}
+
+static u8 GetExistingVariant(const ExpSELECTHandler& handler, u32 id, u8 variantIdx) { //the main version for a number the track has no version for
+    if (!IsCourseOfVote(handler, id) || CupsConfig::IsReg(static_cast<PulsarId>(id)) || variantIdx > CupsConfig::sInstance->GetTrack(static_cast<PulsarId>(id)).variantCount) return 0;
+    return variantIdx;
+}
+
+//Another console's vote is only taken when this pack has its track: any other one is a random vote (0xFF; 0x43 is no vote yet)
+static void CheckVote(const ExpSELECTHandler& handler, PulSELECT& packet) {
+    if (packet.pulVote != 0x43 && !IsCourseOfVote(handler, packet.pulVote)) packet.pulVote = 0xFF;
+    for (int i = 0; i < 2; ++i) packet.voteVariantIdx[i] = GetExistingVariant(handler, packet.pulVote, packet.voteVariantIdx[i]);
+    packet.variantIdx = GetExistingVariant(handler, packet.pulWinningTrack, packet.variantIdx);
+}
+
+//Whether the draw this console has can be raced: a track of this pack, whose vote it was, and a console or none (0xFF) for each player. A guest repeats the host's draw whatever it is, as the host
+//waits for that, but it doesn't start a race with a draw that isn't one: it waits until the host is gone, and then somebody else draws, or until the vote's time is up
+static bool IsDrawValid(const ExpSELECTHandler& handler) {
+    const PulSELECT& draw = handler.toSendPacket;
+    for (int i = 0; i < 12; ++i) if (draw.playerIdToAid[i] >= 12 && draw.playerIdToAid[i] != 0xFF) return false;
+    return draw.winningVoterAid < 12 && IsCourseOfVote(handler, draw.pulWinningTrack);
+}
+
 static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
     register ExpSELECTHandler* handler;
     asm(mr handler, r18;);
@@ -88,6 +114,7 @@ static void AfterSELECTReception(PulSELECT* unused, PulSELECT* src, u32 len) {
             src->blockedTracks[i] = 0xFFFF;
         }
     }
+    CheckVote(*handler, *src);
 
     System* system = System::sInstance;
     if (system != nullptr && holder != nullptr && holder->packetSize == sizeof(PulSELECT)) {
@@ -155,8 +182,7 @@ static u8 GetEngineClass(const ExpSELECTHandler& select) {
 kmBranch(0x8066048c, GetEngineClass);
 
 static u16 GetWinningCourse(const ExpSELECTHandler& select) {
-    //0xFFFF: a host up to Beta 159 drew somebody's timeout on the version page. There is no such track: its game crashes, and this one waits until it is gone instead of crashing with it
-    if (select.toSendPacket.phase == 2 && select.toSendPacket.pulWinningTrack != 0xFFFF) return select.toSendPacket.pulWinningTrack;
+    if (select.toSendPacket.phase == 2 && IsDrawValid(select)) return select.toSendPacket.pulWinningTrack;
     else return 0xFF;
 }
 kmBranch(0x80660450, GetWinningCourse);
@@ -210,7 +236,7 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
             ++playerCount;
 
             PulsarId aidVote = static_cast<PulsarId>(aid == sub.localAid ? self.toSendPacket.pulVote : self.receivedPackets[aid].pulVote);
-            if (aidVote == 0xFFFF) aidVote = static_cast<PulsarId>(0xFF); //random: up to Beta 159 a game sent this when its time ran out on the version page (and the arenas' list up to 158)
+            if (!IsCourseOfVote(self, aidVote)) aidVote = static_cast<PulsarId>(0xFF); //random
             if (aidVote == 0xFF) {
                 votedRandom[aid] = true;
                 if (isCT) aidVote = cupsConfig->RandomizeTrack();
@@ -619,7 +645,7 @@ void ProcessNewPacketVoting() {
                 }
             }
             else if (myPhase == 1) {
-                if (send.pulWinningTrack == 0xFFFF) send.pulWinningTrack = 0xff; //a worldwide's host before this one drew it and is gone: drawn again
+                if (send.pulWinningTrack != 0xff && !IsDrawValid(*handler)) send.pulWinningTrack = 0xff; //from a worldwide's host before this one, which is gone: drawn again
                 u16 winningTrack = send.pulWinningTrack;
                 if (winningTrack != 0xff
                     && winningTrack == curRecv.pulWinningTrack
@@ -649,7 +675,7 @@ void ProcessNewPacketVoting() {
                 u32 accField = handler->aidsThatHaveVoted;
                 if (accField != 0) {
                     if (send.pulVote != 0x43) accField |= localAidBit;
-                    if ((availableAids & accField) == availableAids) {
+                    if ((availableAids & accField) == availableAids && curRecv.pulWinningTrack != 0xff) { //a new host that hasn't drawn yet doesn't take the last one's draw away
                         const u8 winningAid = curRecv.winningVoterAid;
                         const u16 winningTrack = curRecv.pulWinningTrack;
                         if ((1 << winningAid) & availableAids == 0) {
@@ -679,6 +705,8 @@ void ProcessNewPacketVoting() {
         if (isConnectedToAnyone && curRecv.pulVote != 0x43) handler->aidsThatHaveVoted |= aidBit;
         if (handler->hasNewRACEHEADER_1 != 0) send.phase = 2; //people have already progressed?
     }
+    //Everybody has the draw, the host says, but this console has none it can race: it goes on waiting for one, so that the next host's gets here, too (a worldwide goes on without its host)
+    if (handler->toSendPacket.phase == 2 && handler->hasNewRACEHEADER_1 == 0 && !IsDrawValid(*handler)) handler->toSendPacket.phase = 1;
 }
 kmCall(0x80661520, ProcessNewPacketVoting);
 kmPatchExitPoint(ProcessNewPacketVoting, 0x80661920);
