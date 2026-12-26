@@ -799,6 +799,8 @@ static void PollUI() {
                 
                 if (mgr.stage != STAGE_FAILED) {
                     ShowMessage(UI::BMG_DJ_HOST_UNREACHABLE); // Or a specific timeout BMG if you add one
+                } else if (mgr.failReason == FAIL_OTHER_TRACKS) {
+                    ShowMessage(UI::BMG_DJ_OTHER_TRACKS);
                 } else if (mgr.failReason == FAIL_HOST_ROOM_CLOSED) {
                     ShowMessage(UI::BMG_DJ_HOST_CLOSED);
                 } else {

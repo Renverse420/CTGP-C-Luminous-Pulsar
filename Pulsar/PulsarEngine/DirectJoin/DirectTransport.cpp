@@ -32,6 +32,8 @@
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <DirectJoin/Net/TableReporter.hpp>
 #include <Network/RoomKey.hpp>
+#include <Tracks/TrackUpdate.hpp>
+#include <Update/UpdateStorage.hpp>
 #include <runtimeWrite.hpp>
 #include <core/rvl/DWC/DWCCore.hpp>
 #include <core/rvl/DWC/DWCMatch.hpp>
@@ -80,9 +82,9 @@ void Mgr::SendControl(u32 ip, u16 port, u8 type, u32 groupId, u32 ipA, u16 portA
     packet.version = CONTROL_VERSION;
     packet.type = type;
     packet.flags = flags;
-    packet.roomKey = Network::HARD_CODED_ROOM_KEY;
+    packet.roomKey = Tracks::GetRoomKey();
     packet.pid = GetSavedProfileId();
-    packet.groupId = groupId;
+    packet.groupId = type == ControlPacket::HELLO ? Update::Storage::GetTrackFingerprint() : groupId;
     packet.ipA = ipA;
     packet.portA = portA;
     Net::SendToRaw(fd, ip, port, &packet, sizeof(packet));
@@ -126,9 +128,28 @@ bool Mgr::HostMayBeHome() const {
     return codeIp == own || traversalHostIp == own;
 }
 
+// The same pack with other tracks (a track update that one of the two doesn't have): they can't race together, and the guest is told so instead
+// of asking until it gives up. Both room keys have their game's track list in them, which stands in the packet too
+void Mgr::OnOtherTracks(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
+    if ((packet.roomKey ^ packet.groupId) != Network::HARD_CODED_ROOM_KEY) return;  // another pack, or another build
+    if (packet.type == ControlPacket::HELLO) {
+        if (mode != MODE_HOST || (stage != STAGE_HOST_READY && stage != STAGE_IN_ROOM) || (packet.flags & CONTROL_FLAG_WORLDWIDE) != 0) return;
+        SendControl(srcIp, srcPort, ControlPacket::HELLO_ACK, Update::Storage::GetTrackFingerprint(), srcIp, srcPort, CONTROL_FLAG_OTHER_TRACKS);
+    } else if (packet.type == ControlPacket::HELLO_ACK && (packet.flags & CONTROL_FLAG_OTHER_TRACKS) != 0) {
+        if (mode != MODE_GUEST || stage != STAGE_HELLO || !helloSent || !IsHostAddress(srcIp)) return;
+        OS::Report("DJ: the room at %08x:%d has other tracks (%08x, ours %08x)\n", srcIp, srcPort, packet.groupId, Update::Storage::GetTrackFingerprint());
+        failReason = FAIL_OTHER_TRACKS;
+        stage = STAGE_FAILED;
+        stageFrames = 0;
+    }
+}
+
 void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
     if (packet.magic != CONTROL_MAGIC || packet.version != CONTROL_VERSION) return;
-    if (packet.roomKey != Network::HARD_CODED_ROOM_KEY) return;  // wrong build, ignore
+    if (packet.roomKey != Tracks::GetRoomKey()) {  // wrong build, or another track list
+        OnOtherTracks(srcIp, srcPort, packet);
+        return;
+    }
 
     switch (packet.type) {
         case ControlPacket::HELLO: {

@@ -3,13 +3,14 @@
 #include <UI/OnlineModePopup.hpp>
 #include <UI/UI.hpp>
 #include <Network/OnlineMode.hpp>
+#include <Update/UpdatePage.hpp>
 
 namespace Pulsar {
 namespace UI {
 
 OnlineModePopup OnlineModePopup::sInstance;
 
-OnlineModePopup::OnlineModePopup() : mainMenu(nullptr), clickedButton(nullptr), clickedHudSlot(0), choice(-1), isOpen(false) {
+OnlineModePopup::OnlineModePopup() : mainMenu(nullptr), clickedButton(nullptr), clickedHudSlot(0), choice(-1), isOpen(false), isAskingForTracks(false), isClickedAgain(false) {
     this->onWifiClickHandler.subject = this;
     this->onWifiClickHandler.ptmf = &OnlineModePopup::OnWifiButtonClick;
     this->onChoiceHandler.subject = this;
@@ -22,6 +23,8 @@ OnlineModePopup::OnlineModePopup() : mainMenu(nullptr), clickedButton(nullptr), 
 void OnlineModePopup::OnMainMenuActivate(Pages::MainMenu& mainMenu) {
     sInstance.choice = -1;
     sInstance.isOpen = false;
+    sInstance.isAskingForTracks = false;
+    sInstance.isClickedAgain = false;
     if(!Network::IsDirectJoinSupported()) return; //no Direct Join on this disc: nothing to ask, the buttons go online as they always did
     if(SectionMgr::sInstance->curSection->Get<Pages::YesNoPopUp>() == nullptr) return;
     sInstance.mainMenu = &mainMenu;
@@ -35,6 +38,8 @@ void OnlineModePopup::OnWifiButtonClick(PushButton& button, u32 hudSlotId) {
     this->clickedButton = &button;
     this->clickedHudSlot = hudSlotId;
     this->choice = -1;
+    this->isAskingForTracks = Update::UpdatePage::OpenBeforeOnline(*this->mainMenu); //new tracks first: everybody in a room needs the same ones
+    if(this->isAskingForTracks) return;
     popup->Reset();
     popup->SetMessageBoxMsg(BMG_ONLINE_MODE_QUESTION, nullptr);
     popup->PrepareButton(0, BMG_ONLINE_MODE_RWFC, nullptr, 0, this->onChoiceHandler);
@@ -44,6 +49,15 @@ void OnlineModePopup::OnWifiButtonClick(PushButton& button, u32 hudSlotId) {
     popup->controlsManipulatorManager.SetGlobalHandler(BACK_PRESS, this->onBackPressHandler, false, false);
     this->isOpen = true;
     this->mainMenu->AddPageLayer(PAGE_VOTERANDOM_MESSAGE_BOX, 0);
+}
+
+//Every frame of the main menu: the click that waited for the update window. Not from OnMainMenuResume: the page is still coming back then. And not over a window that the main
+//menu has just opened by itself (UpdatePage::OnMainMenuUpdate): the click goes on when that one has closed
+void OnlineModePopup::OnMainMenuUpdate(Pages::MainMenu& mainMenu) {
+    OnlineModePopup& self = sInstance;
+    if(!self.isClickedAgain || self.mainMenu != &mainMenu || mainMenu.currentState != STATE_ACTIVE || mainMenu.updateState || !ExpSection::IsTopLayer(mainMenu)) return;
+    self.isClickedAgain = false;
+    self.OnWifiButtonClick(*self.clickedButton, self.clickedHudSlot);
 }
 
 //the box closes after this; the main menu resumes then
@@ -78,6 +92,11 @@ void OnlineModePopup::OnMainMenuResume(Pages::MainMenu& mainMenu) {
     OnlineModePopup& self = sInstance;
     self.isOpen = false; //the box has closed, whichever way
     if(self.clickedButton == nullptr || self.mainMenu != &mainMenu) return;
+    if(self.isAskingForTracks) { //the update window has: with nothing to download the click goes on
+        self.isAskingForTracks = false;
+        if(Update::UpdatePage::TakeOnlineAnswer()) self.isClickedAgain = true;
+        return;
+    }
     if(self.choice < 0) return;
     const Network::OnlineMode mode = self.choice == 1 ? Network::ONLINEMODE_DIRECTJOIN : Network::ONLINEMODE_RWFC;
     self.choice = -1;

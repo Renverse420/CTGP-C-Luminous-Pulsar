@@ -7,6 +7,7 @@
 #include <MarioKartWii/UI/Text/FontMgr.hpp>
 #include <UI/UI.hpp>
 #include <Update/Changelog.hpp>
+#include <Tracks/TrackUpdate.hpp>
 
 extern "C" void* RKNetSOAlloc(u32 id, s32 size); //80658418, 0x20-aligned: the network heap (UpdateClient.cpp)
 extern "C" void RKNetSOFree(u32 id, void* block, s32 size); //80658498
@@ -16,8 +17,9 @@ namespace Update {
 
 static const char filePath[] = "/Binaries/Changelog.txt";
 static const char notInstalled[] = " (not installed yet)";
-static const u32 fileMax = 0xC000; //Line's start has 16 bits; the file has 10 KB for its first 110 betas
-static const u32 newerMax = 0x3000; //10 betas of 600 letters at most (Client::maxOlder)
+static const u32 fileMax = 0x8000; //Line's start has 16 bits; the file has 10 KB for its first 110 betas
+static const u32 tracksMax = 0x4000; //the track updates'; what doesn't fit are the oldest ones' lines
+static const u32 newerMax = 0x3000; //10 betas or track updates of 600 letters at most (Client::maxOlder)
 static const u32 lineChars = 90; //in one line at most
 //The inside of the window as UpdatePage makes it for the list, in units of a 4:3 screen, which a wide one has more of
 static const float titleY = 159.0f;
@@ -91,6 +93,68 @@ static u32 AddNewer(char* to, const Changelog::Newer& beta) {
     return length;
 }
 
+//A text file of the pack in a block of the network's heap (size bytes), nullptr without one
+static char* ReadTextFile(const char* path, u32 max, u32& length, u32& size) {
+    DVD::FileInfo info;
+    const s32 entry = DVD::ConvertPathToEntryNum(path);
+    if(entry < 0 || !DVD::FastOpen(entry, &info)) return nullptr;
+    length = info.length < max ? info.length : max;
+    size = (length + 31) & ~31;
+    char* text = static_cast<char*>(length == 0 ? nullptr : RKNetSOAlloc(0, size));
+    if(text != nullptr && DVD::ReadPrio(&info, text, size, 0, 2) < 0) {
+        RKNetSOFree(0, text, size);
+        text = nullptr;
+    }
+    DVD::Close(&info);
+    return text;
+}
+
+static u32 GetLineLength(const char* text, u32 length, u32 at) { //with its end
+    u32 end = at;
+    while(end < length && text[end] != '\n') ++end;
+    return (end < length ? end + 1 : length) - at;
+}
+
+//The number at a line's end: "Beta 158", "v5 Beta 46"; 0 without one
+static u32 GetLastNumber(const char* line, u32 length) {
+    while(length != 0 && (line[length - 1] < '0' || line[length - 1] > '9')) {
+        if(line[length - 1] > ' ') return 0; //another word
+        --length;
+    }
+    u32 start = length;
+    while(start != 0 && line[start - 1] >= '0' && line[start - 1] <= '9') --start;
+    u32 number = 0;
+    for(; start < length; ++start) number = number * 10 + line[start] - '0';
+    return number;
+}
+
+//The betas' list with the track updates between them, each above the beta its "#158 2026-12-26" names. Returns where the text ends
+static u32 Merge(char* to, const char* betas, u32 betasLength, const char* tracks, u32 tracksLength) {
+    u32 made = 0, track = 0;
+    while(track < tracksLength && tracks[track] != '#') track += GetLineLength(tracks, tracksLength, track); //the revision's line
+    for(u32 at = 0; at < betasLength;) {
+        const u32 line = GetLineLength(betas, betasLength, at);
+        const char first = betas[at];
+        const u32 beta = first == '-' || first == '#' || first <= ' ' ? 0 : GetLastNumber(betas + at, line);
+        while(beta != 0 && track < tracksLength) {
+            u32 number = 0;
+            for(u32 i = track + 1; i < tracksLength && tracks[i] >= '0' && tracks[i] <= '9'; ++i) number = number * 10 + tracks[i] - '0';
+            if(number < beta) break;
+            do {
+                const u32 length = GetLineLength(tracks, tracksLength, track);
+                memcpy(to + made, tracks + track, length);
+                made += length;
+                track += length;
+            } while(track < tracksLength && tracks[track] != '#');
+            if(to[made - 1] != '\n') to[made++] = '\n';
+        }
+        memcpy(to + made, betas + at, line);
+        made += line;
+        at += line;
+    }
+    return made;
+}
+
 void Changelog::Open(const Newer* newer, u32 newerCount) {
     this->Close();
     this->title.isHidden = false;
@@ -102,25 +166,22 @@ void Changelog::Open(const Newer* newer, u32 newerCount) {
     }
     newerSize = (newerSize + 31) & ~31;
 
-    DVD::FileInfo info;
-    const s32 entry = DVD::ConvertPathToEntryNum(filePath);
-    if(entry < 0 || !DVD::FastOpen(entry, &info)) return;
-    const u32 length = info.length < fileMax ? info.length : fileMax;
-    this->textSize = newerSize + ((length + 31) & ~31);
+    u32 length = 0, betasSize = 0, tracksLength = 0, tracksSize = 0;
+    char* betas = ReadTextFile(filePath, fileMax, length, betasSize);
+    if(betas == nullptr) return;
+    char* tracks = ReadTextFile(Tracks::revisionFile, tracksMax, tracksLength, tracksSize);
+    if(tracks == nullptr) tracksLength = 0;
+    this->textSize = newerSize + ((length + tracksLength + 1 + 31) & ~31);
     this->text = static_cast<char*>(RKNetSOAlloc(0, this->textSize));
-    s32 read = -1;
     if(this->text != nullptr) {
         memset(this->text, '\n', this->textSize);
         u32 at = 0;
         for(u32 i = 0; i < newerCount; ++i) at += AddNewer(this->text + at, newer[i]);
-        read = DVD::ReadPrio(&info, this->text + newerSize, (length + 31) & ~31, 0, 2);
+        length = Merge(this->text + newerSize, betas, length, tracks, tracksLength);
     }
-    DVD::Close(&info);
-    if(read < 0) {
-        this->Free();
-        return;
-    }
-    for(u32 i = newerSize + length; i < this->textSize; ++i) this->text[i] = '\n'; //what was read behind the file's end
+    RKNetSOFree(0, betas, betasSize);
+    if(tracks != nullptr) RKNetSOFree(0, tracks, tracksSize);
+    if(this->text == nullptr) return;
     for(u32 i = 0; i < this->textSize; ++i) { //no letter of the font: an editor's mark at the file's start, tabs, \r
         char& letter = this->text[i];
         if(letter != '\n' && (letter < ' ' || letter > '~')) letter = ' ';

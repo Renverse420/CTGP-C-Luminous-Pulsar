@@ -310,6 +310,7 @@ enum BMG {
     BMG_DJ_ROOM_BUSY = 0x2a11, //same, with races that can't be joined halfway: waiting for the room to be back in its lobby
     BMG_DJ_JOINING_RACE = 0x2a12, //the room's waiting page, while the race's settings come in
     BMG_DJ_WATCHING_KO = 0x2a13, //the live view of a console that came into a knockout: it plays the next one, not the next race
+    BMG_DJ_OTHER_TRACKS = 0x2a14, //the host has another track update than this console, or none (Tracks/TrackUpdate.hpp)
 
     BMG_ONLINE_MODE_QUESTION = 0x2b20, //the main menu's question (OnlineModePopup)
     BMG_ONLINE_MODE_RWFC = 0x2b21,
@@ -385,6 +386,10 @@ enum BMG {
     BMG_UPDATE_INSTALL_DAMAGED = 0x2e28, //what the launcher said about an install that didn't happen (strings[0]: that beta) or was undone (strings[1]: this one)
     BMG_UPDATE_INSTALL_CARD = 0x2e29,
     BMG_UPDATE_INSTALL_NOSTART = 0x2e2a,
+    BMG_UPDATE_TRACKS_NEEDED = 0x2e2b, //Beta 159: new tracks are out (strings[0]: the track update), and the player wants to go online
+    BMG_UPDATE_TRACKS_CHECKING = 0x2e2c,
+    BMG_UPDATE_TRACKS_ELSEWHERE = 0x2e2e, //as BMG_UPDATE_TRACKS_NEEDED, where the game can't download them itself
+    BMG_UPDATE_BUTTON_TRACKS = 0x2e2d, //the license page's round button once more, with this beta's name and the track update's
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,

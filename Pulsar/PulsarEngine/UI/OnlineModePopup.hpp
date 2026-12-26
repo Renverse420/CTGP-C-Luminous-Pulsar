@@ -21,6 +21,7 @@ class OnlineModePopup {
 public:
     static void OnMainMenuActivate(Pages::MainMenu& mainMenu); //its online buttons click here
     static void OnMainMenuResume(Pages::MainMenu& mainMenu); //the box has closed
+    static void OnMainMenuUpdate(Pages::MainMenu& mainMenu);
 private:
     OnlineModePopup();
     void OnWifiButtonClick(PushButton& button, u32 hudSlotId);
@@ -35,6 +36,8 @@ private:
     u32 clickedHudSlot;
     s32 choice; //-1: none to act on
     bool isOpen; //the box shows this question (B only closes it then)
+    bool isAskingForTracks; //the update window is up, not the box (Update/UpdatePage)
+    bool isClickedAgain;
     static OnlineModePopup sInstance;
 };
 }//namespace UI

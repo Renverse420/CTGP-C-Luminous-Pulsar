@@ -2,6 +2,7 @@
 #include <core/rvl/dvd/dvd.hpp>
 #include <core/rvl/ipc/ipc.hpp>
 #include <core/rvl/devfs/isfs.hpp>
+#include <core/rvl/NET/NETDigest.hpp>
 #include <core/nw4r/ut/Misc.hpp>
 #include <core/egg/mem/Heap.hpp>
 #include <core/RK/RKSystem.hpp>
@@ -12,6 +13,7 @@
 #include <IO/RiivoIO.hpp>
 #include <Network/OnlineMode.hpp>
 #include <IO/MyStuff.hpp>
+#include <Update/CodeVersion.hpp>
 #include <Update/Restart.hpp>
 #include <Update/UpdateStorage.hpp>
 #include <Update/UpdateInstall.hpp>
@@ -60,9 +62,17 @@ static const u32 cardFileCount = 8; //the download's, the log's, and the disc re
 static Launcher::FileStruct cardFiles[cardFileCount];
 static volatile bool isCardFileUsed[cardFileCount];
 
+//A name that begins with '@' is a file of the track updates' folder (Tracks/TrackUpdate.hpp)
+static const char* GetFolder(const char*& name) {
+    if(name[0] != '@') return PUL_UPDATE_FOLDER;
+    ++name;
+    return PUL_TRACKS_FOLDER;
+}
+
 static s32 OpenOnCard(const char* name, int flags) {
     char path[IOS::ipcMaxPath];
-    snprintf(path, IOS::ipcMaxPath, PUL_UPDATE_FOLDER "/%s", name);
+    const char* folder = GetFolder(name);
+    snprintf(path, IOS::ipcMaxPath, "%s/%s", folder, name);
     s32 place = -1;
     const int level = OS::DisableInterrupts(); //any thread
     for(u32 i = 0; i < cardFileCount && place < 0; ++i) {
@@ -100,13 +110,14 @@ static asm s32 OpenFix(register const char* path, register u32 mode) {
 
 static void GetPath(char* path, const char* name, bool hasDevice) { //(not the launcher's: OpenOnCard)
     const char* device = IsRiivolution() ? (hasDevice ? "file" : "") : "/shared2/Pulsar";
-    snprintf(path, IOS::ipcMaxPath, "%s" PUL_UPDATE_FOLDER "/%s", device, name);
+    const char* folder = GetFolder(name);
+    snprintf(path, IOS::ipcMaxPath, "%s%s/%s", device, folder, name);
 }
 
 //Riivolution does these on its device, with the path as data (as RiivoIO)
-static s32 AskRiivolution(RiivoIOCtlType what, const char* name) {
+static s32 AskRiivolution(RiivoIOCtlType what, const char* name, const char* folder = nullptr) {
     alignas(0x20) char path[IOS::ipcMaxPath];
-    if(name == nullptr) snprintf(path, IOS::ipcMaxPath, "%s", PUL_UPDATE_FOLDER);
+    if(folder != nullptr) snprintf(path, IOS::ipcMaxPath, "%s", folder);
     else GetPath(path, name, false);
     const s32 device = OpenFix("file", IOS::MODE_NONE);
     if(device < 0) return device;
@@ -137,7 +148,8 @@ s32 Storage::Create(const char* name) {
 void Storage::Delete(const char* name) {
     if(IsLauncher()) {
         char path[IOS::ipcMaxPath];
-        snprintf(path, IOS::ipcMaxPath, PUL_UPDATE_FOLDER "/%s", name);
+        const char* folder = GetFolder(name);
+        snprintf(path, IOS::ipcMaxPath, "%s/%s", folder, name);
         Launcher::SD().Delete(path);
         return;
     }
@@ -149,14 +161,17 @@ void Storage::Delete(const char* name) {
     }
 }
 
-bool Storage::MakeFolder() {
-    if(IsLauncher()) Launcher::SD().MakeFolder(PUL_UPDATE_FOLDER);
-    else if(IsRiivolution()) AskRiivolution(RIIVO_IOCTL_CREATEDIR, nullptr); //an error is fine: it can be there already
-    else ISFS::CreateDir("/shared2/Pulsar" PUL_UPDATE_FOLDER, 0, IOS::MODE_READ_WRITE, IOS::MODE_READ_WRITE, IOS::MODE_READ_WRITE);
+static bool MakeFolderAt(const char* folder, const char* nandFolder, const char* testName) {
+    if(IsLauncher()) Launcher::SD().MakeFolder(folder);
+    else if(IsRiivolution()) AskRiivolution(RIIVO_IOCTL_CREATEDIR, nullptr, folder); //an error is fine: it can be there already
+    else ISFS::CreateDir(nandFolder, 0, IOS::MODE_READ_WRITE, IOS::MODE_READ_WRITE, IOS::MODE_READ_WRITE);
     alignas(0x20) u32 test[8];
     memset(test, 0, sizeof(test));
-    return WriteWhole("Test.pul", test, sizeof(test)); //whether it is there and can be written to
+    return Storage::WriteWhole(testName, test, sizeof(test)); //whether it is there and can be written to
 }
+
+bool Storage::MakeFolder() { return MakeFolderAt(PUL_UPDATE_FOLDER, "/shared2/Pulsar" PUL_UPDATE_FOLDER, "Test.pul"); }
+bool Storage::MakeTracksFolder() { return MakeFolderAt(PUL_TRACKS_FOLDER, "/shared2/Pulsar" PUL_TRACKS_FOLDER, "@Test.pul"); }
 
 bool Storage::ReadWhole(const char* name, void* buffer, u32 size) {
     const s32 fd = Open(name, false);
@@ -396,10 +411,16 @@ struct Served {
     u32 pathHash; //Hash(path)
     u32 place; //where ReadPlace finds it; 0: gone, the game is told that there is no such file
     u32 size;
-}; //0x10
+    u8 stored[6]; //a track update's: its name in the folder (Tracks::StoredFile)
+    u8 isTrackUpdates;
+    u8 isBroken; //its file isn't there any more, or is another size: the disc's, if it has one, as without the track update
+}; //0x18
 //From the system heap, one for each file of the update in use: none without an update (until Beta 122 a table of 512, 8 KB of the code's own memory on
 //every console, downloaded beta or not)
-static const u32 maxServed = 512;
+static const u32 maxServed = 512; //of a downloaded beta; a track update can have Tracks::maxFiles more
+//A track update's file i of the table is at tracksPlace + i, and every read of it says which one with its FileInfo's start: so their places may overlap. No file of a downloaded
+//beta gets here (State::maxFiles * placeSize)
+static const u32 tracksPlace = 0xFE000000;
 static Served* served = nullptr;
 static u32 servedMax = 0;
 static u32 servedCount = 0;
@@ -422,9 +443,12 @@ static u32 Hash(const char* path) {
 
 static void AddServed(const char* path, u32 place, u32 size) {
     if(servedCount >= servedMax) return;
+    const u32 hash = Hash(path);
+    for(u32 i = 0; i < servedCount; ++i) if(served[i].isTrackUpdates && served[i].pathHash == hash) return; //the track update's goes over the beta's
     Served& file = served[servedCount];
+    memset(&file, 0, sizeof(Served));
     file.entryNum = MyStuff::GetEntryNumWithout(path); //the disc's own file: one of the player's (My Stuff) takes the place of the update's as of the pack's
-    file.pathHash = Hash(path);
+    file.pathHash = hash;
     file.place = place;
     file.size = size;
     if(file.entryNum < 0 || place == 0) ++byPathCount;
@@ -452,12 +476,32 @@ static void AddBundle(const StoredFile& stored, u32 place) {
     Storage::Close(fd);
 }
 
+//Whether a track update's file is still there, before the game opens it: with somebody else's hands in the folder, or a card that lost it, the race would stop with a disc error.
+//Without it the pack's own file is taken, and the next check of the main menu offers the track update again (GetFailedTracks)
+static bool areTracksBroken = false;
+static const u32 lostMagic = 0x4C4F5354; //'LOST', in the first empty word of the track update's trial
+static void NoteTracksLost();
+static bool IsStillThere(Served& file) {
+    if(!file.isTrackUpdates || file.isBroken) return !file.isBroken;
+    char name[16];
+    snprintf(name, sizeof(name), "@%02x%02x%02x%02x%02x%02x", file.stored[0], file.stored[1], file.stored[2], file.stored[3], file.stored[4], file.stored[5]);
+    const s32 fd = Storage::Open(name, false);
+    const s32 size = fd < 0 ? -1 : Storage::Seek(fd, 0, IOS::SEEK_END);
+    if(fd >= 0) Storage::Close(fd);
+    if(size >= 0 && static_cast<u32>(size) >= file.size) return true;
+    OS::Report("Pulsar: tracks: %s is missing (%d of %d bytes)\n", name + 1, size, file.size);
+    file.isBroken = true;
+    areTracksBroken = true;
+    NoteTracksLost();
+    return false;
+}
+
 //The end of DVD::FastOpen, with what its registers have then: the file is open, r7 is its entry's offset in the disc's table of files
 static BOOL AfterFastOpen(BOOL isOpen, DVD::FileInfo* info, u32 size, u32 start, u32 entryOffset) {
     const s32 entryNum = entryOffset / 12;
     for(u32 i = 0; i < servedCount; ++i) {
-        const Served& file = served[i];
-        if(file.entryNum != entryNum || file.place == 0) continue;
+        Served& file = served[i];
+        if(file.entryNum != entryNum || file.place == 0 || !IsStillThere(file)) continue;
         info->startAddr = file.place;
         info->length = file.size;
         break;
@@ -483,10 +527,10 @@ static BOOL FastOpen(s32 entryNum, DVD::FileInfo* info) {
         //FastOpen's end (AfterFastOpen). So a file this update has is found here by its number. The others are the launcher's to open: FastOpen's start was
         //its jump, its second instruction is no longer the game's
         i = 0;
-        while(i < servedCount && (served[i].entryNum != entryNum || served[i].place == 0)) ++i;
+        while(i < servedCount && (served[i].entryNum != entryNum || served[i].place == 0 || !IsStillThere(served[i]))) ++i;
         if(i == servedCount) return Launcher::FastOpen(entryNum, info);
     }
-    if(i >= servedCount || served[i].place == 0) return false;
+    if(i >= servedCount || served[i].place == 0 || !IsStillThere(served[i])) return false;
     info->startAddr = served[i].place;
     info->length = served[i].size;
     info->callback = nullptr;
@@ -498,9 +542,9 @@ bool Storage::FindPath(const char* path, s32& entryNum) {
     if(byPathCount == 0 || path == nullptr) return false;
     const u32 hash = Hash(path);
     for(u32 i = 0; i < servedCount; ++i) {
-        const Served& file = served[i];
+        Served& file = served[i];
         if(file.pathHash != hash || (file.entryNum >= 0 && file.place != 0)) continue; //a file the disc has goes by its entry (AfterFastOpen)
-        entryNum = file.place == 0 ? -1 : virtualEntry + static_cast<s32>(i);
+        entryNum = file.place == 0 || !IsStillThere(file) ? -1 : virtualEntry + static_cast<s32>(i); //(lost: as if it had never been there, which the game's code copes with)
         return true;
     }
     return false;
@@ -514,10 +558,10 @@ static BOOL OpenPath(const char* path, DVD::FileInfo* info) {
     return false;
 }
 
-static bool ReadStored(const StoredFile& file, void* buffer, u32 size, u32 offset) {
-    if(offset > file.size) return false;
-    const u32 wanted = size < file.size - offset ? size : file.size - offset; //the disc library asks for whole blocks of 0x20 bytes
-    const s32 fd = Storage::Open(file.stored, false);
+static bool ReadStored(const char* name, u32 fileSize, void* buffer, u32 size, u32 offset) {
+    if(offset > fileSize) return false;
+    const u32 wanted = size < fileSize - offset ? size : fileSize - offset; //the disc library asks for whole blocks of 0x20 bytes
+    const s32 fd = Storage::Open(name, false);
     if(fd < 0) return false;
     const bool isRead = (offset == 0 || Storage::Seek(fd, offset, IOS::SEEK_START) >= 0) && (wanted == 0 || Storage::Read(fd, buffer, wanted) == static_cast<s32>(wanted));
     Storage::Close(fd);
@@ -534,8 +578,21 @@ static BOOL ReadPlace(DVD::FileInfo* info, void* buffer, u32 size, u32 place, DV
     block.buffer = buffer;
     block.size = size;
     block.offset = place;
-    const u32 file = (place - firstPlace) / placeSize;
-    const bool isRead = file < Storage::GetActive()->fileCount && ReadStored(Storage::GetActive()->files[file], buffer, size, (place - firstPlace - file * placeSize) * 4);
+    bool isRead = false;
+    if(info->startAddr >= tracksPlace) { //a track update's (tracksPlace)
+        const u32 idx = info->startAddr - tracksPlace;
+        if(idx < servedCount) {
+            const u8* stored = served[idx].stored;
+            char name[16];
+            snprintf(name, sizeof(name), "@%02x%02x%02x%02x%02x%02x", stored[0], stored[1], stored[2], stored[3], stored[4], stored[5]);
+            isRead = ReadStored(name, served[idx].size, buffer, size, (place - info->startAddr) * 4);
+        }
+    }
+    else {
+        const u32 file = (place - firstPlace) / placeSize;
+        const State* active = Storage::GetActive();
+        isRead = active != nullptr && file < active->fileCount && ReadStored(active->files[file].stored, active->files[file].size, buffer, size, (place - firstPlace - file * placeSize) * 4);
+    }
     block.transferredSize = isRead ? size : 0;
     block.state = isRead ? 0 : -1; //done, or a fatal error
     if(callback != nullptr) callback(isRead ? size : -1, info);
@@ -550,8 +607,11 @@ kmRuntimeUse(0x80009824); //EGG::TSystem::OnEndFrame, which does nothing in this
 
 void Storage::SetMainMenuReached() { isMainMenuReached = true; }
 
+static void NoteTracksReached(u32 now);
+
 static void NoteReached(void* howFar) {
     const u32 now = reinterpret_cast<u32>(howFar);
+    NoteTracksReached(now);
     const State* active = Storage::GetActive();
     isTrialNoted = true;
     if(!isTrialTaken && active != nullptr) {
@@ -598,6 +658,347 @@ kmRuntimeUse(0x8015e2bc); //DVD::Open
 kmRuntimeUse(0x8015e7fc); //DVD::ReadAsyncPrio's and DVD::ReadPrio's call of DVD::ReadAbsAsyncPrio
 kmRuntimeUse(0x8015e8dc);
 
+//---------------- the track update in use ----------------
+
+static u32 packRevision = 0;
+static u32 trackRevision = 0;
+static u32 trackFingerprint = 0;
+static u32 tracksId = 0; //the first bytes of its state's SHA-1, 0: none in use
+static bool isTracksTrialRunning = false; //it hasn't reached the main menu in any start yet
+static bool isTracksTrialTaken = false; //what is stored isn't what this session uses any more: a newer one is there for the next start, or none. Its Trial isn't this one's either
+static bool areTracksUsed = false; //a downloaded one is served now
+static char failedTracks[24];
+static u32 failedRevision = 0; //GetFailedRevision
+
+u32 Storage::GetPackRevision() { return packRevision; }
+u32 Storage::GetTrackRevision() { return trackRevision; }
+u32 Storage::GetTrackFingerprint() { return trackFingerprint; }
+u32 Storage::GetFailedRevision() { return failedRevision; }
+
+const char* Storage::GetFailedTracks() {
+    if(areTracksBroken && failedTracks[0] == '\0') snprintf(failedTracks, sizeof(failedTracks), "Track Update %d", trackRevision);
+    if(failedTracks[0] == '\0') return nullptr;
+    return failedTracks;
+}
+
+void Storage::GetTrackFileName(char* to, const u8* sha256) {
+    snprintf(to, 16, "@%02x%02x%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3], sha256[4], sha256[5]);
+}
+
+//The number and the fingerprint at the start of Binaries/Tracks.txt: "7 1A2B3C4D". Whatever is served there now
+static void ReadRevision(u32& revision, u32& fingerprint) {
+    revision = fingerprint = 0;
+    const s32 entry = DVD::ConvertPathToEntryNum(Tracks::revisionFile);
+    DVD::FileInfo info;
+    if(entry < 0 || !DVD::FastOpen(entry, &info)) return;
+    alignas(0x20) char text[0x20];
+    const s32 read = info.length == 0 ? -1 : DVD::ReadPrio(&info, text, sizeof(text), 0, 2);
+    DVD::Close(&info);
+    if(read < 0) return;
+    const u32 length = info.length < sizeof(text) ? info.length : sizeof(text);
+    u32 i = 0;
+    for(; i < length && text[i] >= '0' && text[i] <= '9'; ++i) revision = revision * 10 + text[i] - '0';
+    if(i < length && text[i] == ' ') ++i;
+    for(u32 digits = 0; i < length && digits < 8; ++i, ++digits) {
+        const char c = text[i];
+        if(c >= '0' && c <= '9') fingerprint = fingerprint << 4 | (c - '0');
+        else if(c >= 'A' && c <= 'F') fingerprint = fingerprint << 4 | (c - 'A' + 10);
+        else break;
+    }
+}
+
+static bool IsTracksHash(const Tracks::State& state) {
+    NET::SHA1Context sha1;
+    u8 hash[20];
+    NET::SHA1Init(&sha1);
+    NET::SHA1Update(&sha1, reinterpret_cast<const u8*>(&state) + Tracks::stateHashStart, Tracks::GetStateSize(state.fileCount) - Tracks::stateHashStart);
+    NET::SHA1GetDigest(&sha1, hash);
+    return memcmp(hash, state.sha1, sizeof(hash)) == 0;
+}
+
+//A state of the tracks' folder, whole and as it was written, into a block of this heap (nullptr: of the network's); nullptr without a good one: isThere then says whether there is
+//a file all the same, a damaged one or one that there is no memory for
+static Tracks::State* ReadTracksState(const char* name, EGG::Heap* heap, u32& blockSize, bool& isThere) {
+    alignas(0x20) u8 start[Tracks::State::headerSize];
+    const s32 fd = Storage::Open(name, false);
+    isThere = fd >= 0;
+    if(fd < 0) return nullptr;
+    Tracks::State* state = nullptr;
+    const Tracks::State& head = *reinterpret_cast<const Tracks::State*>(start);
+    if(Storage::Read(fd, start, sizeof(start)) == sizeof(start) && head.magic == Tracks::State::goodMagic && head.version == 1 && head.fileCount <= Tracks::maxFiles) {
+        const u32 filesSize = head.fileCount * sizeof(Tracks::StoredFile);
+        blockSize = sizeof(start) + filesSize;
+        state = static_cast<Tracks::State*>(heap != nullptr ? EGG::Heap::alloc(blockSize, 0x20, heap) : RKNetSOAlloc(0, blockSize));
+        if(state != nullptr) {
+            memcpy(state, start, sizeof(start));
+            if((filesSize != 0 && Storage::Read(fd, state->files, filesSize) != static_cast<s32>(filesSize)) || !IsTracksHash(*state)) {
+                if(heap != nullptr) EGG::Heap::free(state, heap);
+                else RKNetSOFree(0, state, blockSize);
+                state = nullptr;
+            }
+        }
+    }
+    Storage::Close(fd);
+    return state;
+}
+
+static bool IsStoredWhole(const Tracks::StoredFile& file) {
+    char name[16];
+    Storage::GetTrackFileName(name, file.name);
+    const s32 fd = Storage::Open(name, false);
+    if(fd < 0) return false;
+    const s32 size = Storage::Seek(fd, 0, IOS::SEEK_END);
+    Storage::Close(fd);
+    return size >= 0 && static_cast<u32>(size) >= file.size;
+}
+
+//Whether the state's tracks are to be used at this start, and counts the start until it has reached the main menu once (as the loader does for a beta: Trial)
+static bool TakesTracks(const Tracks::State& state) {
+    if(packRevision >= state.revision) { //the pack has got them in the meantime
+        OS::Report("Pulsar: tracks: the pack has revision %d, the downloaded %d isn't needed\n", packRevision, state.revision);
+        return false;
+    }
+    //Its beta isn't the one that runs: it didn't start, couldn't be installed, or was downloaded with the disc of another region. The tracks wait for it
+    const State* active = Storage::GetActive();
+    const u32 beta = codeVersion.number != 0 ? codeVersion.number : active != nullptr ? active->number : Storage::GetPackVersion();
+    if(beta < state.oldestBeta) {
+        OS::Report("Pulsar: tracks: revision %d needs Beta %d, this is %d\n", state.revision, state.oldestBeta, beta);
+        return false;
+    }
+    if(packRevision < state.base) { //an older pack was put back: files would be missing
+        OS::Report("Pulsar: tracks: revision %d is for a pack with %d, this one has %d\n", state.revision, state.base, packRevision);
+        return false;
+    }
+    bool isRight = true;
+    for(u32 i = 0; i < state.fileCount && isRight; ++i) { //what the game reads at its start; the tracks are looked at when they are raced (IsStillThere)
+        const Tracks::StoredFile& file = state.files[i];
+        if((file.flags & 1) == 0 && strncmp(file.path, "/Binaries/", 10) == 0) isRight = IsStoredWhole(file);
+    }
+    alignas(0x20) Trial trial;
+    const u32 id = *reinterpret_cast<const u32*>(state.sha1);
+    if(!Storage::ReadWhole(Tracks::tryFile, &trial, sizeof(Trial)) || trial.magic != Trial::goodMagic || trial.state != id) { //lost, or the power went between UseTracks's two files:
+        memset(&trial, 0, sizeof(Trial)); //it is counted from the beginning
+        trial.magic = Trial::goodMagic;
+        trial.state = id;
+    }
+    if(trial.zero[0] == lostMagic) isRight = false; //NoteTracksLost
+    if(isRight && trial.reached < REACHED_MAINMENU) {
+        if(trial.starts >= (trial.reached == REACHED_NOTHING ? Trial::maxStarts : Trial::maxStartsSection)) {
+            isRight = false;
+            failedRevision = state.revision; //(with files missing it is only damaged: downloaded again it starts)
+        }
+        else {
+            ++trial.starts;
+            isTracksTrialRunning = true;
+            isRight = Storage::WriteWhole(Tracks::tryFile, &trial, sizeof(Trial)); //not without counting: one that doesn't start would be tried for ever
+        }
+    }
+    if(!isRight) {
+        strncpy(failedTracks, state.name, sizeof(failedTracks) - 1);
+        OS::Report("Pulsar: tracks: %s isn't used: files are missing, or it didn't start\n", state.name);
+        return false;
+    }
+    tracksId = id;
+    return true;
+}
+
+static void AddTrackFile(const Tracks::StoredFile& stored) {
+    if(servedCount >= servedMax || !Tracks::IsTrackPath(stored.path, sizeof(stored.path))) return;
+    Served& file = served[servedCount];
+    memset(&file, 0, sizeof(Served));
+    file.entryNum = MyStuff::GetEntryNumWithout(stored.path);
+    file.pathHash = Hash(stored.path);
+    file.place = (stored.flags & 1) != 0 ? 0 : tracksPlace + servedCount;
+    file.size = stored.size;
+    memcpy(file.stored, stored.name, sizeof(file.stored));
+    file.isTrackUpdates = 1;
+    if(file.entryNum < 0 || file.place == 0) ++byPathCount;
+    ++servedCount;
+}
+
+//A file of it is gone. The next start doesn't use it (TakesTracks), says so, and the check offers it again: also when this start ends in a crash (the race of a new track without its file)
+static void NoteTracksLost() {
+    if(tracksId == 0 || isTracksTrialTaken) return;
+    isTracksTrialRunning = false;
+    alignas(0x20) Trial trial;
+    memset(&trial, 0, sizeof(Trial));
+    trial.magic = Trial::goodMagic;
+    trial.state = tracksId;
+    trial.zero[0] = lostMagic;
+    Storage::WriteWhole(Tracks::tryFile, &trial, sizeof(Trial));
+}
+
+static void NoteTracksReached(u32 now) {
+    if(tracksId == 0 || !isTracksTrialRunning || isTracksTrialTaken) return;
+    alignas(0x20) Trial trial;
+    if(!Storage::ReadWhole(Tracks::tryFile, &trial, sizeof(Trial)) || trial.magic != Trial::goodMagic || trial.state != tracksId || trial.reached >= now) return;
+    trial.reached = now;
+    Storage::WriteWhole(Tracks::tryFile, &trial, sizeof(Trial));
+    OS::Report("Pulsar: tracks: revision %d has reached %s\n", trackRevision, now == REACHED_MAINMENU ? "the main menu" : "the title");
+}
+
+static const u32 oldFileCount = 4;
+static void GetOldFileName(char* to, u32 i) { snprintf(to, 16, "@Old%d.pul", i); }
+
+//A list that another one takes the place of. Its files stay: they can be in use until the restart. The next start deletes the ones that no other list has (CleanUpTracks)
+static void RetireTracks(const Tracks::State& state) {
+    char name[16];
+    for(u32 i = 0; i < oldFileCount; ++i) {
+        GetOldFileName(name, i);
+        const s32 fd = Storage::Open(name, false);
+        if(fd < 0) {
+            Storage::WriteWhole(name, &state, Tracks::GetStateSize(state.fileCount));
+            return;
+        }
+        Storage::Close(fd);
+    }
+}
+
+static void RetireTracks(const char* list, const Tracks::State& next) { //what is in that file, unless it is the same as what comes now
+    u32 size;
+    bool isThere;
+    Tracks::State* state = ReadTracksState(list, nullptr, size, isThere);
+    if(state == nullptr) return;
+    if(memcmp(state->sha1, next.sha1, sizeof(state->sha1)) != 0) RetireTracks(*state);
+    RKNetSOFree(0, state, size);
+}
+
+bool Storage::IsTrackFileInUse(const u8* sha256, u32 size) {
+    for(u32 i = 0; i < servedCount; ++i) {
+        Served& file = served[i];
+        if(file.isTrackUpdates && file.place != 0 && file.size == size && memcmp(file.stored, sha256, sizeof(file.stored)) == 0) return IsStillThere(file);
+    }
+    return false;
+}
+
+bool Storage::NoteTracks(const Tracks::State& state) {
+    RetireTracks(Tracks::nextFile, state); //another download that was stopped
+    return WriteWhole(Tracks::nextFile, &state, Tracks::GetStateSize(state.fileCount));
+}
+
+bool Storage::UseTracks(const Tracks::State& state, void* buffer) {
+    isTracksTrialTaken = true;
+    const u32 size = Tracks::GetStateSize(state.fileCount);
+    RetireTracks(Tracks::stateFile, state);
+    alignas(0x20) Trial trial;
+    memset(&trial, 0, sizeof(Trial));
+    trial.magic = Trial::goodMagic;
+    trial.state = *reinterpret_cast<const u32*>(state.sha1);
+    if(!WriteWhole(Tracks::tryFile, &trial, sizeof(Trial)) || !WriteWhole(Tracks::stateFile, &state, size) || !ReadWhole(Tracks::stateFile, buffer, size) || memcmp(buffer, &state, size) != 0) return false;
+    Delete(Tracks::nextFile);
+    return true;
+}
+
+static volatile bool isCleaningTracks = false;
+
+bool Storage::ForgetTracks() {
+    while(isCleaningTracks) OSSleepTicks(OS::GetTimerClock() / 200); //(the check's thread, for a moment)
+    failedTracks[0] = '\0';
+    areTracksBroken = false;
+    const bool isWaiting = isTracksTrialTaken; //a newer one was downloaded in the meantime: what is stored is that one's, for the next start
+    if(areTracksUsed) { //it runs, but a file of it is lost, and the pack's own was taken in its place. From now on this console has a mixture that nobody else has: it meets nobody with
+        isTracksTrialTaken = true; //the right tracks, and the next check offers them again. The other files are still in use
+        trackRevision = packRevision;
+        trackFingerprint = ~trackFingerprint;
+    }
+    if(isWaiting) return areTracksUsed;
+    u32 size;
+    bool isThere;
+    Tracks::State* state = ReadTracksState(Tracks::stateFile, nullptr, size, isThere);
+    if(state != nullptr) { //as a download that was stopped: the next one only needs what is missing, and they go when the pack has those tracks (CleanUpTracks)
+        const s32 next = Open(Tracks::nextFile, false);
+        if(next < 0) WriteWhole(Tracks::nextFile, state, size);
+        else {
+            Storage::Close(next);
+            RetireTracks(*state);
+        }
+        RKNetSOFree(0, state, size);
+    }
+    Delete(Tracks::stateFile);
+    if(failedRevision == 0) {
+        Delete(Tracks::tryFile);
+        return areTracksUsed;
+    }
+    alignas(0x20) Trial trial; //of no state: which one didn't start, for the next starts (CleanUpTracks). The next download writes its own over it
+    memset(&trial, 0, sizeof(Trial));
+    trial.magic = Trial::goodMagic;
+    trial.starts = failedRevision;
+    WriteWhole(Tracks::tryFile, &trial, sizeof(Trial));
+    return areTracksUsed;
+}
+
+static bool HasTrackFile(const Tracks::State* state, const u8* name) {
+    if(state == nullptr) return false;
+    for(u32 i = 0; i < state->fileCount; ++i) if((state->files[i].flags & 1) == 0 && memcmp(state->files[i].name, name, sizeof(state->files[i].name)) == 0) return true;
+    return false;
+}
+
+static void DeleteTrackFiles(const Tracks::State& state, const Tracks::State* kept, const Tracks::State* kept2, const volatile bool& isStopped) {
+    u32 deleted = 0;
+    for(u32 i = 0; i < state.fileCount && !isStopped; ++i) {
+        const Tracks::StoredFile& file = state.files[i];
+        if((file.flags & 1) != 0 || HasTrackFile(kept, file.name) || HasTrackFile(kept2, file.name)) continue;
+        char name[16];
+        Storage::GetTrackFileName(name, file.name);
+        Storage::Delete(name);
+        ++deleted;
+    }
+    if(deleted != 0) OS::Report("Pulsar: tracks: %d files of %s deleted\n", deleted, state.name);
+}
+
+//The files go that neither the track update in use has nor a download that is on its way: those of the lists that others took the place of, and all of them once the pack itself has
+//those tracks. A list goes after its files, so one that was stopped in the middle goes on at the next start
+void Storage::CleanUpTracks(const volatile bool& isStopped) {
+    static bool isDone = false;
+    if(isDone || !IsPossible() || isTracksTrialTaken) return;
+    isDone = true;
+    isCleaningTracks = true;
+    u32 stateSize = 0, nextSize = 0;
+    bool isStateThere, isNextThere;
+    Tracks::State* state = ReadTracksState(Tracks::stateFile, nullptr, stateSize, isStateThere);
+    Tracks::State* next = ReadTracksState(Tracks::nextFile, nullptr, nextSize, isNextThere);
+    if(!isStateThere) { //perhaps ForgetTracks's note
+        alignas(0x20) Trial trial;
+        if(ReadWhole(Tracks::tryFile, &trial, sizeof(Trial)) && trial.magic == Trial::goodMagic && trial.state == 0) failedRevision = trial.starts;
+    }
+    if((state != nullptr || (!isStateThere && !areTracksUsed)) && (next != nullptr || !isNextThere)) { //with a list that can't be read nobody knows what is needed
+        const bool isStateOver = state != nullptr && packRevision >= state->revision;
+        const Tracks::State* kept = nullptr;
+        if(!isStateOver) kept = state;
+        const u32 newest = kept != nullptr ? kept->revision : packRevision;
+        const bool isNextOver = next != nullptr && next->revision <= newest;
+        const Tracks::State* keptNext = nullptr;
+        if(!isNextOver) keptNext = next; //the next download goes on from there
+        if(isStateOver) {
+            DeleteTrackFiles(*state, kept, keptNext, isStopped);
+            if(!isStopped) {
+                Delete(Tracks::stateFile);
+                Delete(Tracks::tryFile);
+            }
+        }
+        if(isNextOver) {
+            DeleteTrackFiles(*next, kept, keptNext, isStopped);
+            if(!isStopped) Delete(Tracks::nextFile);
+        }
+        for(u32 i = 0; i < oldFileCount && !isStopped; ++i) {
+            char name[16];
+            GetOldFileName(name, i);
+            u32 size;
+            bool isThere;
+            Tracks::State* old = ReadTracksState(name, nullptr, size, isThere);
+            if(!isThere) continue;
+            if(old != nullptr) {
+                DeleteTrackFiles(*old, kept, keptNext, isStopped);
+                RKNetSOFree(0, old, size);
+            }
+            if(!isStopped) Delete(name);
+        }
+    }
+    if(next != nullptr) RKNetSOFree(0, next, nextSize);
+    if(state != nullptr) RKNetSOFree(0, state, stateSize);
+    isCleaningTracks = false;
+}
+
 //How many files a bundle has for the game: its header alone
 static u32 CountBundle(const StoredFile& stored) {
     const s32 fd = Storage::Open(stored.stored, false);
@@ -632,16 +1033,44 @@ struct Starter {
             }
         }
         const State* state = Storage::GetActive();
-        if(state == nullptr) return;
+        //the track update that was downloaded, unless the pack has those tracks itself by now
+        ReadRevision(packRevision, trackFingerprint);
+        if(Storage::GetPackVersion() != 0 && Storage::GetPackVersion() < Tracks::firstBeta) packRevision = trackFingerprint = 0; //an older zip was unpacked over a newer pack: that file is left over
+        trackRevision = packRevision;
+        EGG::Heap* heap = RKSystem::mInstance.EGGSystem;
+        Tracks::State* tracks = nullptr;
+        if(Storage::IsPossible()) {
+            u32 size;
+            bool isThere;
+            tracks = ReadTracksState(Tracks::stateFile, heap, size, isThere);
+            if(tracks != nullptr) {
+                if(TakesTracks(*tracks)) {
+                    areTracksUsed = true;
+                    trackRevision = tracks->revision;
+                    trackFingerprint = tracks->fingerprint;
+                }
+                else {
+                    EGG::Heap::free(tracks, heap);
+                    tracks = nullptr;
+                }
+            }
+        }
+        if(state == nullptr && tracks == nullptr) return;
         u32 count = 0;
-        for(u32 i = 0; i < state->fileCount; ++i) {
+        for(u32 i = 0; state != nullptr && i < state->fileCount; ++i) {
             const StoredFile& file = state->files[i];
             count += strncmp(file.path, bundleFolder, sizeof(bundleFolder) - 1) == 0 ? CountBundle(file) : 1;
         }
         if(count > maxServed) count = maxServed;
-        if(count != 0) served = static_cast<Served*>(EGG::Heap::alloc(count * sizeof(Served), 4, RKSystem::mInstance.EGGSystem));
+        if(tracks != nullptr) count += tracks->fileCount;
+        if(count != 0) served = static_cast<Served*>(EGG::Heap::alloc(count * sizeof(Served), 4, heap));
         if(served != nullptr) servedMax = count;
-        for(u32 i = 0; i < state->fileCount; ++i) {
+        if(tracks != nullptr) { //first: they go over a downloaded beta's (AddServed)
+            for(u32 i = 0; i < tracks->fileCount; ++i) AddTrackFile(tracks->files[i]);
+            OS::Report("Pulsar: tracks: %s, %d files, on a pack with revision %d\n", tracks->name, tracks->fileCount, packRevision);
+            EGG::Heap::free(tracks, heap);
+        }
+        for(u32 i = 0; state != nullptr && i < state->fileCount; ++i) {
             const StoredFile& file = state->files[i];
             if(strncmp(file.path, bundleFolder, sizeof(bundleFolder) - 1) == 0) AddBundle(file, firstPlace + i * placeSize);
             else AddServed(file.path, firstPlace + i * placeSize, file.size);
@@ -654,7 +1083,7 @@ struct Starter {
         WriteBranch(kmRuntimeAddr(0x8015e7fc), reinterpret_cast<u32>(&ReadPlace), true);
         WriteBranch(kmRuntimeAddr(0x8015e8dc), reinterpret_cast<u32>(&ReadPlace), true);
         WriteBranch(kmRuntimeAddr(0x80009824), reinterpret_cast<u32>(&OnFrame), false);
-        OS::Report("Pulsar: update: %s, %d files, %d for the game (%d by their path: %d gone)\n", state->name, state->fileCount, servedCount, byPathCount, gone);
+        OS::Report("Pulsar: update: %s, %d files for the game (%d by their path: %d gone)\n", state != nullptr ? state->name : "no beta", servedCount, byPathCount, gone);
     }
 };
 static Starter starter;

@@ -107,7 +107,8 @@ enum FailReason {
     FAIL_HOST_UNREACHABLE,  // guest HELLOs went unanswered
     FAIL_HOST_ROOM_CLOSED,  // host answered, but never opened its room
     FAIL_NO_SERVER,  // worldwide: the room server didn't answer
-    FAIL_SERVER_NOT_FOUND  // worldwide: no room server, or its name couldn't be looked up
+    FAIL_SERVER_NOT_FOUND,  // worldwide: no room server, or its name couldn't be looked up
+    FAIL_OTHER_TRACKS  // the room's host has other tracks than we do (Tracks/TrackUpdate.hpp)
 };
 
 // The host binds a fixed, code-predictable game port (via the DWCi_GT2Startup rand hook)
@@ -129,9 +130,9 @@ struct ControlPacket {
     u8 version;
     u8 type;
     u16 flags;
-    u32 roomKey;  // build gate, same as ResvInfo
+    u32 roomKey;  // build gate, same as ResvInfo: since Beta 159 with the sender's track list in it (Tracks::GetRoomKey)
     u32 pid;  // sender profile id
-    u32 groupId;  // HELLO_ACK: host's DWC group id (0 if the room isn't open yet)
+    u32 groupId;  // HELLO_ACK: host's DWC group id (0 if the room isn't open yet). HELLO, and a HELLO_ACK with OTHER_TRACKS: the sender's track list (its fingerprint)
     u32 ipA;  // HELLO_ACK: guest's observed public ip
     u16 portA;  // HELLO_ACK: guest's observed public port
     u16 pad;
@@ -149,6 +150,7 @@ static const u16 CONTROL_FLAG_LATEJOIN = 64;  // HELLO: the sender knows late jo
 static const u16 CONTROL_FLAG_IN_GP = 8;  // HELLO_ACK: the room's races have started
 static const u16 CONTROL_FLAG_JOINABLE = 16;  // HELLO_ACK, with IN_GP: a race is under way, and a newcomer gets in now, to watch it. The group id comes with this alone
 static const u16 CONTROL_FLAG_NO_LATE_JOIN = 32;  // HELLO_ACK, with IN_GP: these races can't be joined halfway (a worldwide start's; Beta 109: teams, battles, KO, Online TT)
+static const u16 CONTROL_FLAG_OTHER_TRACKS = 128;  // HELLO_ACK: the guest's track list isn't the host's. Its room key isn't either: only a game that looks for this sees it
 static const u16 CONTROL_FLAGS_ROOM_PHASE = CONTROL_FLAG_IN_GP | CONTROL_FLAG_JOINABLE | CONTROL_FLAG_NO_LATE_JOIN;
 
 // DirectTransport.cpp: true for one that came from a connected player, which is none of the game's packets (Network/PacketExpansion.cpp)
@@ -315,6 +317,7 @@ class Mgr {
     void InstallSocketTap();
     void SendControl(u32 ip, u16 port, u8 type, u32 groupId = 0, u32 ipA = 0, u16 portA = 0, u16 flags = 0);
     void OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet);
+    void OnOtherTracks(u32 srcIp, u16 srcPort, const ControlPacket& packet);  // one whose room key isn't ours
     bool IsHostAddress(u32 ip) const;  // guest: whether the room's host can be at this address (a HELLO_ACK from elsewhere is nobody's)
     bool HostMayBeHome() const;  // guest: whether the host can be on our own network
 

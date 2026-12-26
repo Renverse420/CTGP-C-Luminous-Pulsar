@@ -29,6 +29,8 @@ Since Beta 112:
 - The check also reads the release's list: the window says what this pack still needs and about how long that takes (the last download's speed, kept in Speed.pul).
 - A release's files say from which beta on they are as they are (announce.ps1's Since): the pack of that beta or a newer one has them on its disc, and they aren't downloaded.
 - Longer notes (an announcement of format 2: 20 lines, shown 5 at a time) and a link, whose QR code the window shows for a beta that can't be downloaded in the game.
+
+Since Beta 159 the check also asks for the newest track update (Tracks/TrackUpdate.hpp), and the download brings it, with a newer beta or alone. Its notes come after the beta's.
 */
 namespace Pulsar {
 namespace Update {
@@ -50,6 +52,10 @@ public:
         u32 neededSize; //what this pack still needs of it: without what its disc has and what is stored already
         u32 seconds; //about how long that takes, 0: not known
         bool isInstall; //the launcher puts it into the pack's folder after the restart (UpdateInstall.hpp); else it runs on top of the pack
+        bool isTracksOnly; //there is no newer beta: name and text are the track update's, ownName is the one there is, or this beta
+        //the track update that comes with the download, "" without one; its bytes and seconds are in the ones above
+        char tracksName[nameMax + 1];
+        u32 betaNeeded; //of neededSize, without the track update's
     };
 
     //What changed in the betas between this one and the newest, newest first (djserver.py's PAST, since Beta 103): the window shows each on a page of
@@ -61,6 +67,12 @@ public:
     };
     static u32 GetOlderCount(); //that came with the news GetNews gives
     static OlderNote GetOlder(u32 index); //0: the beta just before the newest one; "" twice past the count. Good until the next check has ended
+
+    //The newest track update alone, for a player who goes online: everybody there needs the same tracks. False: this one's are the newest, or nobody has said otherwise, or
+    //this pack can't download it, or it was downloaded once and didn't start here
+    static bool IsAnswerOld(); //the last check was a while ago, or there was none: before the player goes online it is worth another question
+    static bool NeedsTracks();
+    static void GetTracksNews(News& news); //as GetNews's, for it alone, without its text
 
     enum DownloadState {
         DOWNLOAD_NONE,
@@ -88,7 +100,7 @@ public:
     static const News* GetNews(); //nullptr unless a newer beta is out and the player hasn't been told
     static void SetNewsShown();
 
-    static bool StartDownload(); //of the beta the news is about
+    static bool StartDownload(bool isTracksOnly = false); //of the beta the news is about and its track update, or of the track update alone (with the beta, if it needs that)
     static void StopDownload(); //it takes a moment: then the state is DOWNLOAD_STOPPED
     static DownloadState GetDownload(u32& done, u32& total); //bytes
     static u32 GetSecondsLeft(); //of the download that runs, from its speed so far; 0: not known yet

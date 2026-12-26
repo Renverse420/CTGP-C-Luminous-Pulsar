@@ -35,7 +35,7 @@ thread, where DWC runs: WorldwideTick is called from RKNet's loop, and the packe
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
-#include <Network/RoomKey.hpp>
+#include <Tracks/TrackUpdate.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/RKNet/USER.hpp>
@@ -109,7 +109,7 @@ void Mgr::SendWorldwideStatus(u8 flags, u8 players) {
     packet.type = WorldwidePacket::STATUS;
     packet.players = players;
     packet.flags = flags;
-    packet.roomKey = Network::HARD_CODED_ROOM_KEY;
+    packet.roomKey = Tracks::GetRoomKey();  // the server only names games with the same one: the same pack and the same tracks
     packet.pid = GetSavedProfileId();
     packet.pool = wwPool;
     packet.groupId = mc != nullptr ? mc->groupId : 0;
@@ -204,7 +204,7 @@ void Mgr::SendWorldwideRoster(bool isAlone) {
     header.players = static_cast<u8>(count);
     header.flags = (RKNet::SELECTHandler::sInstance != nullptr ? WorldwidePacket::FLAG_VOTING : 0) |
                    (Raceinfo::sInstance != nullptr ? WorldwidePacket::FLAG_RACING : 0);  // the game closes the room for votes and races
-    header.roomKey = Network::HARD_CODED_ROOM_KEY;
+    header.roomKey = Tracks::GetRoomKey();
     header.pid = GetSavedProfileId();
     header.pool = wwPool;
     header.groupId = mc != nullptr ? mc->groupId : 0;
@@ -464,7 +464,7 @@ void Mgr::WorldwideTick() {
 // The room server's answers (DirectTransport.cpp's tap hands them over)
 void Mgr::OnWorldwidePacket(u32 srcIp, u16 srcPort, const WorldwidePacket& packet) {
     if (mode != MODE_WORLDWIDE || traversalIp == 0 || srcIp != traversalIp || srcPort != traversalPort) return;  // only our server
-    if (packet.version != WORLDWIDE_VERSION || packet.roomKey != Network::HARD_CODED_ROOM_KEY || packet.pool != wwPool) return;
+    if (packet.version != WORLDWIDE_VERSION || packet.roomKey != Tracks::GetRoomKey() || packet.pool != wwPool) return;
     if (packet.type != WorldwidePacket::PUNCH && packet.token != wwToken) return;  // an earlier session's
     const u32 now = NowMs();
     traversalAnswerMs = now != 0 ? now : 1;

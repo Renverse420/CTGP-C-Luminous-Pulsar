@@ -2,6 +2,7 @@
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <UI/UI.hpp>
 #include <Update/UpdateClient.hpp>
+#include <Update/UpdateStorage.hpp>
 #include <Update/Changelog.hpp>
 #include <Update/UpdatePage.hpp>
 #include <Update/LicensePage.hpp>
@@ -38,11 +39,22 @@ void ExpLicenseSelect::OnInit() {
     this->updateButton.buttonId = 7;
     this->updateButton.SetOnClickHandler(this->onUpdateClickHandler, 0);
 
-    wchar_t ownName[Client::nameMax + 1];
+    wchar_t ownName[Client::nameMax + 32];
     const bool isKnown = Client::GetOwnName(ownName);
     Text::Info info;
     info.strings[1] = ownName;
-    if(isKnown) this->updateButton.SetMessage(BMG_UPDATE_BUTTON, &info);
+    const u32 trackRevision = Storage::GetTrackRevision();
+    if(isKnown && trackRevision != 0) { //"Beta 159, Track Update 3", in smaller letters
+        char tracks[32];
+        snprintf(tracks, sizeof(tracks), ", Track Update %d", trackRevision);
+        wchar_t* end = ownName;
+        while(*end != 0) ++end;
+        for(u32 i = 0; i < sizeof(tracks); ++i) {
+            end[i] = static_cast<u8>(tracks[i]);
+            if(tracks[i] == '\0') break;
+        }
+    }
+    if(isKnown) this->updateButton.SetMessage(trackRevision != 0 ? BMG_UPDATE_BUTTON_TRACKS : BMG_UPDATE_BUTTON, &info);
     this->updateButton.isHidden = !isKnown; //nothing to compare with the newest beta: a pack without its Version.txt
     this->updateButton.manipulator.inaccessible = !isKnown;
     this->controlManipulatorManager.distanceFunc = &ExpLicenseSelect::CalcDistance;

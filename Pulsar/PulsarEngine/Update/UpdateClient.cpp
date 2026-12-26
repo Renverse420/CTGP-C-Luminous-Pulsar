@@ -15,6 +15,7 @@
 #include <Update/UpdateStorage.hpp>
 #include <Update/UpdateInstall.hpp>
 #include <Update/UpdateClient.hpp>
+#include <Tracks/TrackUpdate.hpp>
 
 //The game's network library ("SO") and what goes with it, as in the Wii's SDK. Errors are negative. All its buffers must be in MEM2: the network
 //heap is. (Direct Join's own sockets, DirectJoin/Net/IOSSocket, need a connection that is already up)
@@ -112,6 +113,8 @@ struct Header {
     u32 zero;
 };
 size_assert(Header, 0x10);
+//Which pack's news and files the room server gives (djserver.py's PACKS), in every question's last header word: Luminous Redux's
+static const u32 serverPack = 0;
 static const u32 formatWanted = 2; //after ASK, and after PAST's number: the newest announcements this understands (format 2: djserver.py's notes)
 
 struct Announcement {
@@ -225,6 +228,8 @@ struct Work {
     SOAddress server;
     u8 pass[8];
     Root root;
+    Tracks::Root trackRoot; //of the newest track update, not checked before its list is there: the list has the key it is signed with (IsTrackList)
+    u8 trackSignature[RSANUMBYTES];
 };
 struct DownloadWork : Work {
     struct Asked {
@@ -265,8 +270,18 @@ static bool isByHand = false; //the check is the license page's: without an answ
 static CheckState stateBefore = CHECK_WAITING;
 static volatile bool isTcpRefused = false; //no connection came about: the UDP parts until the next check by hand
 
+//Which pack a question is about: the beta's, or its track updates (djserver.py's PACKS, djtracks.py)
+static u32 askedPack = serverPack;
+
 static u32 ownNumber = 0;
 static u32 newNumber = 0;
+static u32 newRevision = 0; //a newer track update than this pack's, which it can download
+static char newTracksName[Client::nameMax + 1];
+static u32 tracksNeeded = 0, tracksSize = 0, tracksSeconds = 0; //as News's neededSize, downloadSize and seconds
+static u32 tracksBeta = 0; //the oldest beta whose code can use them
+static volatile u32 downloadedRevision = 0;
+static bool isTracksDownload = false; //the files that are stored now are a track update's
+static bool wantsBeta = false, wantsTracks = false; //the download's
 static volatile u32 downloadedNumber = 0;
 static Client::News news;
 //The betas between this one and the newest, newest first: one block of the system heap, as long as their names and texts are, and none when the last check
@@ -332,13 +347,17 @@ static bool ReadOwnVersion() {
     return true;
 }
 
-static bool IsSigned(Work& work, const u8* data, u32 size) { //the signature follows the data
+static bool IsSignedBy(Work& work, const RSAPublicKey& key, const void* data, u32 size, const u8* signature) {
     SHA256Context sha;
     SHA256Init(&sha);
     SHA256Update(&sha, data, size);
     const u8* digest = SHA256Final(&sha);
-    memcpy(work.signature, data + size, RSANUMBYTES); //RSAVerify calculates in place, with whole words
-    if(RSAVerify(&updateKey, reinterpret_cast<u8*>(work.signature), digest)) return true;
+    memcpy(work.signature, signature, RSANUMBYTES); //RSAVerify calculates in place, with whole words
+    return RSAVerify(&key, reinterpret_cast<u8*>(work.signature), digest);
+}
+
+static bool IsSigned(Work& work, const u8* data, u32 size) { //the signature follows the data
+    if(IsSignedBy(work, updateKey, data, size, data + size)) return true;
     OS::Report("Pulsar: update: something that isn't signed by the pack's maker\n");
     return false;
 }
@@ -366,6 +385,7 @@ static bool Ask(Work& work, MessageType type, bool (*understand)(Work& work, con
     question.version = 1;
     question.type = type;
     question.nonce = OS::GetTick();
+    question.zero = askedPack;
     u32* values = reinterpret_cast<u32*>(work.question + sizeof(Header));
     values[0] = value;
     values[1] = value2;
@@ -465,6 +485,29 @@ static bool ReadRoot(Work& work, const Header& answer) {
     return true;
 }
 
+//The root of the newest track update, as the server says: whose it is, its list tells (IsTrackList). An answer without one: there is none yet
+static bool ReadTrackRoot(Work& work, const Header& answer) {
+    if(answer.type != MESSAGE_ROOTIS || answer.length < sizeof(work.pass)) return false;
+    work.trackRoot.magic = 0;
+    const u8* data = work.answer + sizeof(Header) + sizeof(work.pass);
+    if(answer.length == sizeof(work.pass)) return true;
+    const Tracks::Root& root = *reinterpret_cast<const Tracks::Root*>(data);
+    if(answer.length != sizeof(work.pass) + sizeof(Tracks::Root) + RSANUMBYTES || root.magic != Tracks::Root::goodMagic || root.format != 1 || root.channel != Tracks::serverChannel) return false;
+    memcpy(work.pass, work.answer + sizeof(Header), sizeof(work.pass));
+    memcpy(&work.trackRoot, &root, sizeof(Tracks::Root));
+    memcpy(work.trackSignature, data + sizeof(Tracks::Root), RSANUMBYTES);
+    work.trackRoot.name[Client::nameMax] = '\0';
+    return true;
+}
+
+//A new pass for the files that are asked for now. False: there is a newer release, or no answer
+static bool AskPass(Work& work) {
+    u8* listHash = isTracksDownload ? work.trackRoot.listHash : work.root.listHash;
+    u8 before[SHA256_DIGEST_SIZE];
+    memcpy(before, listHash, sizeof(before));
+    return Ask(work, MESSAGE_ROOT, isTracksDownload ? &ReadTrackRoot : &ReadRoot) && memcmp(before, listHash, sizeof(before)) == 0;
+}
+
 //Whether the release is the announced beta's, and newer than this pack
 static bool IsReleaseOfNewest(const Root& root) {
     return root.magic == 'LUPR' && root.number == newNumber && root.number > Storage::GetPackVersion() && root.listSize > listHeaderSize && root.listSize <= listSizeMax;
@@ -521,7 +564,12 @@ static bool IsTaken(const ListFile& file) {
     return file.kind != 2 || file.since == 0 || file.since > Storage::GetPackVersion();
 }
 
-static void GetStoredName(char* name, const u8* sha256) { snprintf(name, 16, "%02x%02x%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3], sha256[4], sha256[5]); }
+static void GetStoredName(char* name, const u8* sha256) {
+    if(isTracksDownload) {
+        Storage::GetTrackFileName(name, sha256);
+        return;
+    }
+    snprintf(name, 16, "%02x%02x%02x%02x%02x%02x", sha256[0], sha256[1], sha256[2], sha256[3], sha256[4], sha256[5]); }
 
 //How much of a file the storage has: all of it (perhaps damaged: the download checks), or the start that a download goes on from (whole chunks)
 static u32 GetStoredLength(s32 fd, u32 size) {
@@ -611,6 +659,7 @@ static Client::DownloadState DownloadUdp(DownloadWork& work, const u8* sha256, u
     question.header.version = 1;
     question.header.type = MESSAGE_GET;
     question.header.nonce = OS::GetTick();
+    question.header.zero = askedPack;
     memcpy(question.file, sha256, sizeof(question.file));
     memset(work.asked, 0, sizeof(work.asked));
 
@@ -655,9 +704,7 @@ static Client::DownloadState DownloadUdp(DownloadWork& work, const u8* sha256, u
                 //the pass is only good for an hour or two, for one address, and until the server restarts: a new one, and go on
                 if(passes == 0 || GetMs() - lastPass > 2000) { //else the question was from before the new one
                     if(++passes > 3) return Client::DOWNLOAD_NOANSWER;
-                    u8 listHash[SHA256_DIGEST_SIZE];
-                    memcpy(listHash, work.root.listHash, sizeof(listHash));
-                    if(!Ask(work, MESSAGE_ROOT, &ReadRoot) || memcmp(listHash, work.root.listHash, sizeof(listHash)) != 0) return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
+                    if(!AskPass(work)) return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
                     for(u32 i = 0; i < ringParts; ++i) if(!work.asked[i].isHere) work.asked[i].time = 0; //what was asked with the old pass
                     lastPass = GetMs();
                     break;
@@ -775,6 +822,7 @@ static Client::DownloadState DownloadTcp(DownloadWork& work, const u8* sha256, u
     question.magic = 'PULT';
     question.version = 1;
     question.type = 1;
+    question.pack = askedPack; //the room server serves a TCP question the pack it names (djserver.py's PACKS)
     memcpy(question.file, sha256, sizeof(question.file));
     question.start = transfer.done;
     const TcpAnswer& answer = *reinterpret_cast<const TcpAnswer*>(work.tcpAnswer);
@@ -1013,17 +1061,20 @@ static void MoveLast(InstallOp* ops, u32 count, const char* target) {
 
 //Whether the card has room for what is still to come and for the files that the launcher takes out of the bundles before it replaces anything. Without
 //an answer about the card: yes
-static bool HasRoom(const List& list) {
+static bool HasFree(u32 kb) {
     spaceNeededKb = spaceFreeKb = 0;
     const s32 freeKb = Storage::GetFreeKb();
-    if(freeKb < 0) return true;
-    u32 kb = GetNeeded(list, true) / 1024 + 2048;
-    for(u32 i = 0; i < list.count; ++i) if(IsTaken(list.files[i]) && IsBundle(list.files[i])) kb += list.files[i].size / 1024;
-    if(static_cast<u32>(freeKb) >= kb) return true;
+    if(freeKb < 0 || static_cast<u32>(freeKb) >= kb) return true;
     spaceNeededKb = kb;
     spaceFreeKb = freeKb;
     OS::Report("Pulsar: update: the card has %d KB free, the update takes %d KB\n", freeKb, kb);
     return false;
+}
+
+static bool HasRoom(const List& list, u32 tracksToo) {
+    u32 kb = (GetNeeded(list, true) + tracksToo) / 1024 + 2048;
+    for(u32 i = 0; i < list.count; ++i) if(IsTaken(list.files[i]) && IsBundle(list.files[i])) kb += list.files[i].size / 1024;
+    return HasFree(kb);
 }
 
 //The download's end the launcher's way: every file stored as always, then no State but the list of what the launcher is to do with them. sources: room for
@@ -1152,7 +1203,7 @@ static Client::DownloadState StoreInstall(DownloadWork& work, const List& list, 
     return Client::DOWNLOAD_DONE;
 }
 
-static Client::DownloadState Download(DownloadWork& work) {
+static Client::DownloadState DownloadBeta(DownloadWork& work) {
     if(!Ask(work, MESSAGE_ROOT, &ReadRoot) || !IsReleaseOfNewest(work.root)) return Client::DOWNLOAD_NOANSWER;
     const bool isRight = IsRightRelease(work.root);
     if(!isRight && !Storage::CanInstall()) return Client::DOWNLOAD_NOANSWER;
@@ -1171,20 +1222,264 @@ static Client::DownloadState Download(DownloadWork& work) {
     Client::DownloadState ret = GetFile(work, work.root.listHash, listSize, reinterpret_cast<u8*>(list), -1, transfer);
     downloadDone = downloadMoved = movedTcp = movedUdp = 0; //the list doesn't count
     downloadStart = GetMs();
+    const u32 tracksToo = downloadTotal > news.betaNeeded ? downloadTotal - news.betaNeeded : 0; //the track update's bytes, which come after this
     if(ret == Client::DOWNLOAD_DONE) {
         isInstall = IsList(*list, listSize, work.root.number) && CanInstallFrom(*list);
         if(!IsList(*list, listSize, work.root.number) || (!isInstall && !isRight)) ret = Client::DOWNLOAD_NOANSWER;
         else {
-            downloadTotal = GetNeeded(*list, true); //what comes over the network: as the window said before (Measure)
-            if(isInstall && !HasRoom(*list)) ret = Client::DOWNLOAD_NOSPACE;
+            downloadTotal = GetNeeded(*list, true) + tracksToo; //what comes over the network: as the window said before (Measure)
+            if(isInstall && !HasRoom(*list, tracksToo)) ret = Client::DOWNLOAD_NOSPACE;
             else ret = isInstall ? StoreInstall(work, *list, sources) : StoreFiles(work, *list, *state);
         }
     }
-    if(ret == Client::DOWNLOAD_DONE) NoteSpeed();
+    if(ret == Client::DOWNLOAD_DONE && !wantsTracks) NoteSpeed();
     CloseTcp(work);
     RKNetSOFree(0, ring, bufferSize);
     ring = nullptr;
     return ret;
+}
+
+//---------------- a track update (Tracks/TrackUpdate.hpp) ----------------
+
+//Whether the list is the root's, and both are from a project manager of the pack: the certificate in it is signed with the pack's own key, the root with the certificate's.
+//And whether it only has what a track update may have: a wrong one must not get any further than this
+static bool IsTrackList(Work& work, const Tracks::List& list, u32 size) {
+    const Tracks::Root& root = work.trackRoot;
+    const Tracks::Certificate& certificate = list.certificate;
+    if(size < Tracks::listHeaderSize || list.magic != Tracks::List::goodMagic || list.format != 1 || list.revision != root.revision || list.channel != Tracks::serverChannel
+        || list.certificateSize != sizeof(Tracks::Certificate) || list.fileCount == 0 || list.fileCount > Tracks::maxFiles || list.notesSize > 0x10000
+        || size != Tracks::listHeaderSize + list.fileCount * sizeof(Tracks::ListFile) + list.notesSize) return false;
+    if(certificate.magic != Tracks::Certificate::goodMagic || certificate.format != 1 || certificate.channel != Tracks::serverChannel || (certificate.rights & 1) == 0
+        || !IsSignedBy(work, updateKey, &certificate, Tracks::certificateSigned, certificate.signature)
+        || !IsSignedBy(work, certificate.key, &root, sizeof(Tracks::Root), work.trackSignature)) {
+        OS::Report("Pulsar: tracks: an update that isn't signed by one of the pack's project managers\n");
+        return false;
+    }
+    for(u32 i = 0; i < list.fileCount; ++i) {
+        const Tracks::ListFile& file = list.files[i];
+        if((file.kind != 1 && file.kind != 2) || file.size > 64 * 1024 * 1024 || (file.kind == 2 && file.size != 0) || !Tracks::IsTrackPath(file.path, sizeof(file.path))) return false;
+    }
+    return true;
+}
+
+//(What is gone: always. A zip that was unpacked over an older pack leaves the ghosts and songs of tracks that are no longer there)
+static bool IsTrackFileTaken(const Tracks::ListFile& file) { return file.kind == 2 || file.since > Storage::GetPackRevision(); }
+
+//The newest track update's root and list, checked: the list in a block of the network's heap (listSize bytes, up to the next 0x20), or nullptr
+static Tracks::List* GetTrackList(DownloadWork& work, bool& hasAnswered) {
+    hasAnswered = false;
+    if(!Ask(work, MESSAGE_ROOT, &ReadTrackRoot)) return nullptr;
+    const Tracks::Root& root = work.trackRoot;
+    if(root.magic == 0 || root.revision <= Storage::GetTrackRevision()) {
+        hasAnswered = true;
+        OS::Report("Pulsar: tracks: the newest is %d, this is %d\n", root.magic == 0 ? 0 : root.revision, Storage::GetTrackRevision());
+        return nullptr;
+    }
+    if(root.listSize < Tracks::listHeaderSize || root.listSize > Tracks::listSizeMax) return nullptr;
+    const u32 bufferSize = nw4r::ut::RoundUp(root.listSize, 0x20);
+    Tracks::List* list = static_cast<Tracks::List*>(RKNetSOAlloc(0, bufferSize));
+    if(list == nullptr) return nullptr;
+    Transfer transfer;
+    SHA256Init(&transfer.sha);
+    transfer.done = 0;
+    if(GetFile(work, root.listHash, root.listSize, reinterpret_cast<u8*>(list), -1, transfer) == Client::DOWNLOAD_DONE && IsTrackList(work, *list, root.listSize)) {
+        hasAnswered = true;
+        return list;
+    }
+    RKNetSOFree(0, list, bufferSize);
+    return nullptr;
+}
+
+static void FreeTrackList(const Work& work, Tracks::List* list) { RKNetSOFree(0, list, nw4r::ut::RoundUp(work.trackRoot.listSize, 0x20)); }
+
+//Whether this pack can have it: its folder's tracks are new enough to put it on, and so is the code, or the beta that comes with it
+static bool CanUseTracks(const Tracks::Root& root, u32 beta) {
+    if(Storage::GetPackRevision() >= root.oldest && beta >= root.oldestBeta) return true;
+    OS::Report("Pulsar: tracks: revision %d needs a pack with revision %d and beta %d\n", root.revision, root.oldest, root.oldestBeta);
+    return false;
+}
+
+static Client::DownloadState StoreTracks(DownloadWork& work, const Tracks::List& list) {
+    u32 count = 0;
+    for(u32 i = 0; i < list.fileCount; ++i) count += IsTrackFileTaken(list.files[i]);
+    const u32 size = Tracks::GetStateSize(count);
+    Tracks::State* state = static_cast<Tracks::State*>(RKNetSOAlloc(0, size));
+    if(state == nullptr) return Client::DOWNLOAD_NOSPACE;
+    memset(state, 0, size);
+    state->magic = Tracks::State::goodMagic;
+    state->version = 1;
+    state->fileCount = static_cast<u16>(count);
+    state->revision = work.trackRoot.revision;
+    state->base = Storage::GetPackRevision();
+    state->fingerprint = work.trackRoot.fingerprint;
+    state->oldestBeta = work.trackRoot.oldestBeta;
+    memcpy(state->name, work.trackRoot.name, sizeof(state->name));
+    for(u32 i = 0, made = 0; i < list.fileCount; ++i) {
+        const Tracks::ListFile& file = list.files[i];
+        if(!IsTrackFileTaken(file)) continue;
+        Tracks::StoredFile& stored = state->files[made++];
+        memcpy(stored.name, file.sha256, sizeof(stored.name));
+        stored.flags = file.kind == 2 || file.size == 0 ? 1 : 0; //an empty file is a place without a track
+        stored.size = file.size;
+        memcpy(stored.path, file.path, sizeof(stored.path));
+    }
+    NET::SHA1Context sha1;
+    NET::SHA1Init(&sha1);
+    NET::SHA1Update(&sha1, reinterpret_cast<const u8*>(state) + Tracks::stateHashStart, size - Tracks::stateHashStart);
+    NET::SHA1GetDigest(&sha1, state->sha1);
+
+    Client::DownloadState ret = Client::DOWNLOAD_NOSPACE;
+    if(Storage::NoteTracks(*state)) {
+        ret = Client::DOWNLOAD_DONE;
+        for(u32 i = 0; i < list.fileCount && ret == Client::DOWNLOAD_DONE; ++i) {
+            const Tracks::ListFile& file = list.files[i];
+            if(!IsTrackFileTaken(file) || file.kind == 2 || file.size == 0) continue;
+            if(Storage::IsTrackFileInUse(file.sha256, file.size)) continue; //hashed when it came: again each time, that would be minutes on an SD card once there are hundreds of MB
+            ListFile wanted; //as a beta's list has it
+            memset(&wanted, 0, sizeof(ListFile));
+            wanted.kind = 2;
+            wanted.size = file.size;
+            memcpy(wanted.sha256, file.sha256, sizeof(wanted.sha256));
+            StoredFile stored;
+            ret = StoreFile(work, wanted, stored);
+        }
+    }
+    if(ret == Client::DOWNLOAD_DONE) {
+        void* check = RKNetSOAlloc(0, size);
+        if(check == nullptr || !Storage::UseTracks(*state, check)) ret = Client::DOWNLOAD_NOSPACE;
+        else {
+            downloadedRevision = state->revision;
+            OS::Report("Pulsar: tracks: %s is ready for the next start\n", state->name);
+        }
+        if(check != nullptr) RKNetSOFree(0, check, size);
+    }
+    RKNetSOFree(0, state, size);
+    return ret;
+}
+
+//The same data under another name before it, a song of two arenas for one: it is downloaded and stored once
+static bool IsTrackFileTwice(const Tracks::List& list, u32 idx) {
+    const Tracks::ListFile& file = list.files[idx];
+    const u32 start = *reinterpret_cast<const u32*>(file.sha256);
+    for(u32 i = 0; i < idx; ++i) {
+        const Tracks::ListFile& other = list.files[i];
+        if(*reinterpret_cast<const u32*>(other.sha256) == start && other.kind != 2 && IsTrackFileTaken(other) && memcmp(other.sha256, file.sha256, SHA256_DIGEST_SIZE) == 0) return true;
+    }
+    return false;
+}
+
+static u32 GetTracksNeeded(const Tracks::List& list, bool withoutStored) {
+    u32 needed = 0;
+    for(u32 i = 0; i < list.fileCount; ++i) {
+        const Tracks::ListFile& file = list.files[i];
+        if(!IsTrackFileTaken(file) || file.kind == 2 || IsTrackFileTwice(list, i)) continue;
+        needed += file.size;
+        if(!withoutStored) continue;
+        char name[16];
+        GetStoredName(name, file.sha256);
+        needed -= GetStoredLength(name, file.size);
+    }
+    return needed;
+}
+
+static Client::DownloadState DownloadTracks(DownloadWork& work) {
+    if(!Storage::MakeTracksFolder()) return Client::DOWNLOAD_NOSPACE;
+    Storage::MakeFolder(); //the restart's note and the speed's are in the other one (Restart, NoteSpeed), which a beta's download makes
+    bool hasAnswered;
+    Tracks::List* list = GetTrackList(work, hasAnswered);
+    if(list == nullptr) return isStopAsked ? Client::DOWNLOAD_STOPPED : Client::DOWNLOAD_NOANSWER;
+    if(!CanUseTracks(work.trackRoot, downloadedNumber > ownNumber ? downloadedNumber : ownNumber)) { //the beta that starts next: a newer track update than the check's can need another
+        FreeTrackList(work, list);
+        CloseTcp(work);
+        return Client::DOWNLOAD_NOANSWER;
+    }
+    Client::DownloadState ret = Client::DOWNLOAD_NOSPACE;
+    ring = static_cast<u8*>(RKNetSOAlloc(0, ringParts * partSize));
+    if(ring != nullptr) {
+        if(!wantsBeta) {
+            downloadDone = downloadMoved = movedTcp = movedUdp = 0; //the list doesn't count
+            downloadStart = GetMs();
+            downloadTotal = 0;
+        }
+        const u32 needed = GetTracksNeeded(*list, true);
+        downloadTotal = (wantsBeta ? downloadDone : 0) + needed;
+        if(HasFree(needed / 1024 + 1024)) ret = StoreTracks(work, *list);
+        RKNetSOFree(0, ring, ringParts * partSize);
+        ring = nullptr;
+    }
+    FreeTrackList(work, list);
+    if(ret == Client::DOWNLOAD_DONE) NoteSpeed();
+    CloseTcp(work);
+    return ret;
+}
+
+//The newer beta, the newer tracks, or one after the other: the game only starts again once
+static Client::DownloadState Download(DownloadWork& work) {
+    Client::DownloadState ret = Client::DOWNLOAD_DONE;
+    if(wantsBeta && downloadedNumber != newNumber) ret = DownloadBeta(work);
+    if(ret != Client::DOWNLOAD_DONE || !wantsTracks) return ret;
+    askedPack = Tracks::serverChannel;
+    isTracksDownload = true;
+    ret = DownloadTracks(work);
+    askedPack = serverPack;
+    isTracksDownload = false;
+    return ret;
+}
+
+//The newest track update: what this pack still needs of it, and its notes, the newest first. beta: this one, or the one that the player can download with it. notes: where its
+//notes go
+enum TrackNotes {
+    TRACKNOTES_FIRST, //the news is about the tracks alone
+    TRACKNOTES_BEHIND, //behind those of the beta that is downloaded with them
+    TRACKNOTES_NONE //the news is a beta that this pack can't download: the window only says that it is out. The tracks come when the player goes online (NeedsTracks)
+};
+static void CheckTracks(DownloadWork& work, u32 beta, TrackNotes notes) {
+    askedPack = Tracks::serverChannel;
+    isTracksDownload = true;
+    bool hasAnswered;
+    Tracks::List* list = GetTrackList(work, hasAnswered);
+    if(hasAnswered) hasAnswer = true;
+    if(list != nullptr) {
+        const Tracks::Root& root = work.trackRoot;
+        if(CanUseTracks(root, beta)) {
+            newRevision = root.revision;
+            tracksBeta = root.oldestBeta;
+            memcpy(newTracksName, root.name, sizeof(newTracksName));
+            newTracksName[Client::nameMax] = '\0';
+            tracksSize = GetTracksNeeded(*list, false);
+            tracksNeeded = GetTracksNeeded(*list, true);
+            tracksSeconds = GuessSeconds(tracksNeeded, work.tcp >= 0);
+            if(tracksNeeded == 0) tracksNeeded = 1; //all there already, from a download that was stopped at its end
+            if(tracksSize == 0) tracksSize = 1;
+            OS::Report("Pulsar: tracks: the newest is %d, this is %d: %d KB to download\n", root.revision, Storage::GetTrackRevision(), tracksNeeded / 1024);
+            const u8* at = reinterpret_cast<const u8*>(&list->files[list->fileCount]);
+            const u8* end = at + list->notesSize;
+            bool isFirst = notes == TRACKNOTES_FIRST;
+            while(notes != TRACKNOTES_NONE && at + sizeof(Tracks::Note) <= end) {
+                const Tracks::Note& note = *reinterpret_cast<const Tracks::Note*>(at);
+                const char* name = reinterpret_cast<const char*>(at + sizeof(Tracks::Note));
+                at += sizeof(Tracks::Note) + ((note.nameLength + note.textLength + 3) & ~3);
+                if(at > end || note.nameLength > Client::nameMax || note.textLength > Client::longTextMax || note.revision <= Storage::GetTrackRevision()) break;
+                char* toName = news.name;
+                char* toText = news.text;
+                if(!isFirst) {
+                    if(work.olderCount >= Client::maxOlder) break;
+                    DownloadWork::Note& older = work.older[work.olderCount++];
+                    toName = older.name;
+                    toText = older.text;
+                }
+                isFirst = false;
+                memcpy(toName, name, note.nameLength);
+                toName[note.nameLength] = '\0';
+                memcpy(toText, name + note.nameLength, note.textLength);
+                toText[note.textLength] = '\0';
+            }
+        }
+        FreeTrackList(work, list);
+    }
+    CloseTcp(work);
+    askedPack = serverPack;
+    isTracksDownload = false;
 }
 
 //What this pack still needs of the release and about how long that takes, from its list (TCP if it can, which says which way the download goes). isRight:
@@ -1211,12 +1506,48 @@ static void Measure(DownloadWork& work, bool isRight) {
     RKNetSOFree(0, list, bufferSize);
 }
 
+//Where the game can't download any (the native PC version, whose launcher brings them before it starts the game): only whether there are newer tracks, for the window that comes
+//before the player goes online (UpdatePage::OpenBeforeOnline)
+static void NoteTracksElsewhere(DownloadWork& work) {
+    askedPack = Tracks::serverChannel;
+    if(Ask(work, MESSAGE_ROOT, &ReadTrackRoot) && work.trackRoot.magic != 0 && work.trackRoot.revision > Storage::GetTrackRevision()) {
+        newRevision = work.trackRoot.revision;
+        tracksBeta = 0;
+        snprintf(newTracksName, sizeof(newTracksName), "Track Update %d", newRevision);
+        tracksSize = tracksNeeded = 0;
+        OS::Report("Pulsar: tracks: the newest is %d, this is %d, and the game can't download it itself\n", newRevision, Storage::GetTrackRevision());
+    }
+    askedPack = serverPack;
+}
+
+static void AddTracksToNews() {
+    strcpy(news.tracksName, newTracksName);
+    news.downloadSize += tracksSize;
+    news.neededSize += tracksNeeded;
+    news.seconds += tracksSeconds;
+}
+
 static void Check(DownloadWork& work) {
     if(!Ask(work, MESSAGE_ASK, &ReadNews, 6000, 1, formatWanted)) return;
     hasAnswer = true;
-    if(newNumber == 0) return;
-    news.downloadSize = news.neededSize = news.seconds = 0;
+    news.downloadSize = news.neededSize = news.seconds = news.betaNeeded = 0;
     news.isInstall = false;
+    news.isTracksOnly = false;
+    news.tracksName[0] = '\0';
+    if(newNumber == 0) {
+        if(!Storage::IsPossible()) {
+            NoteTracksElsewhere(work);
+            return;
+        }
+        CheckTracks(work, ownNumber, TRACKNOTES_FIRST);
+        if(newRevision == 0) return;
+        news.isTracksOnly = true;
+        news.link[0] = '\0';
+        AddTracksToNews();
+        if(!isStopAsked) hasNews = true;
+        else hasAnswer = false; //again when the player is back
+        return;
+    }
     if(Storage::IsPossible() && Ask(work, MESSAGE_ROOT, &ReadRoot) && IsReleaseOfNewest(work.root)) {
         const bool isRight = IsRightRelease(work.root);
         if(isRight) news.downloadSize = news.neededSize = work.root.bytes[GetRegionIndex()];
@@ -1225,11 +1556,18 @@ static void Check(DownloadWork& work) {
     //what changed in the betas in between, newest first, 20 questions at most (not every beta is announced). A server from before PAST doesn't answer
     //the first one: then a second (one question, no second try: a lost answer is a page less), and no more. In Dolphin that second is several
     //(its network waits in real time), a reason to have the server answer PAST
-    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && work.olderCount < Client::maxOlder && asked < 20 && !isStopAsked; --number, ++asked) {
+    for(u32 number = newNumber - 1, asked = 0; number > ownNumber && work.olderCount < Client::maxOlder - 3 && asked < 20 && !isStopAsked; --number, ++asked) { //(3: a track update's)
         askedNumber = number;
         if(!Ask(work, MESSAGE_PAST, &ReadPast, 1000, 2, number, formatWanted)) break;
     }
     if(work.olderCount != 0) OS::Report("Pulsar: update: what changed in %d betas before it\n", work.olderCount);
+    news.betaNeeded = news.neededSize;
+    if(!Storage::IsPossible() && !isStopAsked) NoteTracksElsewhere(work);
+    else if(!isStopAsked) {
+        const bool isDownloadable = news.downloadSize != 0;
+        CheckTracks(work, isDownloadable ? newNumber : ownNumber, isDownloadable ? TRACKNOTES_BEHIND : TRACKNOTES_NONE);
+        if(newRevision != 0 && isDownloadable) AddTracksToNews(); //(else the player gets it by itself, before going online: NeedsTracks)
+    }
     if(!isStopAsked) hasNews = true;
     else hasAnswer = false; //again when the player is back
 }
@@ -1281,7 +1619,10 @@ static void* Run(void* arg) {
     Work& work = *static_cast<Work*>(arg);
     work.tcp = -1;
     static_cast<DownloadWork&>(work).olderCount = 0;
-    if(job == JOB_CHECK) Storage::LogStart(ownNumber);
+    if(job == JOB_CHECK) {
+        Storage::LogStart(ownNumber);
+        Storage::CleanUpTracks(isStopAsked);
+    }
     const char* host;
     u16 port;
     if(DirectJoin::GetTraversalServer(host, port)) {
@@ -1306,6 +1647,8 @@ static void* Run(void* arg) {
     isFinished = true;
     return nullptr;
 }
+
+static void NoteCheckEnd();
 
 //The notes of the betas in between that an answered check brought, out of its work memory into a block of their size; without any, the block of the check
 //before goes. Main thread only: the system heap is not safe on two threads
@@ -1352,6 +1695,7 @@ static void Collect(bool isMainThread) {
         else hasAnswer = hasNews = false;
     }
     RKNetSOFree(0, ended, workSize);
+    if(job == JOB_CHECK) NoteCheckEnd();
     if(job == JOB_CHECK) checkState = hasAnswer ? CHECK_OVER : isByHand ? stateBefore : isStopAsked ? CHECK_WAITING : CHECK_OVER;
     job = JOB_NONE;
 }
@@ -1401,6 +1745,7 @@ bool Client::StartCheck() {
     hasAnswer = false;
     hasNews = false;
     newNumber = 0;
+    newRevision = 0;
     isTcpRefused = false; //perhaps the server has the port by now
     if(!StartThread(JOB_CHECK, sizeof(DownloadWork))) return false;
     stateBefore = checkState;
@@ -1409,9 +1754,39 @@ bool Client::StartCheck() {
     return true;
 }
 
-Client::Answer Client::GetAnswer() { return !hasAnswer ? ANSWER_NONE : newNumber == 0 ? ANSWER_NEWEST : ANSWER_NEWER; }
+Client::Answer Client::GetAnswer() { return !hasAnswer ? ANSWER_NONE : newNumber == 0 && newRevision == 0 ? ANSWER_NEWEST : ANSWER_NEWER; }
 
-bool Client::IsDownloaded() { return downloadState == DOWNLOAD_DONE && newNumber != 0 && downloadedNumber == newNumber; }
+bool Client::IsDownloaded() {
+    if(downloadState != DOWNLOAD_DONE || (newNumber == 0 && newRevision == 0)) return false;
+    return (newNumber == 0 || downloadedNumber == newNumber) && (newRevision == 0 || downloadedRevision == newRevision);
+}
+
+static u32 lastCheckMs = 0; //when the last check ended, with an answer or without; 0: none yet
+static void NoteCheckEnd() {
+    lastCheckMs = GetMs();
+    if(lastCheckMs == 0) lastCheckMs = 1;
+}
+bool Client::IsAnswerOld() { return lastCheckMs != 0 && GetMs() - lastCheckMs > 10 * 60 * 1000; }
+
+bool Client::NeedsTracks() { return newRevision != 0 && newRevision != Storage::GetFailedRevision() && job == JOB_NONE; }
+
+//The newest tracks need the newer beta's code: then both are downloaded, also when the player only wants to go online. (The check only takes such tracks if this pack can download
+//that beta: CheckTracks)
+static bool AreTracksForNewerBeta() { return newRevision != 0 && newNumber != 0 && tracksBeta > ownNumber; }
+
+void Client::GetTracksNews(News& to) {
+    memset(&to, 0, sizeof(News));
+    strcpy(to.name, newTracksName);
+    strcpy(to.tracksName, newTracksName);
+    strcpy(to.ownName, news.ownName);
+    to.isTracksOnly = true;
+    const bool isWithBeta = AreTracksForNewerBeta();
+    if(isWithBeta) to.isInstall = news.isInstall;
+    if(downloadedRevision == newRevision && (!isWithBeta || downloadedNumber == newNumber)) return; //it is there already, and only has to be started
+    to.downloadSize = isWithBeta ? news.downloadSize : tracksSize;
+    to.neededSize = isWithBeta ? news.neededSize : tracksNeeded;
+    to.seconds = isWithBeta ? news.seconds : tracksSeconds;
+}
 
 void Client::Stop() {
     if(work == nullptr) return;
@@ -1441,10 +1816,12 @@ Client::OlderNote Client::GetOlder(u32 index) {
     return none;
 }
 
-bool Client::StartDownload() {
+bool Client::StartDownload(bool isTracksOnly) {
     downloadDone = downloadMoved = 0;
     spaceNeededKb = spaceFreeKb = 0;
-    downloadTotal = news.neededSize != 0 ? news.neededSize : news.downloadSize;
+    wantsBeta = isTracksOnly ? AreTracksForNewerBeta() : !news.isTracksOnly;
+    wantsTracks = isTracksOnly || news.tracksName[0] != '\0';
+    downloadTotal = isTracksOnly && !wantsBeta ? tracksNeeded : news.neededSize != 0 ? news.neededSize : news.downloadSize;
     downloadStart = GetMs();
     downloadState = DOWNLOAD_RUNNING;
     if(StartThread(JOB_DOWNLOAD, sizeof(DownloadWork))) return true;

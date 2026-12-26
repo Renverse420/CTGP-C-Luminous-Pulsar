@@ -3,6 +3,7 @@
 #include <kamek.hpp>
 #include <core/rvl/ipc/ipc.hpp>
 #include <Update/UpdateState.hpp>
+#include <Tracks/TrackUpdate.hpp>
 
 /*
 The folder of the update the game downloads for itself, and the update in use (UpdateState.hpp has the whole picture).
@@ -14,6 +15,9 @@ Since Beta 102 an update can also have files the disc doesn't (a new track, ghos
 path, through DVD::ConvertPathToEntryNum (IO/MyStuff.cpp asks FindPath), with entry numbers that only this knows, which DVD::FastOpen's start then opens.
 The small files come in one bundle file (announce.ps1 makes it), so that a batch of ghosts doesn't use up the 30 files of an update (UpdateState.hpp). Since Beta 112 an update can
 have several bundles, any file under /~update/, also with big files: those that each beta brought, so that an update can have many more files than 30.
+
+Since Beta 159 a track update (Tracks/TrackUpdate.hpp) is served the same way, on top of both: its files go over a downloaded beta's and the pack's. They are in a folder of
+their own, which the names here that begin with '@' mean.
 */
 namespace Pulsar {
 namespace Update {
@@ -73,6 +77,20 @@ public:
     static bool WriteInstall(const void* list, u32 size); //the finished list: the launcher takes it at the next start
     static u32 GetInstallResult(char* name, u32 nameSize); //what the launcher said about the last install (an InstallResult, 0: nothing) and the beta's name
     static void ForgetInstallResult(); //said once
+
+    //---- the track update in use (Tracks/TrackUpdate.hpp)
+    static u32 GetPackRevision(); //the one whose tracks are in the pack's folder, 0: none
+    static u32 GetTrackRevision(); //the one that is played: the downloaded one's, or the pack's
+    static u32 GetTrackFingerprint(); //of the tracks that are played, 0: the ones from before all track updates
+    static const char* GetFailedTracks(); //the name of a downloaded one that didn't start or is damaged, so that the tracks from before it are played; nullptr: none
+    static bool MakeTracksFolder();
+    static bool IsTrackFileInUse(const u8* sha256, u32 size); //the track update in use has this file: it is whole, or was when it came
+    static bool NoteTracks(const Tracks::State& state); //before the first of its files is downloaded: which ones they are, so that they can go again if this never ends
+    static bool UseTracks(const Tracks::State& state, void* buffer); //its files are all there: from the next start on. buffer: room for as much as the state
+    static bool ForgetTracks(); //the ones that GetFailedTracks says. True: they run, but a file of them is lost, and the next check offers them again
+    static u32 GetFailedRevision(); //one that was downloaded and didn't start on this console, 0: none. It is offered again, but nobody needs it for going online
+    static void CleanUpTracks(const volatile bool& isStopped); //the files that no track update needs any more; once a start, on the check's thread. isStopped: the player goes online
+    static void GetTrackFileName(char* to, const u8* sha256); //16 characters: a track update's file in the folder
 
     static void Forget(); //the update that didn't start
     static void SetMainMenuReached(); //the update in use is good (Reached)

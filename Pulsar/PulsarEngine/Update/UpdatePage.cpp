@@ -25,6 +25,9 @@ using namespace UI;
 
 bool UpdatePage::isNoStartTold = false;
 bool UpdatePage::isInstallNoteTold = false;
+bool UpdatePage::isTracksNoteTold = false;
+bool UpdatePage::isOnlineWanted = false;
+bool UpdatePage::isGoingOnline = false;
 bool UpdatePage::isCheckWanted = false;
 bool UpdatePage::isChangelogWanted = false;
 bool UpdatePage::isMyStuffWanted = false;
@@ -119,9 +122,33 @@ static void FormatKb(char* to, u32 size, u32 kb) { //"687 KB", "1.4 MB", "2.5 GB
 void UpdatePage::OnMainMenuUpdate(Page& mainMenu) {
     Storage::SetMainMenuReached();
     Client::CheckOnce();
-    const bool hasToTell = Client::GetNews() != nullptr || (HasFailedStart() && !isNoStartTold) || (Storage::GetInstallResult(nullptr, 0) != INSTALL_RESULT_NONE && !isInstallNoteTold);
+    const bool hasNews = Client::GetNews() != nullptr && !Client::IsDownloaded(); //what the window before going online has downloaded already isn't offered once more
+    const bool hasToTell = hasNews || (HasFailedStart() && !isNoStartTold) || (Storage::GetFailedTracks() != nullptr && !isTracksNoteTold) || (Storage::GetInstallResult(nullptr, 0) != INSTALL_RESULT_NONE && !isInstallNoteTold);
     if(!hasToTell || mainMenu.currentState != STATE_ACTIVE || mainMenu.updateState || mainMenu.curStateDuration < 30 || !ExpSection::IsTopLayer(mainMenu)) return;
     if(ExpSection::GetSection()->GetPulPage<UpdatePage>() != nullptr) mainMenu.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
+}
+
+//There are new tracks, but the game can't download them itself (the native PC version), or it tried and that didn't work: said once, then the player may go online without them,
+//among those who don't have them either
+static bool mayPlayWithout = false;
+static bool isCheckTooSlow = false; //the window has waited for the check as long as it does: the click that goes on after it doesn't wait again
+
+bool UpdatePage::OpenBeforeOnline(Page& mainMenu) {
+    isGoingOnline = false;
+    const bool isTooSlow = isCheckTooSlow;
+    isCheckTooSlow = false;
+    if(ExpSection::GetSection()->GetPulPage<UpdatePage>() == nullptr) return false;
+    if(!Client::IsBusy() && Client::IsAnswerOld()) Client::StartCheck();
+    if(Client::IsBusy() ? isTooSlow : !Client::NeedsTracks() || mayPlayWithout) return false; //(too slow: the game's network stops the check, Client::Stop)
+    isOnlineWanted = true;
+    mainMenu.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
+    return true;
+}
+
+bool UpdatePage::TakeOnlineAnswer() {
+    const bool isGoing = isGoingOnline;
+    isGoingOnline = false;
+    return isGoing;
 }
 
 bool UpdatePage::CanOpenMyStuffRestart() {
@@ -154,7 +181,7 @@ void UpdatePage::OpenChangelog(Page& page) {
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-UpdatePage::UpdatePage() : view(VIEW_NEWS), changelogFrom(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false),
+UpdatePage::UpdatePage() : view(VIEW_NEWS), changelogFrom(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false), isOnline(false),
     isChangelog(false), hasChangelog(false), isRestartWanted(false), isLeaving(false), hasQRPane(false), hasBar(false), qrTexture(nullptr), qrTextureSize(0), windowY(0.0f) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
@@ -375,11 +402,15 @@ void UpdatePage::OnActivate() {
     isMyStuffWanted = false;
     this->isChangelog = isChangelogWanted;
     isChangelogWanted = false;
+    this->isOnline = isOnlineWanted;
+    isOnlineWanted = false;
     this->manipulatorManager.Activate(1, 1, false);
     if(this->isMyStuff) this->ShowReady();
+    else if(this->isOnline) this->ShowOnline();
     else if(this->isChangelog) this->Show(VIEW_CHANGELOG);
     else if(HasFailedStart() && !isNoStartTold) this->Show(VIEW_NOSTART);
     else if(Storage::GetInstallResult(nullptr, 0) != INSTALL_RESULT_NONE && !isInstallNoteTold) this->Show(VIEW_INSTALLNOTE);
+    else if(Storage::GetFailedTracks() != nullptr && !isTracksNoteTold) this->Show(VIEW_TRACKSNOSTART);
     else if(this->isCheck) this->StartCheck();
     else this->Show(VIEW_NEWS);
 }
@@ -416,6 +447,23 @@ void UpdatePage::SetButtons(u32 firstBmg, u32 secondBmg, const Text::Info* info)
 static Client::News shown; //what the window was opened with: GetNews only has it until it is marked as shown
 static u32 shownOlderCount = 0; //and of the betas before it that the player missed: their notes are the client's (Client::GetOlder), which keeps them until
 //the next check has ended; no check runs while the window shows them
+
+//What the player has: this beta, or its track update when the news is about tracks alone; for a check (isBoth) one under the other
+static const u32 ownNameMax = Client::nameMax + 32;
+static void WidenOwnName(wchar_t* to, bool isBoth) {
+    const u32 revision = Storage::GetTrackRevision();
+    char tracks[32];
+    tracks[0] = '\0';
+    if(revision != 0) snprintf(tracks, sizeof(tracks), "%sTrack Update %d", isBoth ? "\nand " : "", revision);
+    if(!isBoth && shown.isTracksOnly && revision != 0) {
+        Widen(to, tracks);
+        return;
+    }
+    Client::GetOwnName(to);
+    if(!isBoth) return;
+    while(*to != 0) ++to;
+    Widen(to, tracks);
+}
 
 //The news' pages: each beta's notes, the newest beta's first, in pages of Client::pageLines lines (since Beta 112 a beta can have several)
 static const char* GetNotes(u32 beta) { return beta == 0 ? shown.text : Client::GetOlder(beta - 1).text; }
@@ -479,7 +527,7 @@ void UpdatePage::SetPageButtons(PageButtonPlaces places) {
 }
 
 void UpdatePage::ShowNotes() {
-    wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[40], pageName[Client::nameMax + 1];
+    wchar_t name[Client::nameMax + 1], ownName[ownNameMax], text[Client::textMax + 1], size[40], pageName[Client::nameMax + 1];
     Text::Info info;
     info.strings[0] = name;
     info.strings[1] = ownName;
@@ -487,7 +535,7 @@ void UpdatePage::ShowNotes() {
     info.strings[3] = size;
     info.strings[4] = pageName;
     Widen(name, shown.name);
-    Client::GetOwnName(ownName);
+    WidenOwnName(ownName, false);
     WidenDownload(size);
     const u32 pages = CountPages();
     if(pages <= 1) {
@@ -647,7 +695,7 @@ void UpdatePage::Show(View view) {
     if(view != VIEW_PROGRESS) this->HideBar();
     this->view = view;
     this->viewFrames = 0;
-    wchar_t name[Client::nameMax + 1], ownName[Client::nameMax + 1], text[Client::textMax + 1], size[40];
+    wchar_t name[Client::nameMax + 1], ownName[ownNameMax], text[Client::textMax + 1], size[40];
     wchar_t link[Client::linkMax + Client::linkMax / (linkLineMax / 2) + 1];
     Text::Info info;
     info.strings[0] = name;
@@ -656,7 +704,7 @@ void UpdatePage::Show(View view) {
     info.strings[3] = size;
     info.strings[5] = link;
     const Client::News* news = Client::GetNews();
-    if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr && !this->isMyStuff) {
+    if((view == VIEW_NEWS || view == VIEW_DONE || view == VIEW_RESTART) && news != nullptr && !this->isMyStuff && !this->isOnline) {
         shown = *news;
         shownOlderCount = Client::GetOlderCount();
         this->notePage = 0;
@@ -665,7 +713,7 @@ void UpdatePage::Show(View view) {
     this->SetPageButtons(view == VIEW_NEWS && CountPages() > 1 ? PAGEBUTTONS_SIDES : PAGEBUTTONS_NONE);
     const bool hasList = this->HasChangelogButton();
     Widen(name, shown.name);
-    Client::GetOwnName(ownName);
+    WidenOwnName(ownName, view == VIEW_CHECKING || view == VIEW_NEWEST || view == VIEW_NOCHECK);
     WidenPage(text, shown.text, 0, Client::textMax);
     WidenDownload(size);
     WidenLink(link, shown.link);
@@ -683,6 +731,26 @@ void UpdatePage::Show(View view) {
             this->SetButtons(BMG_UPDATE_OK, 0, &info);
             break;
         }
+        case VIEW_TRACKSNOSTART: {
+            isTracksNoteTold = true;
+            char failed[Client::nameMax + 1];
+            strncpy(failed, Storage::GetFailedTracks(), Client::nameMax);
+            failed[Client::nameMax] = '\0';
+            Widen(name, failed);
+            if(Storage::ForgetTracks()) Client::StartCheck(); //said once. A file of the ones in use is lost: the check offers them again. (With ones that don't start the player isn't
+                                                              //kept from going online: Client::NeedsTracks)
+            this->SetText(BMG_UPDATE_NOSTART, info);
+            this->SetButtons(BMG_UPDATE_OK, 0, &info);
+            break;
+        }
+        case VIEW_ONLINECHECK:
+            this->SetText(BMG_UPDATE_TRACKS_CHECKING, info);
+            this->SetButtons(BMG_UPDATE_CANCEL, 0, &info);
+            break;
+        case VIEW_NEEDED:
+            this->SetText(Storage::IsPossible() ? BMG_UPDATE_TRACKS_NEEDED : BMG_UPDATE_TRACKS_ELSEWHERE, info);
+            this->SetButtons(Storage::IsPossible() ? BMG_UPDATE_DOWNLOAD : BMG_UPDATE_OK, this->isOnline ? BMG_UPDATE_BACK : 0, &info);
+            break;
         case VIEW_NEWS:
             this->ShowNotes();
             if(shown.downloadSize != 0) this->SetButtons(BMG_UPDATE_DOWNLOAD, hasList ? BMG_UPDATE_CHANGELOG : BMG_UPDATE_NOTNOW, &info);
@@ -708,6 +776,7 @@ void UpdatePage::Show(View view) {
             break;
         case VIEW_NOANSWER:
         case VIEW_NOSPACE: {
+            if(this->isOnline) mayPlayWithout = true;
             u32 neededKb, freeKb;
             wchar_t needed[16], free[16];
             if(view == VIEW_NOSPACE && Client::GetSpace(neededKb, freeKb)) { //the launcher's card said so before anything was downloaded
@@ -769,6 +838,25 @@ void UpdatePage::Show(View view) {
             if(this->changelog.IsLonger()) this->SetPageButtons(PAGEBUTTONS_ROW);
             break;
     }
+}
+
+//Before the player goes online: with new tracks out, only with them
+void UpdatePage::ShowOnline() {
+    if(Client::IsBusy()) {
+        this->Show(VIEW_ONLINECHECK);
+        return;
+    }
+    if(!Client::NeedsTracks() || mayPlayWithout) {
+        isGoingOnline = true;
+        this->Close();
+        return;
+    }
+    Client::GetTracksNews(shown);
+    shownOlderCount = 0;
+    const Client::News* news = Client::GetNews();
+    if(news != nullptr && news->isTracksOnly) Client::SetNewsShown(); //about the same tracks: the main menu needn't say so once more
+    if(shown.downloadSize == 0 && Storage::IsPossible()) this->ShowReady(); //downloaded already
+    else this->Show(VIEW_NEEDED);
 }
 
 //The new beta is there, and only has to be started: the game does that itself after a few seconds, usually, also when the window was opened by the check
@@ -842,10 +930,25 @@ void UpdatePage::AfterControlUpdate() {
         switch(Client::GetAnswer()) {
             case Client::ANSWER_NEWER:
                 if(Client::IsDownloaded()) this->ShowReady();
+                else if(Client::GetNews() == nullptr) { //only new tracks, and the game can't download them itself (the native PC version): what the player has to do for them
+                    Client::GetTracksNews(shown);
+                    shownOlderCount = 0;
+                    this->Show(VIEW_NEEDED);
+                }
                 else this->Show(VIEW_NEWS);
                 break;
             case Client::ANSWER_NEWEST: this->Show(VIEW_NEWEST); break;
             default: this->Show(VIEW_NOCHECK); break;
+        }
+        return;
+    }
+    if(this->view == VIEW_ONLINECHECK) {
+        if(this->viewFrames < 20 || (Client::IsBusy() && this->viewFrames < 60 * 5)) return;
+        if(!Client::IsBusy()) this->ShowOnline();
+        else { //no answer: the game's network stops the check (Client::Stop)
+            isCheckTooSlow = true;
+            isGoingOnline = true;
+            this->Close();
         }
         return;
     }
@@ -860,7 +963,10 @@ void UpdatePage::AfterControlUpdate() {
         return;
     }
     switch(state) {
-        case Client::DOWNLOAD_DONE: this->ShowReady(); break;
+        case Client::DOWNLOAD_DONE:
+            mayPlayWithout = false;
+            this->ShowReady();
+            break;
         case Client::DOWNLOAD_NOSPACE: this->Show(VIEW_NOSPACE); break;
         case Client::DOWNLOAD_STOPPED: this->Close(); break;
         default: this->Show(VIEW_NOANSWER); break;
@@ -888,6 +994,7 @@ void UpdatePage::Choose(bool isFirst) {
     }
     switch(this->view) {
         case VIEW_NOSTART:
+        case VIEW_TRACKSNOSTART:
         case VIEW_INSTALLNOTE:
             if(this->isCheck) this->StartCheck();
             else if(Client::GetNews() != nullptr) this->Show(VIEW_NEWS); //and the newer beta, if there is one: the same once more, perhaps
@@ -913,6 +1020,17 @@ void UpdatePage::Choose(bool isFirst) {
             if(this->isChangelog) this->Close();
             else this->Show(this->changelogFrom);
             return;
+        case VIEW_NEEDED:
+            if(isFirst && !Storage::IsPossible()) { //OK: online without them, among those who don't have them either
+                mayPlayWithout = true;
+                isGoingOnline = this->isOnline;
+                this->Close();
+            }
+            else if(!isFirst) this->Close();
+            else if(Client::StartDownload(true)) this->Show(VIEW_PROGRESS);
+            else this->Show(VIEW_NOANSWER);
+            return;
+        case VIEW_ONLINECHECK:
         case VIEW_CHECKING: //Cancel: the check goes on, and the main menu has its news
         case VIEW_NEWEST:
         case VIEW_DONE:
@@ -929,7 +1047,7 @@ void UpdatePage::Choose(bool isFirst) {
             else this->Show(VIEW_NOANSWER);
             return;
         default: //Try Again and Close
-            if(isFirst && Client::StartDownload()) this->Show(VIEW_PROGRESS);
+            if(isFirst && Client::StartDownload(this->isOnline)) this->Show(VIEW_PROGRESS);
             else if(!isFirst) this->Close();
     }
 }

@@ -31,6 +31,8 @@ Since Beta 122:
     the changelog   what changed in every beta (Changelog), in a window as large as the screen lets it be, with Back under it. Up and down scroll, left and right turn a page;
                     the arrows, next to Back here, are for the pointer. The license page's Changelog button opens it without a check. In the window of its Check for Updates, the second button is
                     Changelog whatever the answer was, and B closes the window
+Since Beta 159 the news can also be about new tracks (Tracks/TrackUpdate.hpp), alone or with a beta. And the main menu's online buttons open it (UI/OnlineModePopup) when the
+player has to download new tracks first: everybody in a room needs the same ones. While the check is still under way, or was long ago, it asks for a moment, then goes on by itself.
 */
 class UpdatePage : public Page {
 public:
@@ -41,6 +43,8 @@ public:
     static bool CanOpenMyStuffRestart(); //this section has the page, and the game hasn't been told yet
     static void OpenMyStuffRestart(Page& page); //over the settings: My Stuff needs a new start
     static bool TakeMyStuffAnswer(); //that window ended without a restart (Restart Later, or OK): once
+    static bool OpenBeforeOnline(Page& mainMenu); //false: nothing to say, the player can go online
+    static bool TakeOnlineAnswer(); //that window ended because there was nothing to download: the player can go online. Once
 
     UpdatePage();
     PageId GetNextPage() const override { return PAGE_NONE; } //a layer that ends without a next page is taken off, and the main menu resumes
@@ -65,10 +69,14 @@ private:
         VIEW_RESTARTING,
         VIEW_QR,
         VIEW_CHANGELOG,
-        VIEW_INSTALLNOTE //what the launcher said about an install that didn't happen or was undone (UpdateInstall.hpp)
+        VIEW_INSTALLNOTE, //what the launcher said about an install that didn't happen or was undone (UpdateInstall.hpp)
+        VIEW_ONLINECHECK, //before the player goes online: are there new tracks?
+        VIEW_NEEDED, //there are: Download, or Back to the main menu
+        VIEW_TRACKSNOSTART //a downloaded track update isn't used (Storage::GetFailedTracks)
     };
     void Show(View view);
     void StartCheck();
+    void ShowOnline();
     void ShowReady();
     void UpdateRestart();
     void ShowProgress();
@@ -113,6 +121,7 @@ private:
     bool isClosing;
     bool isCheck; //the license page opened it
     bool isMyStuff; //the settings opened it, for My Stuff's restart
+    bool isOnline; //the main menu's online buttons opened it
     bool isChangelog; //the license page opened the changelog alone
     bool hasChangelog; //its files are there, and this is the license page's section
     bool isRestartWanted;
@@ -124,9 +133,12 @@ private:
     float windowY; //the window's own place
     static bool isNoStartTold;
     static bool isInstallNoteTold;
+    static bool isTracksNoteTold;
     static bool isCheckWanted; //by the one who opens this page now
     static bool isChangelogWanted; //the same
     static bool isMyStuffWanted; //the same, for My Stuff
+    static bool isOnlineWanted; //the same, for the online buttons
+    static bool isGoingOnline;
     static bool isMyStuffTold;
     static bool isMyStuffAnswered;
 };

@@ -16,6 +16,8 @@ line that isn't shown. It is on the disc, or in the update in use (Storage gives
 Korean disc has another font. All of it is only in memory while the list is open, in the network's heap, which is empty while offline (UpdateClient).
 A line on the screen is a control of its own, UIAssets' control/ctrl/ChangelogLine.brctr (packconfig/changelog_assets.py): so a beta's name has its color, and a text box
 has at most 512 letters.
+Since Beta 159 the track updates are in it too (Tracks/TrackUpdate.hpp), each above the beta that was the newest when it came out. They are in a file of their own,
+Binaries/Tracks.txt: a line "#158 2026-12-26" with that beta, then the same lines as here.
 */
 class Changelog {
 public:
