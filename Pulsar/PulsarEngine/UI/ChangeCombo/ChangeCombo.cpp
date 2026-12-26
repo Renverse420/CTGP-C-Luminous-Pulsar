@@ -195,9 +195,9 @@ static void RandomizeCombo() {
         ExpMultiKartSelect* multiKartSelect = section->Get<ExpMultiKartSelect>();
         if(multiKartSelect != nullptr) {
             multiKartSelect->rouletteCounter = ExpVR::randomDuration;
-            multiKartSelect->rolledKartPos[0] = randomizedKartPos;
             u32 options = 12;
             if(IsBattle()) options = 2;
+            multiKartSelect->rolledKartPos[0] = IsBattle() ? random.NextLimited(options) : randomizedKartPos; //a battle has 2 karts
             multiKartSelect->rolledKartPos[1] = random.NextLimited(options);
             multiKartSelect->controlsManipulatorManager.inaccessible = true;
         }
