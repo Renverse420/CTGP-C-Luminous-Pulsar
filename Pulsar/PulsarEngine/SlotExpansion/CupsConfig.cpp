@@ -211,7 +211,7 @@ bool CupsConfig::ReadCustomLayout() {
     this->customCount = 0;
     this->customDifferentCount = 0;
     if(placeCount == 0) return false;
-    if(this->customTracks == nullptr) this->customTracks = new (System::sInstance->heap) u16[placeCount];
+    if(this->customTracks == nullptr) this->customTracks = static_cast<u16*>(System::AllocPermanent(sizeof(u16) * placeCount));
     for(u32 cup = 0; cup < placeCount / 4; ++cup) {
         u16* const places = &this->customTracks[this->customCupCount * 4];
         u32 row = 0;

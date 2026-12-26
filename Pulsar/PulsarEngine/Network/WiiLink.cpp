@@ -5,7 +5,8 @@
 #include <core/rvl/DWC/NHTTP.hpp>
 #include <core/rvl/ipc/ipc.hpp>
 #include <core/rvl/OS/OS.hpp>
-#include <core/RK/RKSystem.hpp>
+#include <MarioKartWii/Scene/RootScene.hpp>
+#include <PulsarSystem.hpp>
 #include <kamek.hpp>
 #include <Network/OnlineMode.hpp>
 
@@ -14,7 +15,7 @@
 
 //Reserved by ReserveBuffers once the game has started. Not as a static buffer, like the two further down: static buffers are part of what the loader
 //puts in the game's system heap with the mod's code, next to a copy of the code file until the rel is loaded. These 152 KB left the game no room
-//there for its first thread (crash on boot, 2026-12-12)
+//there for its first thread (crash on boot, 2026-12-12). Not in the system heap either since 2026-12-25: they were more than half of what was free there
 static u8 *s_payloadBlock = nullptr; //PAYLOAD_BLOCK_SIZE bytes, 0x20 aligned
 static void *s_payload = nullptr;
 static bool s_payloadReady = false;
@@ -29,7 +30,7 @@ struct SavedPatch {
     u16 offset; //in s_savedBytes
 };
 //Room for 256 patches and 8 KB of what they overwrite: the payload of 2026-12-13 (version 0.1.1) has 54 patches and 488 bytes. Without room
-//a patch stays in place after the switch (NoteBytes reports it). 10 KB of the system heap, held from startup (it was 24 KB)
+//a patch stays in place after the switch (NoteBytes reports it). 10 KB of the second memory, held from startup (it was 24 KB)
 static const u32 s_maxSavedPatches = 256;
 static const u32 s_maxSavedBytes = 0x2000;
 static SavedPatch *s_savedPatches = nullptr; //s_maxSavedPatches of them
@@ -39,15 +40,17 @@ static u32 s_savedByteCount = 0;
 
 static void ReserveBuffers()
 {
+    //The payload is code the game branches to: it has to lie in the first memory (MEM1), here in the part the scenes get, which all have more than
+    //1 MB of it left. The scenes take the rest of that heap right after this
     const u32 patchesSize = s_maxSavedPatches * sizeof(SavedPatch);
-    u8 *block = EGG::Heap::alloc<u8>(PAYLOAD_BLOCK_SIZE + patchesSize + s_maxSavedBytes, 0x20, RKSystem::mInstance.EGGSystem);
-    if (block == nullptr)
+    u8 *notes = static_cast<u8 *>(Pulsar::System::AllocPermanent(patchesSize + s_maxSavedBytes));
+    if (notes == nullptr)
     {
         return;
     }
-    s_payloadBlock = block;
-    s_savedPatches = reinterpret_cast<SavedPatch *>(block + PAYLOAD_BLOCK_SIZE);
-    s_savedBytes = block + PAYLOAD_BLOCK_SIZE + patchesSize;
+    s_savedPatches = reinterpret_cast<SavedPatch *>(notes);
+    s_savedBytes = notes + patchesSize;
+    s_payloadBlock = EGG::Heap::alloc<u8>(PAYLOAD_BLOCK_SIZE, 0x20, RootScene::sInstance->expHeapGroup.heaps[0]);
 }
 static BootHook reserveBuffers(ReserveBuffers, 0);
 

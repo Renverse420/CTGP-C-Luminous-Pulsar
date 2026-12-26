@@ -366,9 +366,12 @@ static void MuteKartSounds(Audio::EngineMgr* mgr, Audio::KartActor* actor) {
 }
 kmCall(0x80707620, MuteKartSounds);
 
+bool AreOthersMuted() { //IO/FastLoads.cpp asks this too
+    return System::sInstance->IsContext(PULSAR_MODE_OTT) && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTSOUNDS) == false;
+}
 static bool MuteCharSounds(Kart::Link* link) {
     const u32 bitfield = link->pointers->kartStatus->bitfield4;
-    if(System::sInstance->IsContext(PULSAR_MODE_OTT) && Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTSOUNDS) == false) {
+    if(AreOthersMuted()) {
         return !(bitfield & 0x2); //isLocal
     }
     return bitfield & 0x40; //isGhost

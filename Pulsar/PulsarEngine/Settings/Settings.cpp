@@ -48,6 +48,9 @@ void Mgr::Save() {
     io->Close();
 };
 
+//the file stays loaded for good; whole blocks of 0x20 bytes, as the card and the console's memory are read and written in
+static Binary* AllocBinary(u32 size) { return static_cast<Binary*>(System::AllocPermanent(nw4r::ut::RoundUp(size, 0x20))); }
+
 void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curMagic, u32 curVersion*/) {
     this->pulsarPageCount = Settings::Params::pulsarPageCount;
     this->userPageCount = Settings::Params::userPageCount;
@@ -70,7 +73,7 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
         ret = io->Read(sizeof(BinaryHeader), &header) == sizeof(BinaryHeader);
         if(header.magic != Binary::binMagic) ret = false;
         else {
-            buffer = io->Alloc<Binary>(header.fileSize);
+            buffer = AllocBinary(header.fileSize);
             io->Seek(0);
             io->Read(header.fileSize, buffer);
             if(header.version != Binary::curVersion) {
@@ -80,8 +83,7 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
         }
     }
     if(!ret) {
-        buffer = io->Alloc<Binary>(size);
-        memset(buffer, 0, size);
+        buffer = AllocBinary(size);
         new(buffer) Binary(this->pulsarPageCount, this->userPageCount, trackCount);
     }
 
@@ -388,8 +390,7 @@ void Mgr::StartTrophies() {
     const System* system = System::sInstance;
     const u32 count = CupsConfig::sInstance->GetEffectiveTrackCount();
     this->trophyIO = IO::CreateSeparate(IO::sInstance->type, system->heap, system->taskThread);
-    this->trophyFlags = new (system->heap) u8[count];
-    memset(this->trophyFlags, 0, count);
+    this->trophyFlags = static_cast<u8*>(System::AllocPermanent(count));
     const bool isMoved = (this->rawBin->GetSection<MiscParams>().extraSettings[movedSettings2Idx] & SETTINGSMOVE2_TROPHYFILES) != 0;
     if(isMoved && system->taskThread->Request(&Mgr::LoadTrophiesTask, this, 0)) return;
     this->LoadTrophies();
@@ -591,7 +592,7 @@ void Mgr::AdjustSectionsSizes() {
 
     srcParams.trackCount = newTrackCount;
 
-    Binary* buffer = IO::sInstance->Alloc<Binary>(newSize);
+    Binary* buffer = AllocBinary(newSize);
 
     //Copy the sections one by one, then change the offsets and the section sizes
     //HEADER
@@ -658,7 +659,7 @@ Binary* Mgr::CreateFromOld(const Binary* old) {
         }
         const u32 pageCount = ut::Min(this->pulsarPageCount, oldPages->pageCount); //we use the minimum here, it's fine if some settings are lost
         const u32 trackCount = oldParams->trackCount; //we use the old track count to preserve all trophies
-        ret = IO::sInstance->Alloc<Binary>(this->GetSettingsBinSize(trackCount));
+        ret = AllocBinary(this->GetSettingsBinSize(trackCount));
         new(ret) Binary(pageCount, 0, trackCount); //this didn't have userPageCount
 
         //PAGES, version 4 modifies the header and adds user pages so just copy the pulsar pages

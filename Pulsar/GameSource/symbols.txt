@@ -3099,3 +3099,18 @@ Reset__11TitleParamsFv = 0x805E3DFC
 SpawnModel__Q24Item3ObjFv = 0x8079d9fc
 CreateBombHeiEffect__Q27Effects5ItemsFRC4Vec3Uif = 0x8068d608
 CreateHaneKouraEffect__Q27Effects5ItemsFRC4Vec3 = 0x8068d748
+
+#FastLoads and the original staff ghosts (2026-12-25)
+LoadStaffGhostAsync__10ArchiveMgrFUi8CourseIdR3RKG = 0x805427bc
+RequestTask__10ArchiveMgrFPFPv_vPvUi = 0x80541cbc
+ReadRKG__9GhostDataFRC3RKG = 0x8051c530
+RequestSaveLicenseIfNewContent__14RKSYSRequesterFv = 0x80621434
+sInstance__Q25Audio8GameHeap = 0x809c2350
+Initialize__Q25Audio8GameHeapFPQ23EGG4Heap = 0x806fdffc
+GetGroupId__7SectionF9SectionId = 0x80631ef8
+OSSetThreadPriority = 0x801aab98
+currentHeapLevel__Q25Audio18GroupBankRequester = 0x809c268c
+SaveState__Q34nw4r3snd9SoundHeapFv = 0x800a3100
+SectionGetRaceSoundType = 0x80632080
+characterSoundGroups = 0x808afb58
+GlobeMgrCreateInstance = 0x8074d650

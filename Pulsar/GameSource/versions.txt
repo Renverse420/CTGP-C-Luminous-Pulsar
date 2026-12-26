@@ -295,6 +295,7 @@
 808adcbc-808add2c: -0x2fa8
 808aeb45-808aeb55: -0x68A8
 808af8e0-808AF95F: -0x6ac0
+808afb58-808afbb7: -0x46b8 # the characters' first sound groups (2026-12-25)
 808b3984-808b3987: -0x4850
 808b30c8-808B3108: -0x46b0
 808b54b8-808b550f: -0x4738
@@ -333,6 +334,8 @@
 809c210c-809c210f: -0x47d0
 809c2110-809c211b: -0x47d8
 809c2328-809c232b: -0x47c8
+809c2350-809c2353: -0x47c8 # Audio::GameHeap::sInstance (2026-12-25: all 28 places of the US code that use it say so)
+809c268c-809c268f: -0x46e8 # Audio::GroupBankRequester::currentHeapLevel
 809c26b8-809c26bb: -0x4700
 809c27f8-809c289b: -0x4C40
 809c2cb8-809c2cbb: -0x47e0
@@ -462,6 +465,7 @@
 808ae7da-808ae7dc: -0x11ba0 # VSModeSelect's RuleSetting (not checked against a Korean disc; the ranges before and after it agree)
 808aeb45-808aeb55: -0x11ba0
 808af8e0-808af963: -0x11ba0
+808afb58-808afbb7: -0x11ba0 # the characters' first sound groups (2026-12-25)
 808b30c8-808B3108: -0x11b90
 808b3984-808b3987: -0x11b88
 808b59f4-808b5cbf: -0x11b88

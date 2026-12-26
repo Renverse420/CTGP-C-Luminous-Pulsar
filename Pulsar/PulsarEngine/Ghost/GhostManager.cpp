@@ -4,6 +4,8 @@
 #include <IO/IO.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
+#include <core/System/SystemManager.hpp>
+#include <IO/FastLoads.hpp>
 
 namespace Pulsar {
 namespace Ghosts {
@@ -457,6 +459,45 @@ static void LoadGhostGroupIfListed(RKSYS::Mgr& rksys, u32 licenseIdx, GhostGroup
 }
 kmCall(0x80621184, LoadGhostGroupIfListed);
 kmCall(0x8062119c, LoadGhostGroupIfListed);
+
+/*The original game's 64 staff ghosts (2026-12-25): its ghost page (GhostManager::OnInit, a page of every single player, time trial and
+online menu section) read all of them each time, a file a displayed frame: 1.1 seconds of a time trial's 2, and of every retry. The time
+trial's ghost lists are the pack's own (InsertCustomGroupToList), so they are no longer asked for, and a staff group has room for one
+ghost instead of 32 (14 KB less in those sections). Only the Mario Kart Channel's rankings look at them, one at a time and without
+checking that it is there (RankingGraphControlTimeAttack, RankingItemSelectable): GetGhostData's two staff cases read just that file*/
+kmWrite32(0x805e0f24, 0x60000000); //RequestGetGroupGhosts for the easy ones, and the wait for them
+kmWrite32(0x805e0f30, 0x60000000);
+kmWrite32(0x805e0f40, 0x60000000); //the fast ones
+kmWrite32(0x805e0f4c, 0x60000000);
+kmWrite32(0x8051cf00, 0x38000001); //GhostGroup's constructor: li r0, 32 -> 1 for the staff types
+
+static GhostGroup* LoadStaffGhost(Pages::GhostManager& page, GhostType type, CourseId course) {
+    const bool isEasy = type == EASY_STAFF_GHOST;
+    GhostGroup* group = isEasy ? page.easyStaffGhostsGroup : page.expertStaffGhostsGroup;
+    if(group == nullptr || group->count == 0 || group->files == nullptr || page.rkgPointer == nullptr) return group;
+    GhostData& ghost = group->files[0];
+    if(ghost.isValid && ghost.courseId == course) return group;
+    ghost.isValid = false;
+    ArchiveMgr::LoadStaffGhostAsync(isEasy ? GROUP_EASY_STAFF : GROUP_EXPERT_STAFF, course, *page.rkgPointer);
+    SystemManager* system = SystemManager::sInstance;
+    while(FastLoads::IsTaskStillThere(system->taskThread)) {}
+    if(system->rippedFile != nullptr) ghost.ReadRKG(*page.rkgPointer);
+    return group;
+}
+//in place of lwz r31, 104(r3) and 108(r3): r3 the page, r4 the type, r6 the course; r30 is free until the instruction after next sets it
+asmFunc GetStaffGhostGroup() {
+    ASM(
+        nofralloc;
+    mflr r30;
+    mr r5, r6;
+    bl LoadStaffGhost;
+    mtlr r30;
+    mr r31, r3;
+    blr;
+        )
+}
+kmCall(0x805e16a0, GetStaffGhostGroup);
+kmCall(0x805e16b0, GetStaffGhostGroup);
 }//namespace Ghosts
 }//namespace Pulsar
 
