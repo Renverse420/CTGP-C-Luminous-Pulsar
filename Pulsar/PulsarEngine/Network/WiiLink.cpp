@@ -278,17 +278,24 @@ s32 HandleResponse(u8 *block)
     return entryFunction(payload);
 }
 
+//How the download ended is what the login waits for (DWCi_Auth_ProcessAuthentication), so every end has to set s_auth_error, with the values of the
+//game's own DWCi_Auth_HandleResponse. After 30 seconds without an answer the login cancels the download and then waits for this function's word:
+//until 2026-12-25 it gave none without a response, and "Connecting to Retro WFC..." stayed for ever when the server was silent
+static const s32 NHTTP_CANCELED = 8;
+static const s32 AUTH_CANCELED = 2;            //the login makes it error 20100
+static const s32 AUTH_NO_ANSWER = -20100;      //the login tries again, 3 times in all, then it shows this error
+static const u32 AUTH_WORK_TRIES = 0x59D4 / 4; //the login's count of tries
+
 void OnPayloadReceived(s32 result, void *response, void *userdata)
 {
-    if (response == nullptr)
+    if (response != nullptr)
     {
-        return;
+        NHTTPDestroyResponse(response);
     }
 
-    NHTTPDestroyResponse(response);
-
-    if (result != 0)
+    if (response == nullptr || result != 0)
     {
+        s_auth_error = result == NHTTP_CANCELED ? AUTH_CANCELED : AUTH_NO_ANSWER;
         return;
     }
 
@@ -300,6 +307,10 @@ void OnPayloadReceived(s32 result, void *response, void *userdata)
     }
 
     s_payloadReady = true;
+    if (s_auth_work != nullptr)
+    {
+        s_auth_work[AUTH_WORK_TRIES] = 0; //the login itself comes now: tries this download took don't count for it
+    }
     s_auth_error = -1; // This error code will retry auth
 }
 
@@ -328,6 +339,7 @@ kmBranchDefCpp(
     if (!GenerateRandomSalt(salt))
     {
         s_auth_error = WL_ERROR_PAYLOAD_STAGE1_MAKE_REQUEST;
+        return;
     }
 
     static const char *hexConv = "0123456789abcdef";
@@ -378,6 +390,7 @@ if (*(u32 *)0x802588F8 != 0x0 || *(u32 *)0x8000629C != 0x4E800020 || *(u32 *)0x8
         return;
     }
 
+    s_auth_error = 0; // Waiting. What an earlier try left there would make the login send the next one at once
     s_auth_work[0x59E0 / 4] = NHTTPSendRequestAsync(request);
 }
 
