@@ -249,7 +249,8 @@ void Mgr::PatchAids(RKNet::ControllerSub& sub) const {
 
         bool isConsoleOut = false;
         const bool isMainOut = this->IsKOdAid(aid, 0);
-        u8 aidPlayerCount = aid == localAid ? sub.localPlayerCount : sub.connectionUserDatas[aid].playersAtConsole;
+        //This console's own: what it came into the knockout with. The game never sets sub.localPlayerCount again, so the change below would count as one player from the next call on
+        u8 aidPlayerCount = aid == localAid ? this->baseLocPlayerCount : sub.connectionUserDatas[aid].playersAtConsole;
 
 
         if(aidPlayerCount <= 1) isConsoleOut = isMainOut;
@@ -272,6 +273,21 @@ void Mgr::PatchAids(RKNet::ControllerSub& sub) const {
     sub.availableAids = availableAids;
 }
 
+Mgr::OnlyThoseIn::OnlyThoseIn(const Mgr& mgr) {
+    RKNet::Controller* controller = RKNet::Controller::sInstance;
+    for(int i = 0; i < 2; ++i) {
+        this->before[i] = controller->subs[i];
+        mgr.PatchAids(controller->subs[i]);
+    }
+}
+Mgr::OnlyThoseIn::~OnlyThoseIn() {
+    RKNet::Controller* controller = RKNet::Controller::sInstance;
+    for(int i = 0; i < 2; ++i) {
+        controller->subs[i].availableAids = this->before[i].availableAids;
+        memcpy(controller->subs[i].connectionUserDatas, this->before[i].connectionUserDatas, sizeof(this->before[i].connectionUserDatas));
+    }
+}
+
 u32 Mgr::GetAidAndSlotFromPlayerId(u8 playerId) const {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
@@ -279,7 +295,7 @@ u32 Mgr::GetAidAndSlotFromPlayerId(u8 playerId) const {
     const u8 localAid = sub.localAid;
     u8 slot = 0;
 
-    if((aid == localAid && sub.localPlayerCount == 2) || (aid != localAid && sub.connectionUserDatas[aid].playersAtConsole == 2)) {
+    if((aid == localAid && this->baseLocPlayerCount == 2) || (aid != localAid && sub.connectionUserDatas[aid].playersAtConsole == 2)) { //not sub.localPlayerCount, which PatchAids changes
         if(playerId > 0 && controller->aidsBelongingToPlayerIds[playerId - 1] == aid) slot = 1;
         else if(playerId < 11 && this->status[aid][0] == KOD && controller->aidsBelongingToPlayerIds[playerId + 1] != aid) slot = 1;
     }
@@ -289,13 +305,19 @@ u32 Mgr::GetAidAndSlotFromPlayerId(u8 playerId) const {
 SectionId Mgr::GetSectionAfterKO(SectionId defaultId) const {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-    if(this->baseLocPlayerCount == 2) {
-        if(this->IsKOdAid(sub.localAid, 0) != this->IsKOdAid(sub.localAid, 1)) {
-            if(defaultId == SECTION_P2_WIFI_FROOM_VS_VOTING) defaultId = SECTION_P1_WIFI_FROOM_VS_VOTING; //select section
-            else if(defaultId == SECTION_P1_WIFI_FROM_FROOM_RACE || defaultId == SECTION_P2_WIFI_FROM_FROOM_RACE) {
-                defaultId = SECTION_P2_WIFI_FROM_FROOM_RACE; //after room section
-                SectionMgr::sInstance->sectionParams->localPlayerCount = 2;
-            }
+    if(this->baseLocPlayerCount == 2) { //the number of players goes with the section: its pages load as many
+        SectionParams* params = SectionMgr::sInstance->sectionParams;
+        if(defaultId == SECTION_P1_WIFI_FROM_FROOM_RACE || defaultId == SECTION_P2_WIFI_FROM_FROOM_RACE) { //back in the room: both players again, whoever was knocked out (on every console but the winner's, both were)
+            defaultId = SECTION_P2_WIFI_FROM_FROOM_RACE;
+            params->localPlayerCount = 2;
+        }
+        else if(defaultId == SECTION_P1_WIFI || defaultId == SECTION_P2_WIFI) { //the room is gone: the online menu, the same way
+            defaultId = SECTION_P2_WIFI;
+            params->localPlayerCount = 2;
+        }
+        else if(defaultId == SECTION_P2_WIFI_FROOM_VS_VOTING && (this->IsKOdAid(sub.localAid, 0) || this->IsKOdAid(sub.localAid, 1))) { //select section: one player is left, or none; to watch, the screen isn't split
+            defaultId = SECTION_P1_WIFI_FROOM_VS_VOTING;
+            params->localPlayerCount = 1;
         }
     }
     return defaultId;
@@ -307,6 +329,9 @@ void OnDisconnectKO(SectionMgr* sectionMgr, SectionId id) {
     sectionMgr->SetNextSection(id, 0);
 }
 kmCall(0x80651814, OnDisconnectKO);
+kmCall(0x8064460c, OnDisconnectKO); //the message on the vote's page (Vote::OnMessageBoxClick)
+kmCall(0x8064f4bc, OnDisconnectKO); //the room is gone at the end of a race (WWRaceEndWait), from a section for one player
+kmCall(0x8064f4cc, OnDisconnectKO); //and from one for two
 
 PageId Mgr::KickPlayersOut(PageId defaultId) { //only called if KOMode
 
@@ -314,6 +339,7 @@ PageId Mgr::KickPlayersOut(PageId defaultId) { //only called if KOMode
     const System* system = System::sInstance;
 
     Mgr* mgr = system->koMgr;
+    if(mgr->isSpectating) return ret; //its players are out already: the ones on its screen are other consoles'
     RacedataScenario& scenario = Racedata::sInstance->racesScenario;
     const bool isMainOut = mgr->IsKOdPlayerId(scenario.settings.hudPlayerIds[0]);
     if(system->nonTTGhostPlayersCount > 2) {
@@ -331,7 +357,12 @@ PageId Mgr::KickPlayersOut(PageId defaultId) { //only called if KOMode
             if(isMainOut && !isGuestOut) {
                 memcpy(&mgr->stats[0], &mgr->stats[1], sizeof(Mgr::Stats));
             }
-            else if(isMainOut && isGuestOut) ret = static_cast<PageId>(RaceEndPage::id);
+            else if(isMainOut && isGuestOut) {
+                const RKNet::Controller* controller = RKNet::Controller::sInstance;
+                const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+                if(sub.localAid == sub.hostAid) mgr->isSpectating = true; //as above
+                else ret = static_cast<PageId>(RaceEndPage::id);
+            }
 
         }
     }

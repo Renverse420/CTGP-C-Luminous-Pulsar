@@ -180,7 +180,7 @@ static void PatchAidsBeforeSELECTStageMgrSetup(Pages::SELECTStageMgr& stageMgr) 
     if(system->IsContext(PULSAR_MODE_KO)) {
         Mgr* mgr = system->koMgr;
         RKNet::Controller* controller = RKNet::Controller::sInstance;
-        RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+        const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
         Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
         const Network::PulSELECT* select;
         const u8 hostAid = sub.hostAid;
@@ -189,12 +189,12 @@ static void PatchAidsBeforeSELECTStageMgrSetup(Pages::SELECTStageMgr& stageMgr) 
         mgr->koPerRace = select->koPerRace;
         mgr->racesPerKO = select->racesPerKO;
         mgr->alwaysFinal = select->alwaysFinal;
-        mgr->PatchAids(sub);
+        const Mgr::OnlyThoseIn onlyThoseIn(*mgr);
         reinterpret_cast<RKNet::SELECTHandler&>(handler).AllocatePlayerIdsToAids();
         controller->UpdateAidsBelongingToPlayerIds();
+        stageMgr.SetModeTypes();
     }
-
-    stageMgr.SetModeTypes();
+    else stageMgr.SetModeTypes();
     Network::KeepGPEngineClass(stageMgr); //in every mode: the engine class of a console that came into a GP late (Network/PulSELECT.cpp)
 }
 kmCall(0x80650494, PatchAidsBeforeSELECTStageMgrSetup);

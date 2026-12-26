@@ -207,8 +207,6 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
     const u8 hostAid = controller->subs[controller->currentSub].hostAid;
     const RKNet::OnlineMode mode = self.mode;
 
-    if (mode == RKNet::ONLINEMODE_PRIVATE_VS && system->IsContext(PULSAR_MODE_KO)) system->koMgr->PatchAids(sub);
-
     //Host Always Wins, unless the host's Game Mode is a Mogi or a Battle (Mgr::IsHostAlwaysWins): the host's track, a random one (as below)
     //for a random vote. From 2026-12-14 to 2026-12-18 a friend room battle had it too (the host's arena); the user then turned it off there
     const bool isFriendBattle = mode == RKNet::ONLINEMODE_PRIVATE_BATTLE;
@@ -222,7 +220,7 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
     }
     else {
         const bool isCT = system->IsContext(PULSAR_CT);
-        const u32 availableAids = sub.availableAids; //has been modified to remove KO'd player if KO is on
+        const u32 availableAids = sub.availableAids; //in a knockout only those still in (DecideTrackAndPlaces)
         u8 aids[12];
         u8 newVotesAids[12]; //only used for track blocking
         PulsarId votes[12];
@@ -297,7 +295,26 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
         ReportU32("wl:mkw_select_cc", static_cast<u32>(GetEngineClass(self)));
     }
 }
-kmCall(0x80661490, ExpSELECTHandler::DecideTrack);
+
+//The draw, and right after it the places of the race's players, in a knockout among those still in
+static void DecideTrackAndPlaces(ExpSELECTHandler& self) {
+    RKNet::SELECTHandler& handler = reinterpret_cast<RKNet::SELECTHandler&>(self);
+    const System* system = System::sInstance;
+    if (self.mode == RKNet::ONLINEMODE_PRIVATE_VS && system->IsContext(PULSAR_MODE_KO)) {
+        {
+            const KO::Mgr::OnlyThoseIn onlyThoseIn(*system->koMgr);
+            ExpSELECTHandler::DecideTrack(self);
+        }
+        const KO::Mgr::OnlyThoseIn onlyThoseIn(*system->koMgr); //anew: the network's thread may have been there meanwhile
+        handler.AllocatePlayerIdsToAids();
+    }
+    else {
+        ExpSELECTHandler::DecideTrack(self);
+        handler.AllocatePlayerIdsToAids();
+    }
+}
+kmCall(0x80661490, DecideTrackAndPlaces);
+kmWrite32(0x80661498, 0x60000000); //the game's own call for the places
 
 //Patches GetWinningCOURSE call so that non-hosts prepare the correct track
 CourseId SetCorrectSlot(ExpSELECTHandler* select) {

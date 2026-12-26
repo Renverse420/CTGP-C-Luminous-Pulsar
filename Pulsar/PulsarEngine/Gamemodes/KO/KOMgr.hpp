@@ -89,7 +89,16 @@ public:
     void SetAidStatus(u8 aid, u8 hudslotId, Status status) { this->status[aid][hudslotId] = status; }
 
     bool GetIsSwapped() const { return this->hasSwapped; }
-    void PatchAids(RKNet::ControllerSub& sub) const;
+    //As long as one exists, the network's lists have only the consoles that are still in, each with its players that are: the draw of the track and the players' places go by them. Both lists, as the network's
+    //thread swaps them at any time. After it they are as they were: the vote's page takes a host that isn't in them for one that has left, and ends the room. Only this console's own number of players stays,
+    //for the race's packets
+    class OnlyThoseIn {
+    public:
+        OnlyThoseIn(const Mgr& mgr);
+        ~OnlyThoseIn();
+    private:
+        RKNet::ControllerSub before[2];
+    };
     //How many are out after a race that knocks out, which the start message says, too (UI/MiscUI.cpp): never everybody, and with Force 1v1 Final two stay
     u32 GetKOCount(u32 playerCount) const {
         const u32 staying = this->alwaysFinal ? 2 : 1;
@@ -99,6 +108,7 @@ public:
     PageId KickPlayersOut(PageId defaultId);
     void SwapControllersAndUI();
 private:
+    void PatchAids(RKNet::ControllerSub& sub) const;
     void SetStatus(u8 playerId, Status status) {
         u32 aidSlot = this->GetAidAndSlotFromPlayerId(playerId);
         this->status[aidSlot & 0xFFFF][aidSlot >> 16] = status;
