@@ -658,6 +658,7 @@ void ProcessNewPacketVoting() {
                         //Copy the race settings
                         send.winningVoterAid = winningAid;
                         send.pulWinningTrack = winningTrack;
+                        send.variantIdx = curRecv.variantIdx; //its version, should this console become the host (a worldwide goes on without its first one)
                         for (int i = 0; i < 12; ++i) {
                             send.playerIdToAid[i] = curRecv.playerIdToAid[i];
                         }
