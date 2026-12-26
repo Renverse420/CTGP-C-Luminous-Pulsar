@@ -80,12 +80,14 @@ customTracks(nullptr), customCupCount(0), customCount(0), customDifferentCount(0
 
     //the pack's cups: each one's tracks first, then its empty places. A cup without any track is left out
     packTracks = new u16[placeCount];
+    packCups = new u16[count];
     for (int cup = 0; cup < count; ++cup) {
         u16* const places = &packTracks[packCupCount * 4];
         u32 row = 0;
         for (int track = cup * 4; track < cup * 4 + 4; ++track) if (!IsEmptyTrack(track)) places[row++] = track;
         if (row == 0) continue;
         trackCount += row;
+        packCups[packCupCount] = cup;
         ++packCupCount;
         for (; row < 4; ++row) places[row] = emptyPlace;
     }
@@ -452,6 +454,12 @@ u32 CupsConfig::ConvertCup_PulsarIdToRealId(PulsarCupId pulsarCupId) {
         else return (pulsarCupId + 7) / 2;
     }
     else return pulsarCupId - 0x40;
+}
+
+u32 CupsConfig::GetCupNumber(PulsarCupId pulsarCupId) const {
+    const u32 cup = ConvertCup_PulsarIdToRealId(pulsarCupId);
+    if (IsRegCup(pulsarCupId) || this->layoutTracks != this->packTracks || cup >= this->packCupCount) return cup;
+    return this->packCups[cup];
 }
 
 u32 CupsConfig::ConvertCup_PulsarIdToIdx(PulsarCupId pulsarCupId) {

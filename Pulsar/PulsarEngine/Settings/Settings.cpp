@@ -693,7 +693,7 @@ Binary* Mgr::CreateFromOld(const Binary* old) {
 void Mgr::SaveGPResult(RKSYSRequester* requester, u32 r4, u32 r5, u32 r6, u32 r7, u32 r8, u32 r9, bool isNew) {
     const PulsarCupId id = CupsConfig::sInstance->lastSelectedCup;
     if(!CupsConfig::IsRegCup(id)) {
-        const u32 realCupId = CupsConfig::ConvertCup_PulsarIdToRealId(id);
+        const u32 realCupId = CupsConfig::sInstance->GetCupNumber(id);
         const GPRank rank = Racedata::sInstance->awardScenario.players[0].ComputeGPRank();
         register u32 trophy;
         asm(mr trophy, r31;);

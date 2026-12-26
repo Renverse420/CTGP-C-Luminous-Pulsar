@@ -60,6 +60,10 @@ public:
     u32 GetLayoutPlaces(u8 layout, const u16*& places) const;
     void GetExpertPath(char* dest, PulsarId id, TTMode mode, u8 variantIdx = 0) const;
 
+    //a cup's number in the pack, for its name, its icon and its trophies: the pack's cups without any track aren't shown, and the ones after them keep theirs. In another layout than
+    //the pack's own its place there
+    u32 GetCupNumber(PulsarCupId pulsarCupId) const;
+
     // Ghosts
     int GetCRC32(PulsarId id) const;
     void GetTrackGhostFolder(char* dest, PulsarId pulsarId, u8 variantIdx = 0) const;
@@ -152,6 +156,7 @@ private:
     u32 trackCount; //the pack's tracks, without the empty places
     //the pack's cups as they are: each one's tracks, then emptyPlace if it has fewer than 4
     u16* packTracks;
+    u16* packCups; //the number in the pack of each cup in it
     u32 packCupCount; //the ones with a track
     //all the tracks by name, filling the cups one after the other, then emptyPlace up to the end of the last cup
     u16* alphabeticalTracks;

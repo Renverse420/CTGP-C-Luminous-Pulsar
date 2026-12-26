@@ -255,7 +255,7 @@ u32 CupOrganizer::GetShownCupCount() const {
 }
 
 void CupOrganizer::ShowCup() {
-    ExpCupSelect::UpdateCupData(static_cast<PulsarCupId>(this->cup + PULSARCUPID_FIRSTCT), this->cupIcon);
+    ExpCupSelect::UpdateCupData(static_cast<PulsarCupId>(this->cup + PULSARCUPID_FIRSTCT), this->cupIcon, true);
     for(u32 i = 0; i < slotCount; ++i) {
         const u16 track = CustomLayout::GetTrack(this->cup * 4 + i);
         this->slots[i].SetMessage(track == CupsConfig::emptyPlace ? BMG_ORGANIZER_EMPTY : BMG_TRACKS + track);

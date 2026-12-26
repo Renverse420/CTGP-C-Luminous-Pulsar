@@ -20,7 +20,7 @@ public:
     static const u32 cupButtonCount = CupsConfig::cupButtonCount; //5 columns of 2
 
     ExpCupSelect();
-    static void UpdateCupData(PulsarCupId id, LayoutUIControl& control);
+    static void UpdateCupData(PulsarCupId id, LayoutUIControl& control, bool isPlayers = false); //isPlayers: one of the player's own cups, whichever layout is on (CupOrganizer)
     //The cup buttons in screen order, column after column, top then bottom: ctrlMenuCupSelectCup's 8 children (CtrlMenuCupSelectCup::Load),
     //then the 2 this page adds after the control's movie, child 8 (AddExtraCupButtons)
     static PushButton& GetCupButton(CtrlMenuCupSelectCup& cups, u32 idx);
@@ -31,6 +31,8 @@ public:
     //the brctr variant for cup idx past its 8, the strip's icons too: the 4th column's, so the 5th slides in and out with the right half
     static const char* GetExtraCupVariant(u32 idx);
     void AddExtraCupButtons(u32 localPlayerBitfield, u32 r8); //from CtrlMenuCupSelectCup::Load: 2 more cup buttons, then all 10 placed
+    void OnInit() override;
+    void OnDispose() override;
     void OnActivate() override;
     void BeforeEntranceAnimations() override;
     void BeforeExitAnimations() override;

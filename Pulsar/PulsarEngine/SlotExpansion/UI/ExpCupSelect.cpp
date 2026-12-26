@@ -8,6 +8,7 @@
 #include <MarioKartWii/Input/ControllerHolder.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
+#include <SlotExpansion/UI/CupIcons.hpp>
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
 #include <SlotExpansion/UI/CupOrganizer.hpp>
 #include <UI/UI.hpp>
@@ -48,6 +49,16 @@ ExpCupSelect::ExpCupSelect() {
     CupsConfig* cupsConfig = CupsConfig::sInstance;
     cupsConfig->ToggleCTs(System::sInstance->IsContext(PULSAR_CT));
     this->UpdateArrows();
+}
+
+void ExpCupSelect::OnInit() {
+    CupIcons::Load();
+    Pages::CupSelect::OnInit();
+}
+
+void ExpCupSelect::OnDispose() {
+    CupIcons::Release();
+    Pages::CupSelect::OnDispose();
 }
 
 void ExpCupSelect::OnActivate() {
@@ -465,24 +476,41 @@ const char* regCupNames[8] ={ "kinoko", "koura", "flower", "banana", "star", "ko
 
 
 
-void ExpCupSelect::UpdateCupData(PulsarCupId pulsarCupId, LayoutUIControl& control) {
+//How many cup icons the pack's menus have: UIAssets' button/timg/icon_000.tpl, 001 and so on (Luminous Redux 144, CTGP Classic 100). Looked up once
+static u32 GetIconCount(const LayoutUIControl& control) {
+    static u32 count = 0;
+    if(count != 0) return count;
+    u32 low = 0, high = 1000; //the first one that isn't there is one of these
+    while(low < high) {
+        const u32 middle = (low + high) / 2;
+        char name[0x10];
+        snprintf(name, sizeof(name), "icon_%03d.tpl", middle);
+        if(control.layout.resources->multiArcResourceAccessor.GetResource(lyt::res::RESOURCETYPE_TEXTURE, name) != nullptr) low = middle + 1;
+        else high = middle;
+    }
+    count = low; //0: a control without them, the next one is asked again
+    return low != 0 ? low : 1;
+}
+
+void ExpCupSelect::UpdateCupData(PulsarCupId pulsarCupId, LayoutUIControl& control, bool isPlayers) {
     u32 bmgId;
     char tplName[0x20];
-    u32 realCupId = CupsConfig::ConvertCup_PulsarIdToRealId(pulsarCupId);
+    const u32 realCupId = isPlayers ? CupsConfig::ConvertCup_PulsarIdToRealId(pulsarCupId) : CupsConfig::sInstance->GetCupNumber(pulsarCupId);
     if (CupsConfig::IsRegCup(pulsarCupId)) {
         snprintf(tplName, 0x20, "tt_cup_icon_%s_00.tpl", &cupTPLs[realCupId][8]);
         bmgId = BMG_REGCUPS;
     }
     else {
-        //the cup icons in UIAssets (button/timg/icon_000-143.tpl), one per CT cup; the pack's INFO says 100. A cup past them gets an earlier one
-        const u32 iconCount = 144;
-        snprintf(tplName, 0x20, "icon_%03d.tpl", realCupId % iconCount);
+        //one of the pack's menus for each CT cup; a cup past them gets an earlier one, unless it has its own (CupIcons)
+        snprintf(tplName, 0x20, "icon_%03d.tpl", realCupId % GetIconCount(control));
         bmgId = BMG_CUPS;
     }
     control.SetMessage(bmgId + realCupId);
     ChangeImage(control, "icon", tplName);
     ChangeImage(control, "icon_light_01", tplName);
     ChangeImage(control, "icon_light_02", tplName);
+    static const char* const iconPanes[3] ={ "icon", "icon_light_01", "icon_light_02" };
+    if (!CupsConfig::IsRegCup(pulsarCupId)) CupIcons::Set(control, realCupId, iconPanes, 3); //a changed one, or a new cup's: they have a file of their own
 }
 
 

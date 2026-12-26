@@ -245,7 +245,7 @@ static void SetAwardsResultCupInfo(LayoutUIControl& awardType, const char* textB
     PulsarCupId id = CupsConfig::sInstance->lastSelectedCup;
     if (!CupsConfig::IsRegCup(id)) {
         awardType.layout.GetPaneByName("cup_icon")->flag &= ~1;
-        info.bmgToPass[1] = BMG_CUPS + CupsConfig::ConvertCup_PulsarIdToRealId(id);
+        info.bmgToPass[1] = BMG_CUPS + CupsConfig::sInstance->GetCupNumber(id);
     }
     awardType.SetTextBoxMessage(textBoxName, bmgId, &info);
 }
@@ -255,7 +255,7 @@ static void SetGPIntroInfo(LayoutUIControl& titleText, u32 bmgId, Text::Info& in
     PulsarCupId id = CupsConfig::sInstance->lastSelectedCup;
     if (!CupsConfig::IsRegCup(id)) {
         titleText.layout.GetPaneByName("cup_icon")->flag &= ~1;
-        info.bmgToPass[1] = BMG_CUPS + CupsConfig::ConvertCup_PulsarIdToRealId(id);
+        info.bmgToPass[1] = BMG_CUPS + CupsConfig::sInstance->GetCupNumber(id);
     }
     titleText.SetMessage(bmgId, &info);
 }
@@ -267,7 +267,7 @@ static void SetGPBottomText(CtrlMenuInstructionText& bottomText, u32 bmgId, Text
     PulsarCupId id = static_cast<PulsarCupId>(cupPage->ctrlMenuCupSelectCup.curCupID);
 
     if (!CupsConfig::IsRegCup(id)) {
-        u32 realCupId = CupsConfig::ConvertCup_PulsarIdToRealId(id);
+        u32 realCupId = CupsConfig::sInstance->GetCupNumber(id);
         register u32 cc;
         asm(mr cc, r28;);
         u8 status = Settings::Mgr::GetGPStatus(realCupId, cc);
