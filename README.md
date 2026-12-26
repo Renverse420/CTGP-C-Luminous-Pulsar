@@ -98,7 +98,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | A track update in the game (a made-up one) | The Track Tool | One of its tracks |
 | :---: | :---: | :---: |
-| ![A track update in the game](docs/images/track-update.jpg) | ![The Track Tool](docs/images/track-tool.jpg) | ![One of its tracks](docs/images/track-tool-track.jpg) |
+| ![A track update in the game](docs/images/track-update.jpg) | ![The Track Tool](docs/images/track-tool-2.jpg) | ![One of its tracks](docs/images/track-tool-track.jpg) |
 
 | Changelog in Luminous Redux | Changelog in CTGP Classic |
 | :---: | :---: |
