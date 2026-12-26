@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-26: Luminous Redux Beta 159, CTGP Classic v5 Beta 47
+
+### Track updates
+- **New tracks no longer need a new beta.** The packs' project managers add, change and remove tracks, track versions, cups, cup icons, battle arenas, songs and expert ghosts in a program of their own, the Track Tool, and publish them as "Track Update 1", 2 and so on. An update is live at once.
+- The main menu offers it, downloads only what the pack doesn't have yet and starts the game again with the new tracks (`Update/UpdateClient.cpp`, `Tracks/TrackUpdate.hpp`). When there is a new beta as well, both come in one download. The license page and the changelog show track updates too.
+- The files go over the pack's own, and nothing in the pack's folder changes (`Update/UpdateStorage.cpp`). When new tracks don't start three times in a row, or one of their files is lost or cut short, the pack's own tracks are played and the game offers the update again.
+- Each update is signed with its author's key, and that key by the pack's own. The games take nothing but track files from one, never code. `CodeR.pul` stays as it is, and with it the hash that Retro WFC knows.
+- **Everybody in a room has the same tracks.** The room key has the track list in it, in friend rooms, in worldwides and on Retro WFC. Before a player goes online from the main menu, the game asks for the newest tracks. On Direct Connection somebody with other tracks is told why they can't join.
+- The Luminous & Classic Launcher (PC) brings a pack the newest tracks before it starts the game or copies the pack to an SD card (since its version 1.8.0).
+
+### Battle arenas and cups
+- **Up to 16 battle cups.** The arenas and their songs can come from a file, `Binaries/Arenas.pul`, with their names and authors in `Config.pul`; without it the packs have the arenas they had (`SlotExpansion/BattleArenas.cpp`). The battle cup select shows four cups between arrows when there are more, and empty places are hidden. CTGP Classic has this page now too, with the game's own ten arenas until an update brings others.
+- Cups can have icons from a file, `Binaries/CupIcons.pul` (`SlotExpansion/UI/CupIcons.cpp`). A cup without any track isn't shown, and the cups after it keep their own name, icon and trophies.
+- A track's versions keep the players' times and ghosts when they get another number.
+
+### Fixes
+- Crash when a crate broke on a track without the crates' effect files, and on tracks that have DS Desert Hills' sun or the pylons on a slot that isn't made for them (`SlotExpansion/TrackGuards.cpp`). GBA Shy Guy Beach's ships still need their own slot.
+- A track with more than 9 laps, and an expert ghost that is too long, no longer stop the game.
+- In the vote for a battle arena, a player who was still on the list of arenas when the time ran out had no valid vote. When it won, the room waited until the page's time was up.
+
+### Builds of your own
+- `Network/MatchCommand.cpp` isn't in this repo. A build's own one has to send and compare `Tracks::GetRoomKey()` where it had the plain room key, and do the same in battle worldwides (`ROOMTYPE_BT_REGIONAL`), which had no room key until now: the arenas are part of the track list.
+- The new texts are pack assets (`RaceAssets.szs`), not in this repo.
+
+### Room server
+- `djtracks.py` goes next to `djserver.py` and keeps the packs' track updates; without it the server works as before. `DirectJoinServer/README.md` says how to set it up. It needs Python 3.9 or newer and one more open port (TCP 47802). The Track Tool isn't published; the first lines of `djtracks.py` describe what it sends.
+
+### Tests
+- In Dolphin, Luminous Redux on all four discs and CTGP Classic on the PAL disc: new, changed and removed tracks, versions, ghosts, songs, icons and arenas; downloads that were stopped, cut off or damaged, a server that is silent or goes away in the middle; Direct Connection rooms with the same and with other tracks, and joining a battle on the 21st arena. Also through both Wii launchers and in the native PC version (WiiCompiled), which gets new tracks from the PC launcher. The released files themselves: races over the public room server, and both packs log in to Retro WFC. Not tested on a console.
+
 ## 2026-12-25: Luminous Redux Beta 158, CTGP Classic v5 Beta 46
 
 Beta 157 and v5 Beta 45 were never announced; they had the fix without the new message.
