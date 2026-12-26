@@ -23,6 +23,7 @@ static const u32 VARIANT_TRACKS_BASE = 0x400000;
 */
 static const u32 VARIANT_AUTHORS = 0x520000;
 
+void CreateBlockedNameBuffers(); //once, by System::Init
 int GetTrackAuthorBMGId(u32 trackBmgId); //the author of a name GetTrackBMGId and the like give; BMG_NINTENDO for the game's tracks
 int GetTrackBMGId(PulsarId pulsarId, bool useCommonName);
 int GetTrackVariantBMGId(PulsarId pulsarId, u8 variantIdx);

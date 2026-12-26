@@ -57,12 +57,11 @@ void CustomLayout::Init(IO& separateIO, const char* modFolder) {
     cupCount = CupsConfig::sInstance->GetDefinedCtsCupCount();
     if(cupCount == 0) return;
     const u32 size = GetFileSize(offsetof(File, places), sizeof(Place), GetPlaceCount());
-    file = io->Alloc<File>(size);
+    file = static_cast<File*>(System::AllocPermanent(nw4r::ut::RoundUp(size, 0x20)));
     if(file == nullptr) {
         cupCount = 0;
         return;
     }
-    memset(file, 0, size);
     file->magic = File::fileMagic;
     file->version = File::curVersion;
     file->cupCount = cupCount;

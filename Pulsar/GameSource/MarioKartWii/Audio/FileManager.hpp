@@ -14,6 +14,7 @@ Contributors:
 using namespace nw4r;
 namespace Audio {
 class GroupBankRequester {
+public:
     struct Request {
         Request(); //80700460
         u32 id;

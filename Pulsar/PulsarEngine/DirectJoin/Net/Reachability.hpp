@@ -45,6 +45,7 @@ struct ReachabilityResult {
     bool lanOk;  // GetLanIp() returned something plausible
 };
 
+void CreateHttpBuffer();  // once, by System::Init
 void RunReachabilityTest(u16 gamePort, ReachabilityResult& out);  // blocking; hard cap ~8 seconds total
 bool TryMapPort(u16 port, u32* outExternalIp);  // NAT-PMP then UPnP; maps UDP port->same port; may set *outExternalIp (0 if unknown)
 u32 StunGetPublicIp();  // RFC 5389 Binding Request against public STUN servers; public IPv4 host byte order, 0 on failure; ~3s cap

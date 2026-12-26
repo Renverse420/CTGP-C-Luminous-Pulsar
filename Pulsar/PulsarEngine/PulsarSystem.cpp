@@ -6,6 +6,9 @@
 #include <PulsarSystem.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <UI/EventTable/RoomTable.hpp>
+#include <UI/EventTable/EventTable.hpp>
+#include <SlotExpansion/UI/ExpansionUIMisc.hpp>
+#include <DirectJoin/Net/Reachability.hpp>
 #include <Extensions/LECODE/LECODEMgr.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KOHost.hpp>
@@ -17,9 +20,11 @@
 #include <core/egg/DVD/DvdRipper.hpp>
 #include <core/System/SystemManager.hpp>
 #include <core/rvl/os/OS.hpp>
+#include <core/rvl/MEM/MEMexpHeap.hpp>
 #include <Network/PacketExpansion.hpp>
 #include <Network/Rating/VRating.hpp>
 #include <IO/SZSFile.hpp>
+#include <IO/FastLoads.hpp>
 #include <Launcher.hpp>
 
 namespace Pulsar {
@@ -27,20 +32,29 @@ namespace Pulsar {
 System* System::sInstance = nullptr;
 System::Inherit* System::inherit = nullptr;
 
-//The loader has just given the memory of its copy of the code file back to this heap, with the file still in it. The game's task threads (their current
-//task) and several classes of the mod never set every field and count on memory nobody used before, all zeros
-static void ClearFreeMemory(EGG::ExpHeap& heap) {
-    const u32 size = heap.getAllocatableSize(0x20);
-    void* block = heap.alloc(size, 0x20);
-    if(block == nullptr) return;
-    memset(block, 0, size);
-    heap.free(block);
+//The game's task threads (their current task) and several classes of the mod never set every field and count on memory nobody used before, all zeros.
+//The loader has just given the memory of its copy of the code file back to the system heap, with the file still in it, and in the second memory is, on a
+//console, what the last program left there (Dolphin's is all zeros). Neither heap clears what it gives out, only the scenes' do. So: zeros in each free
+//block, in its first most bytes
+static void ClearFreeMemory(const EGG::ExpHeap& heap, u32 most) {
+    const MEM::iExpHeapHead* blocks = reinterpret_cast<const MEM::iExpHeapHead*>(reinterpret_cast<const u8*>(heap.rvlHeap) + 0x3c);
+    for(MEM::iExpHeapMBlockHead* block = blocks->freeBlocks.head; block != nullptr; block = block->nextBlock) memset(block + 1, 0, ut::Min(block->blockSize, most));
+}
+
+void* System::AllocPermanent(u32 size, u32 align) {
+    void* block = nullptr;
+    const RootScene* root = RootScene::sInstance;
+    if(root != nullptr && root->expHeapGroup.heaps[1] != nullptr) block = EGG::Heap::alloc(size, align, root->expHeapGroup.heaps[1]);
+    if(block == nullptr) block = EGG::Heap::alloc(size, align, RKSystem::mInstance.EGGSystem);
+    if(block != nullptr) memset(block, 0, size);
+    return block;
 }
 
 void System::CreateSystem() {
     if(sInstance != nullptr) return;
-    ClearFreeMemory(*RKSystem::mInstance.EGGSystem);
-    EGG::Heap* heap = RKSystem::mInstance.EGGSystem;
+    ClearFreeMemory(*RKSystem::mInstance.EGGSystem, 0xFFFFFFFF);
+    EGG::ExpHeap* heap = RootScene::sInstance->expHeapGroup.heaps[1]; //what is made here stays for good (AllocPermanent's comment)
+    ClearFreeMemory(*heap, 0x200000); //many times what is made
     const EGG::Heap* prev = heap->BecomeCurrentHeap();
     System* system;
     if(inherit != nullptr) {
@@ -53,12 +67,13 @@ void System::CreateSystem() {
     system->Init(conf);
     prev->BecomeCurrentHeap();
     conf.Destroy();
+    ClearFreeMemory(*heap, 0x200000); //what was only needed meanwhile: the game's own classes count on zeros in here too (the Home Menu's crashes without)
 }
 //kmCall(0x80543bb4, System::CreateSystem);
 BootHook CreateSystem(System::CreateSystem, 0);
 
 System::System() :
-    heap(RKSystem::mInstance.EGGSystem), taskThread(EGG::TaskThread::Create(8, 0, 0x4000, this->heap)),
+    heap(RKSystem::mInstance.EGGSystem), taskThread(EGG::TaskThread::Create(8, 0, 0x4000, RootScene::sInstance->expHeapGroup.heaps[1])),
     //Modes
     koMgr(nullptr), ottHideNames(false), rawAssetBmg(nullptr) {
 }
@@ -103,6 +118,11 @@ void System::Init(const ConfigFile& conf) {
     this->rawBmg = EGG::Heap::alloc<BMGHeader>(confBMG->fileLength, 0x4, RootScene::sInstance->expHeapGroup.heaps[1]);
     memcpy(this->rawBmg, confBMG, confBMG->fileLength);
     UI::RoomTable::CreatePictureHeap(RootScene::sInstance->expHeapGroup.heaps[1]);
+    FastLoads::CreateKeptReads();
+    UI::RoomTable::CreateTable();
+    UI::EventTablePage::CreateRecords();
+    UI::CreateBlockedNameBuffers();
+    DirectJoin::Net::CreateHttpBuffer();
     this->customBmgs.Init(*this->rawBmg);
     this->InitAssetBMG();
 

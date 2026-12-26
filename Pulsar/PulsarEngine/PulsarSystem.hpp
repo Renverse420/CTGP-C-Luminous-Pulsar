@@ -80,6 +80,10 @@ public:
 
     const char* GetModFolder() const { return modFolderName; }
     static void CreateSystem();
+    /*Memory the mod keeps for good, all zeros. While the game starts it is a piece of the second memory (55 MB are free then; the scenes take all of
+    it later), afterwards of the system heap. That one is the game's smallest: the mod's code lies in it, and what comes and goes (the folder lists, the
+    ghosts' data, the updates' texts) needs its room (2026-12-25: 87 KB were left, 80 KB of tables and buffers for good have moved out)*/
+    static void* AllocPermanent(u32 size, u32 align = 0x20);
 
     //Network
     static asmFunc GetRaceCount();

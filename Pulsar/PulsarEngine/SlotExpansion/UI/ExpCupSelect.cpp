@@ -58,6 +58,9 @@ void ExpCupSelect::OnActivate() {
     for (u32 i = 0; i < cupButtonCount; ++i) GetCupButton(this->ctrlMenuCupSelectCup, i).manipulator.inaccessible = false;
     this->UpdateArrows(); //the CT order can have changed the cup count
     Pages::CupSelect::OnActivate();
+    //what the last pages changed (the drift, the rules) is saved now, while a cup is being picked: the game does it once the menu is left, and
+    //the next screen doesn't begin to load before it is done (0.2 seconds)
+    SectionMgr::sInstance->rksysRequester->RequestSaveLicenseIfNewContent();
 }
 
 //Hidden, and skipped by the cursor, when all the cups fit on the page (a CT order with 10 cups or fewer, or a small pack)

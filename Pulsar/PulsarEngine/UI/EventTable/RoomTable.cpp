@@ -56,20 +56,16 @@ struct Memory {
     Changes changes;
 };
 
-//On the system heap, made when the first section loads: static memory counts against what the code may take at startup (boot-memory
-//note), and a BootHook would change the order of the others (BootHook's positions are list indices)
+//In the second memory (System::AllocPermanent), made by System::Init: static memory counts against what the code may take at startup
 static Table* table = nullptr;
 static Changes* changes = nullptr;
 
-static void CreateTable() { //at every section load
-    if(table != nullptr) return;
-    Memory* memory = EGG::Heap::alloc<Memory>(sizeof(Memory), 0x8, RKSystem::mInstance.EGGSystem);
+void CreateTable() {
+    Memory* memory = static_cast<Memory*>(System::AllocPermanent(sizeof(Memory)));
     if(memory == nullptr) return;
-    memset(memory, 0, sizeof(Memory));
     table = &memory->table;
     changes = &memory->changes;
 }
-static SectionLoadHook createTable(CreateTable);
 
 const Table& Get() { return *table; }
 bool HasTable() { return table != nullptr && table->gpCount > 0; }

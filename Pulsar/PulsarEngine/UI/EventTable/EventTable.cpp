@@ -53,16 +53,10 @@ struct PointsRecord {
     RFL::StoreData mii;
 };
 
-//maxRecords of them, on the system heap, made when the first section loads: static memory counts against what the code may take at
-//startup, and a BootHook would change the order of the others (BootHook's positions are list indices)
+//maxRecords of them, in the second memory (System::AllocPermanent), made by System::Init: static memory counts against what the code may take at startup
 static PointsRecord* records = nullptr;
 
-static void CreateRecords() {
-    if(records != nullptr) return;
-    records = EGG::Heap::alloc<PointsRecord>(sizeof(PointsRecord) * maxRecords, 0x4, RKSystem::mInstance.EGGSystem);
-    if(records != nullptr) memset(records, 0, sizeof(PointsRecord) * maxRecords);
-}
-static SectionLoadHook createRecords(CreateRecords);
+void EventTablePage::CreateRecords() { records = static_cast<PointsRecord*>(System::AllocPermanent(sizeof(PointsRecord) * maxRecords)); }
 static s32 firstSeenRace = -1; //the first race of this GP this console set up (SELECTStageMgr::PrepareRace)
 static s32 lastSetUpRace = -1;
 static bool isGPFinished = false; //this GP's last race went into the room's table
@@ -617,7 +611,7 @@ void EventTablePage::OnActivate() {
         return;
     }
     ExpVR* vr = GetVRPage();
-    if(vr != nullptr) vr->SetEventTableUp(true);
+    if(vr != nullptr) vr->SetCovered(true);
     this->Fill();
     this->framesToRefresh = refreshFrames;
     MenuInteractable::OnActivate();
@@ -635,7 +629,7 @@ void EventTablePage::OnActivate() {
 void EventTablePage::OnDeactivate() {
     if(!this->isRoomPage) {
         ExpVR* vr = GetVRPage();
-        if(vr != nullptr) vr->SetEventTableUp(false);
+        if(vr != nullptr) vr->SetCovered(false);
     }
     MenuInteractable::OnDeactivate();
 }

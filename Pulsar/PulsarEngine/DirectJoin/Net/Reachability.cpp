@@ -28,7 +28,7 @@
  
 #include <kamek.hpp>
 #include <core/rvl/OS/OS.hpp>
-#include <core/RK/RKSystem.hpp>
+#include <PulsarSystem.hpp>
 #include <core/egg/mem/Heap.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <DirectJoin/Net/Reachability.hpp>
@@ -49,16 +49,11 @@ enum {
     TOTAL_STUN_MS = 3000
 };
 
-// shared: device description, SOAP request+response. On the system heap, made when the first section loads (on the main thread, long
-// before the task thread's mapping uses it): as a static buffer it counted against what the mod may take at startup (the boot-memory
-// limit, 2026-12-15), and a BootHook would change the order of the others (BootHook's positions are list indices)
+// shared: device description, SOAP request+response. In the second memory (System::AllocPermanent), made by System::Init, long before the
+// task thread's mapping uses it: as a static buffer it counted against what the mod may take at startup (the boot-memory limit, 2026-12-15)
 static const u32 httpBufSize = 8192;
 static char* s_httpBuf = nullptr;
-static void CreateHttpBuffer() {
-    if (s_httpBuf != nullptr) return;
-    s_httpBuf = static_cast<char*>(EGG::Heap::alloc(httpBufSize, 0x4, RKSystem::mInstance.EGGSystem));
-}
-static SectionLoadHook createHttpBuffer(CreateHttpBuffer);
+void CreateHttpBuffer() { s_httpBuf = static_cast<char*>(System::AllocPermanent(httpBufSize)); }
 
 struct MapOutcome {
     bool responded;  // a NAT-PMP gateway spoke the protocol

@@ -145,7 +145,14 @@ static NandUtils::Result CheckRKSYSLength(NandMgr* mgr, u32 length) {
 }
 kmBranch(0x8052c20c, CheckRKSYSLength);
 
-static NandUtils::Result WriteToRKSYS(NandMgr* mgr, const void* buffer, u32 size, u32 offset, bool r7) {
+/*The save's main part (its first 0x28000 bytes, all but the ghosts; the last four are the checksum of the rest) is written whole each time, 0.2
+seconds, and every time the single player menus are left, whether or not anything changed (VSSettings::OnDispose). What the file has already isn't
+written again (2026-12-25). Known only after a write that went well: the first one of a game always happens*/
+static const u32 mainSize = 0x28000;
+static u32 writtenChecksum = 0;
+static bool isWrittenKnown = false;
+
+static NandUtils::Result WriteToFile(NandMgr* mgr, const void* buffer, u32 size, u32 offset, bool r7) {
     if(!IsOn()) return GameWrite(mgr, buffer, size, offset, r7);
     CloneOnce(mgr);
     Launcher::FileStruct file;
@@ -163,10 +170,28 @@ static NandUtils::Result WriteToRKSYS(NandMgr* mgr, const void* buffer, u32 size
     mgr->isBusy = false;
     return isWritten && isClosed ? NandUtils::NAND_RESULT_OK : NandUtils::NAND_RESULT_OTHER_ERRORS;
 }
+
+static NandUtils::Result WriteToRKSYS(NandMgr* mgr, const void* buffer, u32 size, u32 offset, bool r7) {
+    if(offset >= mainSize) return WriteToFile(mgr, buffer, size, offset, r7); //a ghost
+    const bool isMain = offset == 0 && size == mainSize;
+    const u32 checksum = isMain ? static_cast<const u32*>(buffer)[mainSize / 4 - 1] : 0;
+    if(isMain && isWrittenKnown && checksum == writtenChecksum) {
+        mgr->isBusy = false;
+        return NandUtils::NAND_RESULT_OK;
+    }
+    isWrittenKnown = false;
+    const NandUtils::Result result = WriteToFile(mgr, buffer, size, offset, r7);
+    if(isMain && result == NandUtils::NAND_RESULT_OK) {
+        writtenChecksum = checksum;
+        isWrittenKnown = true;
+    }
+    return result;
+}
 kmBranch(0x8052c2d0, WriteToRKSYS);
 
 //The game's makes a file of zeros of the whole length (and the save's banner in the console's memory, which is left out here)
 static NandUtils::Result CreateRKSYS(NandMgr* mgr, u32 length) {
+    isWrittenKnown = false;
     if(!IsOn()) return GameCreate(mgr, length);
     CloneOnce(mgr);
     void* piece = mgr->rkg;
@@ -190,6 +215,7 @@ kmBranch(0x8052c68c, CreateRKSYS);
 //More than its name says: the game's deletes the save and the files that go with it, looks whether the console's memory has room for a new one and
 //makes it (CreateRKSYS). So a new save is: this, then a write of its first 0x28000 bytes. The console's own files are none of this code's business
 static NandUtils::Result DeleteRKSYS(NandMgr* mgr, u32 length, bool r5) {
+    isWrittenKnown = false;
     if(!IsOn()) return GameDelete(mgr, length, r5);
     char path[0x80];
     GetPath(path, sizeof(path));

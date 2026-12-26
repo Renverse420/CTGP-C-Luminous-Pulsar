@@ -96,64 +96,108 @@ static const u32 storedRun = 0x80000000;
 static const u32 u8Magic = 0x55AA382D;
 static const u32 yaz0Magic = 0x59617A30;
 
+/*The header, the archives and the runs of LumMenus.pul, 5 KB, read once a game (since 2026-12-25; before, for each archive of every menu and race).
+Again if the name stands for another file since (a downloaded beta's); null if it can't be read or isn't one*/
+static const MenusHeader* GetMenusTables(DVD::FileInfo& info) {
+    static const MenusHeader* tables = nullptr;
+    static u32 tablesPlace = 0, tablesFileSize = 0;
+    if(tables != nullptr && tablesPlace == info.startAddr && tablesFileSize == info.length) return tables;
+    alignas(0x20) u8 start[0x20];
+    if(DVD::ReadPrio(&info, start, 0x20, 0, 2) < 0x20) return nullptr;
+    const MenusHeader* header = reinterpret_cast<const MenusHeader*>(start);
+    if(header->magic != menusMagic || (header->version != 1 && header->version != 2) || header->archiveCount > 64 || header->runCount > 4096) return nullptr;
+    const u32 size = nw4r::ut::RoundUp(sizeof(MenusHeader) + header->archiveCount * sizeof(MenusArchive) + header->runCount * sizeof(MenusRun), 0x20);
+    void* read = System::AllocPermanent(size);
+    if(read == nullptr) return nullptr;
+    if(DVD::ReadPrio(&info, read, size, 0, 2) < static_cast<s32>(size)) {
+        EGG::Heap::free(read, nullptr);
+        return nullptr;
+    }
+    tables = static_cast<const MenusHeader*>(read); //another file's before: they stay, it happens once at most
+    tablesPlace = info.startAddr;
+    tablesFileSize = info.length;
+    return tables;
+}
+
+//how many of the runs from r on one read brings into limit bytes, and up to where: those that follow each other in the file, with small gaps read too
+static const u32 readSize = 0x40000, readGap = 0x4000;
+static u32 CountRunsAtOnce(const MenusRun* runs, u32 r, u32 end, u32 limit, u32& readEnd) {
+    const u32 start = runs[r].srcOffset;
+    u32 count = 0;
+    readEnd = start;
+    for(; r + count < end; ++count) {
+        const MenusRun& run = runs[r + count];
+        if((run.srcSize & storedRun) != 0 || (run.srcSize & 0x1F) != 0 || (run.srcOffset & 0x1F) != 0) break;
+        if(run.srcOffset < readEnd || run.srcOffset - readEnd > readGap || run.srcOffset + run.srcSize - start > limit) break;
+        readEnd = run.srcOffset + run.srcSize;
+    }
+    return count;
+}
+
 //Builds the archive called name from LumMenus.pul in file's place, as ArchiveFile::Load would have loaded an .szs: the archive from
-//mountHeap (freed by ArchiveFile::Unmount), the packed runs one at a time in workHeap as the game's compressed file was. False without
+//mountHeap (freed by ArchiveFile::Unmount), the packed runs, a few at a time, in workHeap as the game's compressed file was. False without
 static bool LoadFromMenus(ArchiveFile* file, const char* name, EGG::Heap* mountHeap, s32 allocDirection, EGG::Heap* workHeap) {
     if(file->status != ARCHIVE_STATUS_NONE) return false; //as ArchiveFile::Load, which loads nothing then
     DVD::FileInfo info;
     if(!DVD::Open(menusFile, &info)) return false;
     EGG::Heap* work = workHeap != nullptr ? workHeap : mountHeap;
     bool isDone = false;
-    u8* tables = nullptr;
     u8* image = nullptr;
     u8* packed = nullptr;
     const MenusArchive* archive = nullptr;
-    MenusHeader* header = EGG::Heap::alloc<MenusHeader>(0x20, -0x20, work);
-    if(header != nullptr && DVD::ReadPrio(&info, header, 0x20, 0, 2) >= 0x20 && header->magic == menusMagic && (header->version == 1 || header->version == 2)
-        && header->archiveCount <= 64 && header->runCount <= 4096) {
-        const u32 tablesSize = nw4r::ut::RoundUp(sizeof(MenusHeader) + header->archiveCount * sizeof(MenusArchive) + header->runCount * sizeof(MenusRun), 0x20);
-        tables = EGG::Heap::alloc<u8>(tablesSize, -0x20, work);
-        if(tables != nullptr && DVD::ReadPrio(&info, tables, tablesSize, 0, 2) >= static_cast<s32>(tablesSize)) {
-            const MenusArchive* archives = reinterpret_cast<const MenusArchive*>(tables + sizeof(MenusHeader));
-            const MenusRun* runs = reinterpret_cast<const MenusRun*>(&archives[header->archiveCount]);
-            for(u32 i = 0; i < header->archiveCount; ++i) if(strncmp(archives[i].name, name, sizeof(archives[i].name)) == 0) archive = &archives[i];
-            if(archive != nullptr && archive->firstRun + archive->runCount <= header->runCount && archive->headerSize <= archive->imageSize
-                && (archive->headerSize & 0x1F) == 0 && (archive->imageSize & 0x1F) == 0) {
-                image = EGG::Heap::alloc<u8>(archive->imageSize, allocDirection < 0 ? -0x20 : 0x20, mountHeap);
-                if(archive->maxRunSize > 0) packed = EGG::Heap::alloc<u8>(archive->maxRunSize, -0x20, work);
-                if(image != nullptr && (packed != nullptr || archive->maxRunSize == 0)
-                    && DVD::ReadPrio(&info, image, archive->headerSize, archive->headerOffset, 2) >= static_cast<s32>(archive->headerSize)
-                    && *reinterpret_cast<const u32*>(image) == u8Magic) {
-                    isDone = true;
-                    for(u32 r = archive->firstRun; r < archive->firstRun + archive->runCount; ++r) {
-                        const MenusRun& run = runs[r];
-                        const bool isStored = (run.srcSize & storedRun) != 0;
-                        const u32 srcSize = run.srcSize & ~storedRun;
-                        if((srcSize & 0x1F) != 0 || (run.dstOffset & 0x1F) != 0 || run.dstOffset < archive->headerSize || run.dstSize > archive->imageSize - run.dstOffset) {
-                            isDone = false;
-                            break;
-                        }
-                        if(isStored) { //straight into place
-                            if(srcSize != run.dstSize || DVD::ReadPrio(&info, image + run.dstOffset, srcSize, run.srcOffset, 2) < static_cast<s32>(srcSize)) {
-                                isDone = false;
-                                break;
-                            }
-                            continue;
-                        }
-                        if(srcSize > archive->maxRunSize || DVD::ReadPrio(&info, packed, srcSize, run.srcOffset, 2) < static_cast<s32>(srcSize)
-                            || reinterpret_cast<const u32*>(packed)[0] != yaz0Magic || reinterpret_cast<const u32*>(packed)[1] != run.dstSize) {
-                            isDone = false;
-                            break;
-                        }
-                        EGG::Decomp::decodeSZS(packed, image + run.dstOffset);
+    const MenusHeader* header = GetMenusTables(info);
+    if(header != nullptr) {
+        const MenusArchive* archives = reinterpret_cast<const MenusArchive*>(&header[1]);
+        const MenusRun* runs = reinterpret_cast<const MenusRun*>(&archives[header->archiveCount]);
+        for(u32 i = 0; i < header->archiveCount; ++i) if(strncmp(archives[i].name, name, sizeof(archives[i].name)) == 0) archive = &archives[i];
+        if(archive != nullptr && archive->firstRun + archive->runCount <= header->runCount && archive->headerSize <= archive->imageSize
+            && (archive->headerSize & 0x1F) == 0 && (archive->imageSize & 0x1F) == 0) {
+            image = EGG::Heap::alloc<u8>(archive->imageSize, allocDirection < 0 ? -0x20 : 0x20, mountHeap);
+            u32 packedSize = archive->maxRunSize; //the least that works, one run at a time
+            if(packedSize > 0) {
+                if(packedSize < readSize) {
+                    packed = EGG::Heap::alloc<u8>(readSize, -0x20, work);
+                    if(packed != nullptr) packedSize = readSize;
+                }
+                if(packed == nullptr) packed = EGG::Heap::alloc<u8>(packedSize, -0x20, work);
+            }
+            if(image != nullptr && (packed != nullptr || packedSize == 0)
+                && DVD::ReadPrio(&info, image, archive->headerSize, archive->headerOffset, 2) >= static_cast<s32>(archive->headerSize)
+                && *reinterpret_cast<const u32*>(image) == u8Magic) {
+                isDone = true;
+                const u32 end = archive->firstRun + archive->runCount;
+                for(u32 r = archive->firstRun; r < end && isDone;) {
+                    const MenusRun& first = runs[r];
+                    if((first.srcSize & storedRun) != 0) { //straight into place
+                        const u32 srcSize = first.srcSize & ~storedRun;
+                        isDone = (srcSize & 0x1F) == 0 && (first.dstOffset & 0x1F) == 0 && first.dstOffset >= archive->headerSize
+                            && first.dstSize <= archive->imageSize - first.dstOffset && srcSize == first.dstSize
+                            && DVD::ReadPrio(&info, image + first.dstOffset, srcSize, first.srcOffset, 2) >= static_cast<s32>(srcSize);
+                        ++r;
+                        continue;
                     }
+                    u32 readEnd;
+                    const u32 count = CountRunsAtOnce(runs, r, end, packedSize, readEnd);
+                    const u32 size = readEnd - first.srcOffset;
+                    if(count == 0 || DVD::ReadPrio(&info, packed, size, first.srcOffset, 2) < static_cast<s32>(size)) {
+                        isDone = false;
+                        break;
+                    }
+                    for(const MenusRun* run = &first; run < &first + count; ++run) {
+                        u8* source = packed + (run->srcOffset - first.srcOffset);
+                        if((run->dstOffset & 0x1F) != 0 || run->dstOffset < archive->headerSize || run->dstSize > archive->imageSize - run->dstOffset
+                            || reinterpret_cast<const u32*>(source)[0] != yaz0Magic || reinterpret_cast<const u32*>(source)[1] != run->dstSize) {
+                            isDone = false;
+                            break;
+                        }
+                        EGG::Decomp::decodeSZS(source, image + run->dstOffset);
+                    }
+                    r += count;
                 }
             }
         }
     }
     if(packed != nullptr) EGG::Heap::free(packed, work);
-    if(tables != nullptr) EGG::Heap::free(tables, work);
-    if(header != nullptr) EGG::Heap::free(header, work);
     DVD::Close(&info);
     if(!isDone) {
         if(image != nullptr) EGG::Heap::free(image, mountHeap);

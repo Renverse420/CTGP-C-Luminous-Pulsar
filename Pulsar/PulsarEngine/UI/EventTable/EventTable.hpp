@@ -53,6 +53,7 @@ public:
     static const u32 maxTeams = 6; //rows for Extended Teams' teams: the best 6 of the teams in play (TEAM_COUNT is 15 since 2026-12-14)
     static const u32 qrTextureSide = 192; //texels: the biggest code (177 modules) with its light border, in IA4's 8 texel tiles
     static const u8 noPlayer = 0xFF;
+    static void CreateRecords(); //the players' points of every race; once, by System::Init
 
     EventTablePage();
     ~EventTablePage() override;
