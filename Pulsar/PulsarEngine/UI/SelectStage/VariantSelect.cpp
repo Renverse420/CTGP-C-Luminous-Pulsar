@@ -61,7 +61,7 @@ void VariantSelect::BeforeControlUpdate() {
     Pages::SELECTStageMgr* selectStageMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
     if(selectStageMgr != nullptr) {
         CountDown* timer = &selectStageMgr->countdown;
-        if(timer->countdown <= 0) {
+        if(timer->countdown <= 0 && this->currentState == STATE_ACTIVE) { //as the game's course page: once a version is clicked the vote is there, and the page is only leaving
             CupsConfig* cups = CupsConfig::sInstance;
             if(cups != nullptr) {
                 cups->ClearPendingVariant();
