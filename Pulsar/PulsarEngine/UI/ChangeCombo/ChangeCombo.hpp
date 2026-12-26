@@ -9,6 +9,7 @@
 #include <MarioKartWii/UI/Page/Menu/MultiDriftSelect.hpp>
 #include <MarioKartWii/UI/Page/Other/VR.hpp>
 #include <UI/UI.hpp>
+#include <UI/ExtendedTeamSelect/TeamColorList.hpp>
 
 /*Implements a custom version of the well known "change combo btw race":
 -Extends the VR page and adds 2 buttons, one to randomize and the other to manually change
@@ -29,7 +30,7 @@ public:
     void OnButtonSelect(PushButton& button, u32 hudSlotId);
     void OnActivate() override; //VR::OnActivate, then whether the Change Combo button shows
     void AfterControlUpdate() override; //VR::AfterControlUpdate, then the Event Table's hint and Z or - opening it (UI/EventTable)
-    void SetEventTableUp(bool isUp); //while the Event Table is over this page, its controls are hidden, then shown as they were
+    void SetCovered(bool isCovered); //while the Event Table is over this page, or its own list of team colors is open, its controls are hidden, then shown as they were
     s32 rouletteCounter;
     CountDown countdown;
     CountDownTimerControl countdownControl;
@@ -56,20 +57,19 @@ public:
     PageId nextPageId; //when you press a button
     u8 menuState;
 
-    //the Event Table (friend rooms): its hint and what SetEventTableUp hides, the title, the bottom bar, the buttons, the 12 rows and their
-    //arrows
-    static const u32 eventTableHiddenCount = 6 + 12 + 12;
+    //the Event Table (friend rooms): its hint and what SetCovered hides, the title, the bottom bar, the buttons, the 12 rows and their arrows
+    static const u32 coveredCount = 6 + 12 + 12;
     LayoutUIControl eventTableHint; //"Press Z (or -) for Event Table", above the bottom bar on the right
     u32 eventTableHintBmg;
-    bool isEventTableUp;
-    bool wereHiddenUnderEventTable[eventTableHiddenCount];
+    bool isCovered;
+    bool wereHidden[coveredCount];
 private:
     //the settings button's description leaves the bottom bar with the cursor: the bar's own message comes back
     void ExtOnButtonDeselect(PushButton& button, u32 hudSlotId);
     PtmfHolder_2A<ExpVR, void, PushButton&, u32> onButtonDeselectHandler;
 
     //Extended Teams after someone came in during the race (UI/ExtendedTeamSelect/VoteTeams.hpp): the host has an arrow beside each player
-    //to change their team, and everybody's rows follow
+    //that opens the list of team colors (TeamColorList.hpp), and everybody's rows follow
 public:
     void SetTeamRow(u32 row, u32 playerId) { this->rowPlayers[row] = static_cast<u8>(playerId); } //VR::OnActivate is filling that row
 private:
@@ -79,8 +79,24 @@ private:
     void UpdateTeamRows();
     void SetBottomMessage();
     PtmfHolder_2A<ExpVR, void, PushButton&, u32> onTeamArrowClickHandler;
-    PushButton teamArrows[12]; //made only when hasTeamArrows
+    void OnTeamColorClick(PushButton& key, u32 hudSlotId);
+    void OnListBackClick(PushButton& button, u32 hudSlotId);
+    void OnListBackPress(u32 hudSlotId);
+    void ShowColorList(bool isShown);
+    PtmfHolder_2A<ExpVR, void, PushButton&, u32> onTeamColorClickHandler;
+    PtmfHolder_2A<ExpVR, void, PushButton&, u32> onListBackClickHandler;
+    PtmfHolder_1A<ExpVR, void, u32> onListBackPressHandler;
+    //all of this made only when hasTeamArrows
+    PushButton teamArrows[12];
+    TeamColorList colorList;
+    CtrlMenuBackButton listBackButton; //this page has no Back of its own
+    u32 listedRow; //whose team the list is for
+    Vec3 listedRowPlace;
+    void SetButtonsReachable(bool isReachable); //the page's own four, OK and the others
+    u32 buttonPlayers[4]; //who may use them, but nobody can while the list is open
+    u32 framesToButtons; //and for a moment after it: they lie behind its lower keys
     bool hasTeamArrows;
+    bool isOnTeamArrow; //the cursor: the bottom bar says what A does there
     u8 rowPlayers[12]; //the player each row shows, 0xFF for none
     u8 rowTeams[12]; //the team it was last colored for
 };

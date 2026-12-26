@@ -77,12 +77,10 @@ ExtendedTeamID GetTeam(u32 playerId) {
     return ExtendedTeamManager::sInstance->GetPlayerTeamByAID(player->aid, player->hudSlotid);
 }
 
-void SetNextTeam(u32 playerId) {
+void SetTeam(u32 playerId, ExtendedTeamID team) {
     const PlayerInfo* player = GetPlayer(playerId);
     if(player == nullptr || !CanChange()) return;
-    ExtendedTeamManager* manager = ExtendedTeamManager::sInstance;
-    const ExtendedTeamID next = ExtendedTeamSelect::GetNextTeam(manager->GetPlayerTeamByAID(player->aid, player->hudSlotid));
-    manager->SetTeamByAID(player->aid, player->hudSlotid, next);
+    ExtendedTeamManager::sInstance->SetTeamByAID(player->aid, player->hudSlotid, team);
 }
 
 /*

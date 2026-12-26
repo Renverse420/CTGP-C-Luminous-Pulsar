@@ -6,6 +6,7 @@
 #include <UI/UI.hpp>
 #include <UI/ToggleControls.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
+#include <UI/ExtendedTeamSelect/TeamColorList.hpp>
 #include <core/rvl/gx/GXStruct.hpp>
 
 namespace Pulsar {
@@ -57,15 +58,14 @@ public:
     void OnFrontPress(u32 hudSlotId) {}
     void OnDisconnectClick(u32 hudSlotId) {}
 
-    void OnBackButtonClick(PushButton &button, u32 hudSlotId) {
-        OnBackPress(hudSlotId);
-    }
+    void OnBackButtonClick(PushButton &button, u32 hudSlotId);
 
     void OnStartRaceClick(PushButton &button, u32 hudSlotId);
     void OnStartRaceSelect(PushButton &button, u32 hudSlotId) {}
 
     void OnArrowClick(PushButton &button, u32 hudSlotId);
     void OnArrowSelect(PushButton &button, u32 hudSlotId) {}
+    void OnColorClick(PushButton &key, u32 hudSlotId);
 
     void UpdatePlayerTeam(u32 idx, ExtendedTeamID team);
     void UpdatePlayerTeamByAID(u8 aid, u8 playerIdOnConsole, ExtendedTeamID team);
@@ -87,6 +87,7 @@ private:
 
     PtmfHolder_2A<ExtendedTeamSelect, void, PushButton &, u32> onArrowClickHandler;
     PtmfHolder_2A<ExtendedTeamSelect, void, PushButton &, u32> onArrowSelectHandler;
+    PtmfHolder_2A<ExtendedTeamSelect, void, PushButton &, u32> onColorClickHandler;
 
     enum InternalControls {
         INSTRUCTION_TEXT,
@@ -116,8 +117,12 @@ private:
         TEAM_ENTRY_ARROW_9,
         TEAM_ENTRY_ARROW_10,
         TEAM_ENTRY_ARROW_11,
-        CONTROL_COUNT
+        TEAM_COLOR_0,
+        CONTROL_COUNT = TEAM_COLOR_0 + TeamColorList::keyCount
     };
+
+    bool IsListed(u32 aid, u32 playerOnAid) const { return aid == this->listedAid && playerOnAid == this->listedPlayerOnAid; }
+    void ShowColorList(bool isShown);
 
     CtrlMenuInstructionText instructionText;
     BusySymbol busySymbol;
@@ -127,14 +132,20 @@ private:
     MiiGroup *miiGroup;
     ExtendedTeamManager *manager;
 
+    //the list of colors for one player's team (TeamColorList.hpp): whose, by console and player there, as the rows move up when one leaves
+    TeamColorList colorList;
+    u32 listedAid;
+    u32 listedPlayerOnAid;
+    Vec3 rowPlaces[12]; //the brctr's: the listed player's row moves away from its place
+    u32 bottomBmg; //the bottom bar's text
+
     bool shouldDisconnect;
     bool isHost;
     u32 playerCount;
 
 public:
     static const void ChangeVRButtonColors(LayoutUIControl &button, ExtendedTeamID team);
-    //a click on a player's arrow: the team after theirs, whose color the arrow's border shows (here and at the vote: VoteTeams.hpp)
-    static ExtendedTeamID GetNextTeam(ExtendedTeamID team);
+    //the border of a player's arrow, which opens the list of colors, shows their team's (here and at the vote: VoteTeams.hpp)
     static void ChangeArrowColor(PushButton &arrow, ExtendedTeamID team);
 };
 

@@ -37,8 +37,14 @@ static const float teamRowShift = -5.0f; //a row's rating sticks out on its righ
 static const float teamArrowZ = 20.0f; //in front of the rows' ends, which are at 0
 static const s32 firstTeamArrowId = 10; //the arrows' buttonIds, by row
 static const u32 teamArrowTextChars = 32;
+//the page's controls: the 19 it has at every vote, then these
+static const u32 firstTeamArrow = 0x13;
+static const u32 firstTeamColor = firstTeamArrow + 12;
+static const u32 listBackControl = firstTeamColor + TeamColorList::keyCount;
+//With the pointer, OK would be under the hand that has just picked a color: one press of A too many must not leave the page for good
+static const u32 buttonsBackFrames = 20;
 
-ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false), hasTeamArrows(false) {
+ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isCovered(false), listedRow(0), framesToButtons(0), hasTeamArrows(false), isOnTeamArrow(false) {
     this->onRandomComboClick.subject = this;
     this->onRandomComboClick.ptmf = &ExpVR::RandomizeComboVR;
     this->onChangeComboClick.subject = this;
@@ -52,6 +58,12 @@ ExpVR::ExpVR() : comboButtonState(0), eventTableHintBmg(0), isEventTableUp(false
     this->onButtonDeselectHandler.ptmf = &ExpVR::ExtOnButtonDeselect;
     this->onTeamArrowClickHandler.subject = this;
     this->onTeamArrowClickHandler.ptmf = &ExpVR::OnTeamArrowClick;
+    this->onTeamColorClickHandler.subject = this;
+    this->onTeamColorClickHandler.ptmf = &ExpVR::OnTeamColorClick;
+    this->onListBackClickHandler.subject = this;
+    this->onListBackClickHandler.ptmf = &ExpVR::OnListBackClick;
+    this->onListBackPressHandler.subject = this;
+    this->onListBackPressHandler.ptmf = &ExpVR::OnListBackPress;
     for(u32 row = 0; row < 12; ++row) this->rowPlayers[row] = this->rowTeams[row] = 0xFF;
 }
 
@@ -61,7 +73,7 @@ kmWrite24(0x808998b3, 'PUL'); //WifiMemberConfirmButton -> PULiMemberConfirmButt
 void ExpVR::OnInit() {
     VoteTeams::OnVoteStart();
     this->hasTeamArrows = VoteTeams::CanChange();
-    this->InitControlGroup(this->hasTeamArrows ? 0x13 + 12 : 0x13);
+    this->InitControlGroup(this->hasTeamArrows ? listBackControl + 1 : firstTeamArrow);
     VR::OnInit();
 
     this->AddControl(0xF, this->randomComboButton, 0);
@@ -221,7 +233,9 @@ void ExpVR::ExtOnButtonDeselect(PushButton& button, u32 hudSlotId) {
 //The bottom bar's own message: the game's, or that the teams can be changed (VoteTeams.hpp)
 void ExpVR::SetBottomMessage() {
     if(VoteTeams::AreOpen()) {
-        this->ctrlMenuBottomMessage.SetMessage(VoteTeams::CanChange() ? BMG_EXTENDEDTEAMS_VOTE_HOST : BMG_EXTENDEDTEAMS_VOTE_GUEST);
+        u32 bmgId = VoteTeams::CanChange() ? BMG_EXTENDEDTEAMS_VOTE_HOST : BMG_EXTENDEDTEAMS_VOTE_GUEST;
+        if(this->isOnTeamArrow) bmgId = BMG_EXTENDEDTEAMS_VOTE_COLOR_HINT;
+        this->ctrlMenuBottomMessage.SetMessage(bmgId);
         return;
     }
     const Pages::SELECTStageMgr* stage = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
@@ -241,7 +255,7 @@ void ExpVR::LoadTeamArrows() {
         this->vrControls[row].CalcPositions();
 
         PushButton& arrow = this->teamArrows[row];
-        this->AddControl(0x13 + row, arrow, 0);
+        this->AddControl(firstTeamArrow + row, arrow, 0);
         char variant[16];
         snprintf(variant, sizeof(variant), "player%d", row + 1);
         arrow.Load(UI::buttonFolder, "ExpandedTeamPlayerArrow", variant, 1, 0, true); //OnActivate shows those of the rows with a player
@@ -254,6 +268,13 @@ void ExpVR::LoadTeamArrows() {
         arrow.CalcPositions();
         arrow.isHidden = true;
     }
+    for(u32 i = 0; i < TeamColorList::keyCount; ++i) this->colorList.LoadKey(*this, firstTeamColor + i, i, this->onTeamColorClickHandler);
+    this->AddControl(listBackControl, this->listBackButton, 0);
+    this->listBackButton.Load(UI::buttonFolder, "Back", "ButtonBack", 1, 1, true); //as the game's menus
+    this->listBackButton.SetOnClickHandler(this->onListBackClickHandler, 0);
+    this->listBackButton.isHidden = true;
+    TeamColorList::SetReachable(this->listBackButton, false);
+    this->manipulatorManager.SetGlobalHandler(BACK_PRESS, this->onListBackPressHandler, false, false);
 }
 
 //The arrows of the rows with a player. The cursor starts on the newcomer's, not on OK: that shows who is new, and one press of A too many
@@ -272,17 +293,77 @@ void ExpVR::ShowTeamArrows() {
     }
 }
 
+//a player's arrow: the list of colors for their team
 void ExpVR::OnTeamArrowClick(PushButton& button, u32 hudSlotId) {
     const u32 row = button.buttonId - firstTeamArrowId;
-    if(row < 12 && this->rowPlayers[row] < 12) VoteTeams::SetNextTeam(this->rowPlayers[row]);
+    if(row >= 12 || this->rowPlayers[row] >= 12 || this->isCovered) return;
+    this->listedRow = row;
+    this->colorList.Open(VoteTeams::GetTeam(this->rowPlayers[row]));
+    this->ShowColorList(true);
+}
+
+void ExpVR::OnTeamColorClick(PushButton& key, u32 hudSlotId) {
+    if(!this->colorList.IsOpen()) return;
+    VoteTeams::SetTeam(this->rowPlayers[this->listedRow], TeamColorList::GetTeam(key));
+    this->ShowColorList(false);
+}
+
+void ExpVR::OnListBackClick(PushButton& button, u32 hudSlotId) {
+    if(this->colorList.IsOpen()) this->ShowColorList(false);
+}
+
+void ExpVR::OnListBackPress(u32 hudSlotId) {
+    if(!this->colorList.IsOpen()) return; //B does nothing at the vote
+    this->PlaySound(SOUND_ID_BACK_PRESS, -1);
+    this->ShowColorList(false);
+}
+
+void ExpVR::SetButtonsReachable(bool isReachable) {
+    PushButton* const buttons[4] ={ &this->okButton, &this->randomComboButton, &this->changeComboButton, &this->settingsButton };
+    for(u32 i = 0; i < 4; ++i) {
+        if(!isReachable && this->framesToButtons == 0) this->buttonPlayers[i] = buttons[i]->localPlayerBitfield;
+        buttons[i]->SetPlayerBitfield(isReachable ? this->buttonPlayers[i] : 0);
+    }
+}
+
+//The player's row stays, above the keys (TeamColorList::PlaceRow); closing the list puts the cursor back on their arrow. When the vote's time
+//is up the page ends as ever, with the list open or not
+void ExpVR::ShowColorList(bool isShown) {
+    LayoutUIControl& row = this->vrControls[this->listedRow];
+    this->SetCovered(isShown);
+    this->listBackButton.isHidden = !isShown;
+    TeamColorList::SetReachable(this->listBackButton, isShown);
+    if(isShown) this->SetButtonsReachable(false);
+    this->framesToButtons = isShown ? 0 : buttonsBackFrames;
+    for(u32 i = 0; i < 12; ++i) TeamColorList::SetReachable(this->teamArrows[i], !isShown && this->rowPlayers[i] < 12);
+    if(isShown) {
+        this->listedRowPlace = row.positionAndscale[0].position;
+        row.isHidden = false;
+        this->ctrlMenuBottomMessage.isHidden = false;
+        this->ctrlMenuBottomMessage.SetMessage(BMG_EXTENDEDTEAMS_COLOR_LIST);
+    }
+    else {
+        this->colorList.Close();
+        this->SetBottomMessage();
+        this->teamArrows[this->listedRow].Select(0);
+    }
+    TeamColorList::PlaceRow(row, this->listedRowPlace, isShown);
 }
 
 //Each frame of a vote where the teams can change: the rows, and the host's arrows, take their player's team when it's a new one
 void ExpVR::UpdateTeamRows() {
     if(!VoteTeams::AreOpen()) return;
+    this->colorList.Update();
+    if(this->framesToButtons > 0 && --this->framesToButtons == 0) this->SetButtonsReachable(true);
+    const bool isOnArrow = this->hasTeamArrows && TeamColorList::IsOnArrow(this->manipulatorManager, this->teamArrows);
+    if(isOnArrow != this->isOnTeamArrow && !this->colorList.IsOpen()) {
+        this->isOnTeamArrow = isOnArrow;
+        if(this->manipulatorManager.holders[0].curManipulator != &this->settingsButton.manipulator) this->SetBottomMessage(); //that one has its own text
+    }
     for(u32 row = 0; row < 12; ++row) {
         if(this->rowPlayers[row] >= 12) continue;
-        const ExtendedTeamID team = VoteTeams::GetTeam(this->rowPlayers[row]);
+        const bool isListed = this->colorList.IsOpen() && row == this->listedRow; //in the color the cursor is on
+        const ExtendedTeamID team = isListed ? this->colorList.GetShownTeam() : VoteTeams::GetTeam(this->rowPlayers[row]);
         if(team == this->rowTeams[row]) continue;
         this->rowTeams[row] = static_cast<u8>(team);
         ExtendedTeamSelect::ChangeVRButtonColors(this->vrControls[row], team);
@@ -312,7 +393,7 @@ static bool IsTopLayer(const Page& page) {
 void ExpVR::AfterControlUpdate() {
     VR::AfterControlUpdate();
     this->UpdateTeamRows();
-    const bool canOpen = !this->isEventTableUp && EventTablePage::IsAvailable() && !EventTablePage::IsClosingSoon();
+    const bool canOpen = !this->isCovered && EventTablePage::IsAvailable() && !EventTablePage::IsClosingSoon();
     this->eventTableHint.isHidden = !canOpen;
     if(!canOpen) return;
     const u32 hintBmg = EventTablePage::GetHintBmg();
@@ -325,23 +406,23 @@ void ExpVR::AfterControlUpdate() {
     }
 }
 
-void ExpVR::SetEventTableUp(bool isUp) {
-    if(isUp == this->isEventTableUp) return;
-    this->isEventTableUp = isUp;
-    UIControl* controls[eventTableHiddenCount] ={ &this->ctrlMenuBackButton, &this->ctrlMenuBottomMessage, &this->okButton,
+void ExpVR::SetCovered(bool isCovered) {
+    if(isCovered == this->isCovered) return;
+    this->isCovered = isCovered;
+    UIControl* controls[coveredCount] ={ &this->ctrlMenuBackButton, &this->ctrlMenuBottomMessage, &this->okButton,
         &this->randomComboButton, &this->changeComboButton, &this->settingsButton };
     for(u32 i = 0; i < 12; ++i) {
         controls[6 + i] = &this->vrControls[i];
         controls[18 + i] = &this->teamArrows[i];
     }
-    for(u32 i = 0; i < eventTableHiddenCount; ++i) {
-        if(isUp) {
-            this->wereHiddenUnderEventTable[i] = controls[i]->isHidden;
+    for(u32 i = 0; i < coveredCount; ++i) {
+        if(isCovered) {
+            this->wereHidden[i] = controls[i]->isHidden;
             controls[i]->isHidden = true;
         }
-        else controls[i]->isHidden = this->wereHiddenUnderEventTable[i];
+        else controls[i]->isHidden = this->wereHidden[i];
     }
-    if(isUp) this->eventTableHint.isHidden = true;
+    if(isCovered) this->eventTableHint.isHidden = true;
 }
 
 //the settings panel isn't here: ExpSection::CreatePages empties the list of Pulsar's pages after this, then CreatePulPages makes them
