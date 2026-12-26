@@ -90,6 +90,12 @@ public:
 
     bool GetIsSwapped() const { return this->hasSwapped; }
     void PatchAids(RKNet::ControllerSub& sub) const;
+    //How many are out after a race that knocks out, which the start message says, too (UI/MiscUI.cpp): never everybody, and with Force 1v1 Final two stay
+    u32 GetKOCount(u32 playerCount) const {
+        const u32 staying = this->alwaysFinal ? 2 : 1;
+        if(playerCount > this->koPerRace + 1u) return this->koPerRace;
+        return playerCount > staying ? playerCount - staying : 0;
+    }
     PageId KickPlayersOut(PageId defaultId);
     void SwapControllersAndUI();
 private:

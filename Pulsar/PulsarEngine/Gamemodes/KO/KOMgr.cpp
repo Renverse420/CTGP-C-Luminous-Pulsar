@@ -73,7 +73,7 @@ void Mgr::CalcWouldBeKnockedOut() {
     else {
         qsort(&players, playerCount, sizeof(Pages::GPVSLeaderboardUpdate::Player), reinterpret_cast<int (*)(const void*, const void*)>(&Pages::GPVSLeaderboardTotal::ComparePlayers));
 
-        const u32 theoreKOs = this->koPerRace - ((playerCount - this->koPerRace == 1) && this->alwaysFinal); //remove exactly 1KO from the count if always final is on and only 1 player would be left
+        const u32 theoreKOs = this->GetKOCount(playerCount);
         const s32 realKOCount = theoreKOs - disconnectedKOs; //DCd players have already been eliminated
         if(realKOCount > 0 && (SectionMgr::sInstance->sectionParams->onlineParams.currentRaceNumber + 1) % this->racesPerKO == 0) { //there are still spots left to be KOd and the race number is divisible by the setting
             for(int idx = 0; idx < realKOCount; ++idx) {
@@ -112,7 +112,7 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
             }
         }
 
-        u8 theoreKOs = self->koPerRace - ((playerCount - self->koPerRace == 1) && self->alwaysFinal); //remove exactly 1KO from the count if always final is on and only 1 player would be left
+        u8 theoreKOs = self->GetKOCount(playerCount);
         s8 realKOCount = theoreKOs - disconnectedKOs; //DCd players have already been eliminated
 
         const Raceinfo* raceinfo = Raceinfo::sInstance;
@@ -162,7 +162,15 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
 
             //if 4players, 3KOs per race, 1DC, no always final: realKOCount == 2
             //start at the bottom (playerCount - 1), DC got last automatically so subtract it from the bottom, then go from the bottomup (2 1)
-            if(playerCount - theoreKOs == 1) self->winnerPlayerId = playerArr[0].playerId; //only one player left
+            //only one player left: the winner. That is the one who isn't out, not the one with the most points, who may be; and nobody yet after a tie
+            u32 leftCount = 0;
+            u8 lastLeft = 0xFF;
+            for(int playerId = 0; playerId < playerCount; ++playerId) {
+                if(self->IsKOdPlayerId(playerId)) continue;
+                ++leftCount;
+                lastLeft = playerId;
+            }
+            if(leftCount == 1) self->winnerPlayerId = lastLeft;
         }
 
         self->AddRaceStats(); //everything has been processed, add the stats and if needed, send the data via RH1Packets

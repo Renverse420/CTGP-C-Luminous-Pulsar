@@ -492,6 +492,7 @@ void InitPatch() {
     select->toSendPacket.comboMark = comboAfterVoteMark;
     select->toSendPacket.koPerRace = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_KOPERRACE) + 1;
     select->toSendPacket.racesPerKO = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_RACESPERKO) + 1;
+    select->toSendPacket.alwaysFinal = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_KOFINAL) == KOSETTING_FINAL_ALWAYS;
     for (int aid = 0; aid < 12; ++aid) {
         PulSELECT& cur = select->receivedPackets[aid];
         cur.pulVote = 0x43;

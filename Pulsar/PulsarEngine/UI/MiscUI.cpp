@@ -113,11 +113,7 @@ static void FixStartMessageFroom(CtrlRaceWifiStartMessage* startMsg, u32 bmgId, 
             const u32 playerCount = system->nonTTGhostPlayersCount;
             u32 koCount = 0;
             if (playerCount == 2) koCount = 1;
-            else if (raceNumber % koMgr->racesPerKO == 0) {
-                const u32 koPerRace = koMgr->koPerRace;
-                if (playerCount - koPerRace > 1) koCount = koPerRace; //eliminating the setting's amount of players, does not lead in a potential final
-                else koCount = playerCount - (1 + koMgr->alwaysFinal); //check if the setting is on, if it is, leave 2 players, otherwise, leave 1 player/the ko count is the complement
-            }
+            else if (raceNumber % koMgr->racesPerKO == 0) koCount = koMgr->GetKOCount(playerCount);
             bmgId = BMG_KO_ELIM_START_NONE + koCount;
         }
         info->intToPass[0] = raceNumber;
