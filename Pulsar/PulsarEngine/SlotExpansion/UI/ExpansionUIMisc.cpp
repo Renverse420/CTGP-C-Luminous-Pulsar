@@ -292,6 +292,7 @@ kmWrite32(0x80643004, 0x3be000ff);
 kmWrite32(0x808394e8, 0x388000ff);
 kmWrite32(0x8083cfa4, 0x388000ff); //the battle stage select's two: with -1 the vote was 0xFFFF, which isn't random, and when it won the room waited for the end of the page's time
 kmWrite32(0x8083d288, 0x388000ff);
+kmWrite32(0x80840c34, 0x388000ff); //CourseSelect::OnTimeout, which only the version page calls (VariantSelect.cpp): there such a vote crashed the room when it won
 kmWrite32(0x80644104, 0x3b5b0000);
 /*
     Each row of the vote list belongs to a different console, so the variant has to come

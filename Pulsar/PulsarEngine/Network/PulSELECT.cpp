@@ -155,7 +155,8 @@ static u8 GetEngineClass(const ExpSELECTHandler& select) {
 kmBranch(0x8066048c, GetEngineClass);
 
 static u16 GetWinningCourse(const ExpSELECTHandler& select) {
-    if (select.toSendPacket.phase == 2) return select.toSendPacket.pulWinningTrack;
+    //0xFFFF: a host up to Beta 159 drew somebody's timeout on the version page. There is no such track: its game crashes, and this one waits until it is gone instead of crashing with it
+    if (select.toSendPacket.phase == 2 && select.toSendPacket.pulWinningTrack != 0xFFFF) return select.toSendPacket.pulWinningTrack;
     else return 0xFF;
 }
 kmBranch(0x80660450, GetWinningCourse);
@@ -209,6 +210,7 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
             ++playerCount;
 
             PulsarId aidVote = static_cast<PulsarId>(aid == sub.localAid ? self.toSendPacket.pulVote : self.receivedPackets[aid].pulVote);
+            if (aidVote == 0xFFFF) aidVote = static_cast<PulsarId>(0xFF); //random: up to Beta 159 a game sent this when its time ran out on the version page (and the arenas' list up to 158)
             if (aidVote == 0xFF) {
                 votedRandom[aid] = true;
                 if (isCT) aidVote = cupsConfig->RandomizeTrack();
@@ -617,6 +619,7 @@ void ProcessNewPacketVoting() {
                 }
             }
             else if (myPhase == 1) {
+                if (send.pulWinningTrack == 0xFFFF) send.pulWinningTrack = 0xff; //a worldwide's host before this one drew it and is gone: drawn again
                 u16 winningTrack = send.pulWinningTrack;
                 if (winningTrack != 0xff
                     && winningTrack == curRecv.pulWinningTrack
