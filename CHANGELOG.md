@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-26: Luminous Redux Beta 160, CTGP Classic v5 Beta 48
+
+### Fixes
+- **An online room could crash when the vote's time ran out.** A player who was still on the page with a track's versions when the time was up had no valid vote. Now it is a random vote (`SlotExpansion/UI/ExpansionUIMisc.cpp`). A host on these betas also takes that vote from an older beta as random, and a guest waits when an older host has drawn it (`Network/PulSELECT.cpp`).
+- **A knockout with Host Always Wins on could crash after somebody lost their connection.** From the second race on, the players got new places at each race's start, which the vote had already given them. With a console gone that wasn't the last in the list of players, one Mii was in it twice, and at the end of one of the next votes the games that were left crashed together. That step is gone (`PulsarSystem.cpp`; `Gamemodes/KO/KOHost.cpp` had nothing else in it).
+- With two players on a console, Start on the character page picks at random. With the time nearly up it could stop on an empty place in the list of vehicles (a battle has 2 to choose from, a race 12), and both players were missing from the battle (`UI/ChangeCombo/ChangeCombo.cpp`).
+- When the host of a worldwide leaves right after the vote, the console that goes on in its place now knows the version of the track that won. Until now the players could end up on different versions (`Network/PulSELECT.cpp`).
+
+### Tests
+- In Dolphin, both crashes were brought about in rooms with the code from before (the vote in CTGP Classic; the knockout in Luminous Redux, with two players on each of three consoles, one of which goes away), and the same rooms play on with the new one. The vote was also tried in Luminous Redux, and in CTGP Classic with the host or the guest still on v5 Beta 47. Only checked in the code: the other two fixes, and what a guest does when an older host has drawn that vote. With the released files both packs start on all four discs and log in to Retro WFC. Not tested on a console.
+
 ## 2026-12-26: Luminous Redux Beta 159, CTGP Classic v5 Beta 47
 
 ### Track updates
