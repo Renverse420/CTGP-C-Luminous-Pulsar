@@ -61,6 +61,7 @@ CTGP Revolution Classic and Luminous Redux
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
 - Extended Teams with late join: when someone joins during a race, the host can change everyone's team at the next vote, which then lasts 60 seconds instead of 30. (AI)
+- Extended Teams: the host presses A on a player's arrow and picks their color from a list, in the friend room and on the voting screen. (AI)
 - Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (AI, modeled on Retro Rewind's battles without teams)
 - Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors. (AI)
 - Extended Teams battles: fake item boxes, and the explosions of bombs and blue shells, are in their team's color. (AI)
@@ -72,7 +73,11 @@ CTGP Revolution Classic and Luminous Redux
 
 | Points by team after a battle | The host changes teams at the vote after a late join |
 | :---: | :---: |
-| ![Points by team after a battle](docs/images/team-results.jpg) | ![The host changes teams at the vote after a late join](docs/images/vote-teams.jpg) |
+| ![Points by team after a battle](docs/images/team-results.jpg) | ![The host changes teams at the vote after a late join](docs/images/vote-teams-2.jpg) |
+
+| The host picks the teams in the friend room | The list of team colors |
+| :---: | :---: |
+| ![The host picks the teams in the friend room](docs/images/team-select.jpg) | ![The list of team colors](docs/images/team-color-list.jpg) |
 
 | Fake item boxes in six team colors (Luminous Redux) | A bomb of the lavender team (CTGP Classic) |
 | :---: | :---: |
@@ -196,4 +201,6 @@ CTGP Revolution Classic and Luminous Redux
 - The battle score overlapping with the MKW-SP speedometer.
 - The room table's QR code putting players with similar names into made-up teams.
 - New cups showing gold trophies on older saves.
-- The game uses less memory while starting, in menus and in races, and the main menu loads faster.
+- The game uses less memory while starting, in menus and in races.
+- Much shorter loading screens: in Dolphin most take less than half as long, time trials and the online menu about a quarter. On a console small files are read from the disc only once.
+- The original game's 64 staff ghosts are no longer loaded, and its start no longer waits for nothing now and then.
