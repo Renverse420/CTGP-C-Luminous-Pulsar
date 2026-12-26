@@ -11,7 +11,6 @@
 #include <DirectJoin/Net/Reachability.hpp>
 #include <Extensions/LECODE/LECODEMgr.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
-#include <Gamemodes/KO/KOHost.hpp>
 #include <Gamemodes/OnlineTT/OnlineTT.hpp>
 #include <Settings/Settings.hpp>
 #include <Config.hpp>
@@ -343,9 +342,7 @@ s32 System::OnSceneEnter(Random& random) {
     System* self = System::sInstance;
     self->UpdateContext();
     //if(self->IsContext(PULSAR_MODE_OTT)) OTT::AddGhostToVS();
-    if(self->IsContext(PULSAR_HAW) && self->IsContext(PULSAR_MODE_KO) && GameScene::GetCurrent()->id == SCENE_ID_RACE && SectionMgr::sInstance->sectionParams->onlineParams.currentRaceNumber > 0) {
-        KO::HAWChangeData();
-    }
+    //(Until Beta 159 a knockout with Host Always Wins on gave its players new places here. The vote before each race has done that, and with somebody gone it crashed the room)
     return random.NextLimited(8);
 }
 kmCall(0x8051ac40, System::OnSceneEnter);
