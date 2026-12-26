@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-12-25: Luminous Redux Beta 156, CTGP Classic v5 Beta 44
+
+### Loading times
+- **Loading screens are much shorter.** The same files are loaded as before; the game waits less for them, reads them meanwhile, or finds them sooner (`IO/FastLoads.cpp`). Seconds, measured on the console's own clock in Dolphin:
+
+| Luminous Redux (PAL) | Beta 155 | Beta 156 | Beta 155, Wii launcher | Beta 156, Wii launcher |
+| :--- | ---: | ---: | ---: | ---: |
+| Single Player | 2.15 | 0.45 | 3.57 | 1.86 |
+| Starting a time trial | 2.15 | 0.50 | 3.64 | 2.20 |
+| Restarting a time trial | 1.95 | 0.46 | 3.70 | 1.40 |
+| VS race with 12 karts, intro | 1.35 | 0.62 | 3.70 | 3.01 |
+| VS race with 12 karts, race | 0.57 | 0.24 | 2.74 | 1.90 |
+| Online menu | 1.94 | 0.34 | | |
+| Voting screen | 0.77 | 0.33 | | |
+
+- With the Wii launcher the disc is read at its real speed, so those two columns are closer to a Wii. There, small files that the disc drive has to search for are read once and then kept in memory (not in Dolphin, where it would gain nothing).
+- **The original game's 64 staff ghosts are no longer loaded.** Every menu with ghosts and every time trial used to read them one by one.
+- Fixed: a bug of the original game could make its start wait up to 1.7 seconds, about one time in 40.
+- The save file isn't written again when nothing in it has changed.
+
+### Memory
+- **296 KB instead of 90 KB are free in the game's smallest heap**, the one that holds this code. What is made once for the whole game (tables, buffers, Retro WFC's login code) now comes out of the much larger memory the scenes get.
+
+### Tests
+- Every new function was compared with the original's: 592 files unpacked, 200,000 file names, 64 staff ghosts, save files: no difference. Both packs in Dolphin on all four discs: menus, Grand Prix, VS, time trials and ghosts, battles, split screen with 2 to 4 players, My Stuff, friend rooms with a late join, Online TT, KO and Extended Teams battles; both Wii launchers; the native PC version (WiiCompiled). Not tested on a console.
+
+## 2026-12-25: Luminous Redux Beta 155, CTGP Classic v5 Beta 43
+
+### Extended Teams
+- **The host can pick a player's color from a list.** Press A (or click) on a player's arrow, in the friend room or on the voting screen after a late join: 15 keys come up, each in its color (`UI/ExtendedTeamSelect/TeamColorList.cpp`). Left and right still go through the colors one by one.
+- Both screens say so: "Press A to bring up the color selector".
+- These two betas were not announced; the next ones include this.
+
 ## 2026-12-25: Luminous Redux Beta 154, CTGP Classic v5 Beta 42
 
 ### Friend rooms
