@@ -132,10 +132,26 @@ int CupsConfig::GetCRC32(PulsarId pulsarId) const {
     else return this->GetTrack(pulsarId).crc32;
 }
 
+//Whether Config.pul says where a track's times and ghosts are, or a version's of it: "a93b086d/2" or "a93b086d". The Track Tool writes that for versions whose number or main track has
+//changed since they came, so that they keep their times, and for new files, so that they don't get another's
+static bool GetGhostFolderText(char* dest, u32 size, u32 track, u32 variantIdx) {
+    const wchar_t* text = UI::GetConfigMsg(UI::BMG_GHOST_FOLDERS + (track << 4) + variantIdx);
+    if (text == nullptr) return false;
+    for (u32 i = 0; i < size; ++i) {
+        const wchar_t c = text[i];
+        dest[i] = static_cast<char>(c);
+        if (c == 0) return i != 0;
+        if ((c < '0' || c > '9') && (c < 'a' || c > 'f') && (c != '/' || i == 0)) return false;
+    }
+    return false; //too long
+}
+
 void CupsConfig::GetTrackGhostFolder(char* dest, PulsarId pulsarId, u8 variantIdx) const {
     const u32 crc32 = this->GetCRC32(pulsarId);
     const char* modFolder = System::sInstance->GetModFolder();
+    char folder[16];
     if (IsReg(pulsarId)) snprintf(dest, IOS::ipcMaxPath, "%s/ghosts/%s", modFolder, &crc32);
+    else if (GetGhostFolderText(folder, sizeof(folder), pulsarId - PULSARID_FIRSTCT, variantIdx)) snprintf(dest, IOS::ipcMaxPath, "%s/ghosts/%s", modFolder, folder);
     else if (variantIdx == 0) snprintf(dest, IOS::ipcMaxPath, "%s/ghosts/%08x", modFolder, crc32);
     else snprintf(dest, IOS::ipcMaxPath, "%s/ghosts/%08x/%d", modFolder, crc32, variantIdx);
 }

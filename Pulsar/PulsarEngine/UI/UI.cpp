@@ -490,6 +490,20 @@ const wchar_t* GetCustomMsg(s32 bmgId) {
     return GetMsg(bmg, idx);
 }
 
+const wchar_t* GetConfigMsg(s32 bmgId) {
+    const BMGHolder& bmg = System::sInstance->GetBMG();
+    if(bmg.messageIds == nullptr) return nullptr;
+    const BMGMessageIds& ids = *bmg.messageIds;
+    s32 low = 0, high = ids.msgCount; //they are in order
+    while(low < high) {
+        const s32 middle = (low + high) / 2;
+        if(static_cast<s32>(ids.messageIds[middle]) < bmgId) low = middle + 1;
+        else high = middle;
+    }
+    if(low >= ids.msgCount || static_cast<s32>(ids.messageIds[low]) != bmgId) return nullptr;
+    return GetMsgByMsgIdx(bmg, low);
+}
+
 const wchar_t* GetCommonMsg(s32 bmgId, const LayoutUIControl* control) {
     const BMGHolder& normal = control->commonBmgs;
 

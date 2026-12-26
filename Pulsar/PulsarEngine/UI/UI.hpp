@@ -31,6 +31,7 @@ private:
 
 void ChangeImage(LayoutUIControl& control, const char* paneName, const char* tplName);
 const wchar_t* GetCustomMsg(s32 bmgId);
+const wchar_t* GetConfigMsg(s32 bmgId); //of Config.pul alone, on any thread; nullptr: it has no such text
 void UnbindRLMC(lyt::Material* mat);
 void ResetMatColor(lyt::Pane* pane, u32 color);
 const wchar_t* GetCommonMsg(s32 bmgId, const LayoutUIControl* control);
@@ -282,6 +283,7 @@ enum BMG {
     //the custom battle arenas' authors (SlotExpansion/BattleArenas.hpp): 10, by place from the game's first arena id (0x20)
     BMG_ARENA_AUTHORS = 0x2940,
     BMG_ARENA_NONE = 0x295f, //nothing: a battle cup's place without an arena
+    BMG_GHOST_FOLDERS = 0x720000, //+ (a track's place << 4) + a version's number, in Config.pul: the folder of its times and ghosts (CupsConfig::GetTrackGhostFolder)
     BMG_ARENA_TEXTS = 0x620000, //+ an arena's number in the pack's list (SlotExpansion/BattleArenas.hpp): its name, in Config.pul as the tracks'
     BMG_ARENA_TEXT_AUTHORS = 0x621000,
     BMG_BATTLE_CUP_TEXTS = 0x622000, //+ battle cup

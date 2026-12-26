@@ -43,12 +43,17 @@ void Mgr::Init(PulsarId id, u8 variantIdx) {
     const System* system = System::sInstance;
     const CupsConfig* cupsConfig = CupsConfig::sInstance;
     const TTMode ttMode = system->ttMode;
-    if(variantIdx > 0) { //a variant's folder is inside its track's: without that one (only the variant was ever picked) nothing could be saved
-        char trackPath[IOS::ipcMaxPath];
-        cupsConfig->GetTrackGhostFolder(trackPath, id, 0);
-        if(!io->FolderExists(trackPath)) io->CreateFolder(trackPath);
-    }
     cupsConfig->GetTrackGhostFolder(folderPath, id, variantIdx);
+    if(variantIdx > 0) { //a variant's folder is usually inside its track's: without that one (only the variant was ever picked) nothing could be saved
+        char outerPath[IOS::ipcMaxPath];
+        snprintf(outerPath, IOS::ipcMaxPath, "%s", folderPath);
+        u32 end = strlen(outerPath);
+        while(end > 0 && outerPath[end] != '/') --end;
+        if(end != 0) {
+            outerPath[end] = '\0';
+            if(!io->FolderExists(outerPath)) io->CreateFolder(outerPath);
+        }
+    }
 
     bool exists = io->FolderExists(folderPath); //Create CRC32 folder
     if(!exists) io->CreateFolder(folderPath);
