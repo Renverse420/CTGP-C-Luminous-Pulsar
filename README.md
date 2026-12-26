@@ -192,6 +192,8 @@ CTGP Revolution Classic and Luminous Redux
 - Crash in the title screen's demo race, depending on the last track chosen.
 - Crash in the worldwide battle vote.
 - A battle vote holding up the whole room when it went to a player whose time had run out on the arena list.
+- Crash of an online room when a player's time ran out on the page with a track's versions.
+- Crash of a KO room with Host Always Wins after somebody lost their connection.
 - Crash when a crate broke on some tracks.
 - Crash as the online menu or a friend room loaded when the game had no memory left for its ghost list.
 - The voting screen showing only one player in Extended Teams battles.
