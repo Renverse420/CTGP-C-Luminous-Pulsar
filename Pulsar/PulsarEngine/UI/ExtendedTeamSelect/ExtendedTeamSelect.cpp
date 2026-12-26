@@ -27,6 +27,9 @@ ExtendedTeamSelect::ExtendedTeamSelect() {
 
     this->shouldDisconnect = false;
     this->isHost = false;
+    this->playerCount = 0;
+    this->bottomBmg = 0;
+    this->listedAid = this->listedPlayerOnAid = 0xFF;
     this->onBackPressHandler.subject = this;
     this->onBackPressHandler.ptmf = &ExtendedTeamSelect::OnBackPress;
 
@@ -47,6 +50,9 @@ ExtendedTeamSelect::ExtendedTeamSelect() {
 
     this->onArrowSelectHandler.subject = this;
     this->onArrowSelectHandler.ptmf = &ExtendedTeamSelect::OnArrowSelect;
+
+    this->onColorClickHandler.subject = this;
+    this->onColorClickHandler.ptmf = &ExtendedTeamSelect::OnColorClick;
 
     this->controlsManipulatorManager.Init(1, false);
     this->SetManipulatorManager(this->controlsManipulatorManager);
@@ -77,6 +83,7 @@ void ExtendedTeamSelect::BeforeEntranceAnimations() {
     this->miiGroup = &friendRoomManager->miiGroup;
 
     this->shouldDisconnect = false;
+    this->colorList.Close();
 
     this->teamPlayerArrows[0].SelectInitial(0);
 }
@@ -118,9 +125,12 @@ void ExtendedTeamSelect::BeforeControlUpdate() {
     friendRoomManager->unknownStruct.Update();
     this->manager->Update();
 
-    this->busySymbol.isHidden = this->isHost && !this->manager->IsWaitingStatus();
-    this->startRaceButton.isHidden = !this->busySymbol.isHidden || !this->manager->hasFriendRoomStarted;
-    this->startRaceButton.manipulator.inaccessible = !this->busySymbol.isHidden || !this->manager->hasFriendRoomStarted;
+    const bool isListOpen = this->colorList.IsOpen();
+    const bool isReady = this->isHost && !this->manager->IsWaitingStatus();
+    const bool hasStart = isReady && this->manager->hasFriendRoomStarted && !isListOpen;
+    this->busySymbol.isHidden = isReady || isListOpen;
+    this->startRaceButton.isHidden = !hasStart;
+    TeamColorList::SetReachable(this->startRaceButton, hasStart);
 
     if (this->manager->IsDoneStatus())
         this->OnStartRaceClick(this->startRaceButton, 0);
@@ -146,6 +156,7 @@ void ExtendedTeamSelect::BeforeControlUpdate() {
     }
 
     int count = 0;
+    bool isListedThere = false;
     for (u8 aid = 0; aid < 12; aid++) {
         if (sub.availableAids & (1 << aid)) {
             u8 numPlayersOnAid = sub.connectionUserDatas[aid].playersAtConsole;
@@ -161,9 +172,15 @@ void ExtendedTeamSelect::BeforeControlUpdate() {
                 this->UpdatePlayerTeam(count, savedTeams[aid][playerOnAid]);
                 this->manager->SetPlayerIndexes(count, id, aid, playerOnAid);
 
-                this->teamPlayerControl[count].isHidden = false;
-                this->teamPlayerArrows[count].isHidden = !this->isHost;
-                this->teamPlayerArrows[count].manipulator.inaccessible = !this->isHost;
+                const bool isListed = isListOpen && this->IsListed(aid, playerOnAid);
+                if (isListed) {
+                    isListedThere = true;
+                    ExtendedTeamSelect::ChangeVRButtonColors(this->teamPlayerControl[count], this->colorList.GetShownTeam());
+                }
+                TeamColorList::PlaceRow(this->teamPlayerControl[count], this->rowPlaces[count], isListed);
+                this->teamPlayerControl[count].isHidden = isListOpen && !isListed;
+                this->teamPlayerArrows[count].isHidden = !this->isHost || isListOpen;
+                TeamColorList::SetReachable(this->teamPlayerArrows[count], this->isHost && !isListOpen);
 
                 if (sub.localAid == aid) {
                     this->teamPlayerControl[count].animator.GetAnimationGroupById(1).PlayAnimationAtFrame(0, 0.0f);  // Local::Local
@@ -181,10 +198,27 @@ void ExtendedTeamSelect::BeforeControlUpdate() {
     for (int i = count; i < 12; i++) {
         this->teamPlayerControl[i].isHidden = true;
         this->teamPlayerArrows[i].isHidden = true;
-        this->teamPlayerArrows[i].manipulator.inaccessible = true;
+        TeamColorList::SetReachable(this->teamPlayerArrows[i], false);
     }
 
     this->playerCount = count;
+
+    if (isListOpen && !isListedThere) {
+        this->ShowColorList(false);  //whose list it is has left the room: next frame the others are back
+    }
+    this->colorList.Update();
+
+    //the menus' bottom bar: what A does on an arrow
+    u32 bmgId = 0;
+    if (this->colorList.IsOpen()) {
+        bmgId = BMG_EXTENDEDTEAMS_COLOR_LIST;
+    } else if (this->isHost && TeamColorList::IsOnArrow(this->controlsManipulatorManager, this->teamPlayerArrows)) {
+        bmgId = BMG_EXTENDEDTEAMS_COLOR_HINT;
+    }
+    if (bmgId != this->bottomBmg) {
+        this->bottomBmg = bmgId;
+        this->bottomText->SetMessage(bmgId);
+    }
 
     if (this->playerCount <= 1 && (this->manager->IsSelectingStatus() || this->manager->IsWaitingStatus()) && !this->shouldDisconnect) {
         Pages::MessageBox *messageBox = SectionMgr::sInstance->curSection->Get<Pages::MessageBox>();
@@ -268,6 +302,7 @@ UIControl *ExtendedTeamSelect::CreateControl(u32 id) {
         this->teamPlayerControl[idx].animator.GetAnimationGroupById(1).PlayAnimationAtFrame(1, 0.0f);
         this->teamPlayerControl[idx].animator.GetAnimationGroupById(2).PlayAnimationAtFrame(1, 0.0f);
 
+        this->rowPlaces[idx] = this->teamPlayerControl[idx].positionAndscale[0].position;
         this->teamPlayerControl[idx].isHidden = true;
         return &this->teamPlayerControl[idx];
     } else if (id >= TEAM_ENTRY_ARROW_0 && id <= TEAM_ENTRY_ARROW_11) {
@@ -294,12 +329,27 @@ UIControl *ExtendedTeamSelect::CreateControl(u32 id) {
 
         this->teamPlayerArrows[idx].isHidden = true;
         return &this->teamPlayerArrows[idx];
+    } else if (id >= TEAM_COLOR_0 && id < TEAM_COLOR_0 + TeamColorList::keyCount) {
+        return this->colorList.LoadKey(*this, count, id - TEAM_COLOR_0, this->onColorClickHandler);
     }
 
     return nullptr;
 }
 
+void ExtendedTeamSelect::OnBackButtonClick(PushButton &button, u32 hudSlotId) {
+    if (this->colorList.IsOpen()) {
+        this->ShowColorList(false);
+    } else {
+        this->OnBackPress(hudSlotId);
+    }
+}
+
 void ExtendedTeamSelect::OnBackPress(u32 hudSlotId) {
+    if (this->colorList.IsOpen()) {
+        this->PlaySound(SOUND_ID_BACK_PRESS, -1);
+        this->ShowColorList(false);
+        return;
+    }
     if (!this->backButton.isHidden) {
         this->nextPageId = PAGE_NONE;
         this->EndStateAnimated(1, this->backButton.GetAnimationFrameSize());
@@ -326,15 +376,44 @@ void ExtendedTeamSelect::OnStartRaceClick(PushButton &button, u32 hudSlotId) {
     }
 }
 
+//a player's arrow: the list of colors for their team
 void ExtendedTeamSelect::OnArrowClick(PushButton &button, u32 hudSlotId) {
-    u32 id = button.buttonId - 2;
-    this->UpdatePlayerTeam(id, GetNextTeam(this->manager->GetPlayerTeam(id)));
-    this->manager->SendUpdateTeamsPacket();
+    const u32 row = button.buttonId - 2;
+    if (!this->isHost || row >= this->playerCount || this->colorList.IsOpen()) return;
+    const ExtendedTeamPlayer &player = this->manager->GetPlayerInfo()[row];
+    this->listedAid = player.aid;
+    this->listedPlayerOnAid = player.playerIdOnConsole;
+    this->colorList.Open(player.team);
+    this->ShowColorList(true);
 }
 
-ExtendedTeamID ExtendedTeamSelect::GetNextTeam(ExtendedTeamID team) {
-    if (team >= TEAM_COUNT) return TEAM_RED;
-    return static_cast<ExtendedTeamID>((team + 1) % TEAM_COUNT);
+//its color picked
+void ExtendedTeamSelect::OnColorClick(PushButton &key, u32 hudSlotId) {
+    if (!this->colorList.IsOpen()) return;
+    const ExtendedTeamID team = TeamColorList::GetTeam(key);
+    const ExtendedTeamPlayer *players = this->manager->GetPlayerInfo();
+    for (u32 row = 0; row < this->playerCount; ++row) {
+        if (!this->IsListed(players[row].aid, players[row].playerIdOnConsole) || players[row].team == team) continue;
+        this->UpdatePlayerTeam(row, team);
+        this->manager->SendUpdateTeamsPacket();
+    }
+    this->ShowColorList(false);
+}
+
+//What isn't hidden or shown each frame (BeforeControlUpdate); closing the list puts the cursor back on its player's arrow
+void ExtendedTeamSelect::ShowColorList(bool isShown) {
+    const bool hasBack = isShown || !this->manager->hasFriendRoomStarted;
+    this->backButton.isHidden = !hasBack;
+    TeamColorList::SetReachable(this->backButton, hasBack);
+    if (isShown) return;
+    this->colorList.Close();
+    u32 cursor = 0;
+    const ExtendedTeamPlayer *players = this->manager->GetPlayerInfo();
+    for (u32 row = 0; row < this->playerCount; ++row) {
+        if (this->IsListed(players[row].aid, players[row].playerIdOnConsole)) cursor = row;
+    }
+    TeamColorList::SetReachable(this->teamPlayerArrows[cursor], true);
+    this->teamPlayerArrows[cursor].Select(0);
 }
 
 void ExtendedTeamSelect::UpdatePlayerTeam(u32 idx, ExtendedTeamID team) {
@@ -345,7 +424,8 @@ void ExtendedTeamSelect::UpdatePlayerTeam(u32 idx, ExtendedTeamID team) {
 
 void ExtendedTeamSelect::ChangeArrowColor(PushButton &arrow, ExtendedTeamID team) {
     u8 nr, ng, nb;
-    ExtendedTeamSelect::GetTeamColor(GetNextTeam(team), nr, ng, nb);
+    ExtendedTeamSelect::GetTeamColor(team, nr, ng, nb);
+    if (team == TEAM_BLACK) nr = ng = nb = 96;  //its own isn't seen on the menus' black
 
     nw4r::lyt::Material *arrowBorder = arrow.layout.GetPaneByName("border")->GetMaterial();
     arrowBorder->tevColours[0].r = nr;

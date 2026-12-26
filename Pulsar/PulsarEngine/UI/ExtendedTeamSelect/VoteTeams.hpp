@@ -16,8 +16,9 @@ namespace UI {
     seconds more to the voting screen only when that happens").
 
     The newcomer has a team by then, the smallest one or the one it had before (DirectJoin/LateJoin.cpp). At the vote that follows, and at
-    no other, the host's list of players (ExpVR) has the team select's arrows, every console shows the teams as the host changes them, and
-    every console's clock starts at 60 seconds instead of 30: it is one clock per console, for the whole vote.
+    no other, the host's list of players (ExpVR) has the team select's arrows with their list of colors (TeamColorList.hpp), every console
+    shows the teams as the host changes them, and every console's clock starts at 60 seconds instead of 30: it is one clock per console,
+    for the whole vote.
 
     The others hear of it from the host's own packets of the vote, which name everyone's team in bits that nobody reads in such a room
     (FillPacket). A packet has the same size as ever, so an older build in the room goes on as it did: 30 seconds, and the new teams once
@@ -34,7 +35,7 @@ bool CanChange(); //and it's this console that changes them: the host's
 bool IsNewcomer(u32 playerId); //for the host: this player came in during the race
 
 ExtendedTeamID GetTeam(u32 playerId); //of a player of this vote
-void SetNextTeam(u32 playerId); //the host's arrow
+void SetTeam(u32 playerId, ExtendedTeamID team); //the host's pick
 
 //The host, for each packet it sends (Network/PulSELECT.cpp): true if the copy is to go instead, with the teams in it
 bool FillPacket(Network::PulSELECT& copy, const Network::PulSELECT& packet, u8 destAid);

@@ -392,8 +392,12 @@ enum BMG {
     BMG_EXTENDEDTEAMS_WINNER = 0x83350,
     BMG_EXTENDEDTEAMS_PLAY = 0x83352,
     BMG_EXTENDEDTEAMS_START = 0x83353,
-    BMG_EXTENDEDTEAMS_VOTE_HOST = 0x83354, //the vote after someone came in during the race (VoteTeams.hpp): the host's bottom bar
+    BMG_EXTENDEDTEAMS_VOTE_HOST = 0x83354, //the vote after someone came in during the race (VoteTeams.hpp): the host's bottom bar with the cursor on OK or such
     BMG_EXTENDEDTEAMS_VOTE_GUEST = 0x83355, //and everybody else's
+    BMG_EXTENDEDTEAMS_COLOR_LIST = 0x83356, //the bottom bar: "Pick a team color", while the list of them is open (TeamColorList)
+    BMG_EXTENDEDTEAMS_COLOR_HINT = 0x83357, //with the cursor on a player's arrow: "Press A to bring up the color selector"
+    BMG_EXTENDEDTEAMS_VOTE_COLOR_HINT = 0x83358, //the same at the vote: "New player! Press A..."
+    BMG_EXTENDEDTEAMS_COLOR_NAME = 0x83360, //+ team: "Red", "Black"... on its keys
 
     BMG_CUPS = 0x10000,
     BMG_TRACKS = 0x20000,
