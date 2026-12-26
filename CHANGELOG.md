@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-25: Luminous Redux Beta 158, CTGP Classic v5 Beta 46
+
+Beta 157 and v5 Beta 45 were never announced; they had the fix without the new message.
+
+### Retro WFC
+- **"Connecting to Retro WFC..." no longer stays for ever when the server does not answer** (`Network/WiiLink.cpp`). After 30 seconds, or after three broken connections, there is error 20100 and the way back to the menu. Until now the game had to be closed.
+- The message of error 20100 says what is wrong: "Retro WFC is not answering, or there is no Internet connection. Try again later." The game's own text blamed the console's Internet settings. (The text is in the packs' `RaceAssets.szs`.)
+
+### Tests
+- A local server that stays silent, stops halfway, hangs up, sends nonsense or says it is busy, and a closed port: both packs, going online again afterwards and Direct Connection after it, Luminous on all four discs, Classic on the PAL and US discs. On Retro WFC itself: both packs log in, and two Luminous consoles raced in a private friend room. Not tested on a console.
+
 ## 2026-12-25: Luminous Redux Beta 156, CTGP Classic v5 Beta 44
 
 ### Loading times
