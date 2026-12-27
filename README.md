@@ -220,3 +220,38 @@ CTGP Revolution Classic and Luminous Redux
 - The game uses less memory while starting, in menus and in races.
 - Much shorter loading screens: in Dolphin most take less than half as long, time trials and the online menu about a quarter. On a console small files are read from the disc only once.
 - The original game's 64 staff ghosts are no longer loaded, and its start no longer waits for nothing now and then.
+
+## Credits
+
+Luminous Redux and CTGP Classic are built on other people's work. Thank you to everyone on this list. If somebody is missing, please open an issue.
+
+### Code
+
+- [Pulsar](https://github.com/MelgMKW/Pulsar) by MelgMKW: the engine of both packs.
+- [OptPack](https://github.com/Optllizer/OptPack) by Optllizer: this repository started from its version of Pulsar. Direct Connection, the KO options and the room worldwides are ported from Optllizer's work too.
+- [Kamek](https://github.com/Treeki/Kamek) by Treeki: brings the code into the game.
+- [Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar) by ZPL and the Retro Rewind Team: extended VR, HUD colors, team menus, conditional objects and routes, saving on the SD card, the trophy files' format, the Discord status, and the [launcher](https://github.com/Retro-Rewind-Team/rr-launcher) that the Luminous Launcher is a fork of.
+- [Mario Kart Wii - Service Pack](https://github.com/mkw-sp/mkw-sp) by Pablo Stebler and the MKW-SP team: save states, the item wheel, the MKW-SP speedometer and the input display.
+- [wfc-patcher-wii](https://github.com/WiiLink24/wfc-patcher-wii) by WiiLink: the checks against harmful data on Direct Connection. Online communications credit to [WiiLink WFC](https://wfc.wiilink.ca).
+- patchzy and Alex Chadwick (Chadderz): the code that Direct Connection is based on.
+- Gabriela Orzechowska: GameCube adapter support from [Cosmos](https://github.com/Gabriela-Orzechowska/MKW-Cosmos), based on Chadderz's [wup-028-bslug](https://github.com/Chadderz121/wup-028-bslug), and LE-CODE's extended presence flags.
+- [CTGP-C Luminous Projects](https://github.com/CTGP-C-Luminous-Projects), with ErSossiega's work: Extended Teams.
+- Game codes by B_squo, Brawlbox, Bully, Chadderz, CLF78, east_, JoshuaMK, Marioiscool246, MrBean35000vr, riidefi, Ro, Sponge, Star, Stebler, TheGamingBram, Toadette Hack Fan, Vega, XeR, WiiLink and Wiimmfi. Rambo ported the input display and made the switch between names, times and friend codes.
+- The room table: QR codes after Project Nayuki's [generator](https://www.nayuki.io/page/qr-code-generator-library), and hlorenzi's [table maker](https://gb.hlorenzi.com/table).
+
+### Knowledge about the game
+
+- The [Mario Kart Wii decompilation](https://github.com/riidefi/mkw) by riidefi and contributors, also in [snailspeed3's repository](https://github.com/snailspeed3/mkw).
+- [mkw-structures](https://github.com/SeekyCt/mkw-structures) by SeekyCt (Seeky) and contributors.
+- The community's [Ghidra project](https://drive.google.com/drive/folders/1I1VRfeut3NtPeddePutfAaZhduVdKhhc) of the game, which the MKW-SP team points to: names for its functions and structures.
+- [Star's symbol map](https://mkwii.com/showthread.php?tid=922).
+- The [Custom Mario Kart Wiiki](https://wiki.tockdom.com/wiki/Main_Page): the game's file formats and its network protocol.
+
+### Tracks, art, ideas and tools
+
+- Everyone who made the custom tracks, battle arenas and music in the packs, and the players of the expert ghosts.
+- Erin: the picture of CTGP Classic's launcher.
+- Kazuki: the Kazuki speedometer.
+- [CTGP Revolution](https://wiki.tockdom.com/wiki/CTGP_Revolution): its Cup/Course Organiser is the model for the Cup Organizer.
+- Obliterate MKW: the idea for the Event Table.
+- [Dolphin](https://github.com/dolphin-emu/dolphin) and [Wiimms SZS Tools](https://wiki.tockdom.com/wiki/Wiimms_SZS_Tools): the packs and their tracks are tested with them.
