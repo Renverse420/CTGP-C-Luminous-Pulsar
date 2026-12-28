@@ -40,8 +40,10 @@ void SetSaveStates(bool isOn) { isSaveStatesOn = isOn; }
 
 bool IsRunUsed() { return isRunUsed && IsActive(); }
 
+void SetRunUsed() { isRunUsed = true; }
+
 //out of bounds or respawning (the kart's status bits): a state is neither saved nor loaded then
-static bool IsKartRespawning() {
+bool IsKartRespawning() {
     const Kart::Manager* karts = Kart::Manager::sInstance;
     if(karts == nullptr || karts->playerCount == 0) return true;
     const Kart::Player* player = karts->GetKartPlayer(0);
@@ -107,13 +109,13 @@ static void TurnItemWheel() {
 }
 
 //each race frame (Raceinfo::Update, not while paused): the item wheel, and the Classic Controller's - (released after a tap: save; after
-//1 s or more: load, as mkw-sp's SaveStateManager::processInput)
+//1 s or more: load, as mkw-sp's SaveStateManager::processInput), and the rewind (Rewind.cpp)
 static void OnRaceFrame() {
     if(!IsActive()) return;
     const Raceinfo* raceinfo = Raceinfo::sInstance;
     const SectionMgr* sectionMgr = SectionMgr::sInstance;
     if(raceinfo == nullptr || raceinfo->stage != RACESTAGE_RACE || sectionMgr == nullptr) { minusFrames = 0; lastButtons = 0; return; }
-    const Input::RealControllerHolder* holder = sectionMgr->pad.padInfos[0].controllerHolder;
+    Input::RealControllerHolder* holder = sectionMgr->pad.padInfos[0].controllerHolder;
     if(holder == nullptr || holder->curController == nullptr) return;
     const ControllerType type = holder->curController->GetType();
     const u16 buttons = holder->inputStates[0].buttonRaw;
@@ -121,7 +123,11 @@ static void OnRaceFrame() {
     lastButtons = buttons;
 
     const u16 wheel = GetWheelButton(type);
-    if(wheel != 0 && (pressed & wheel) != 0 && IsSaveStatesOn()) TurnItemWheel();
+    if(IsSaveStatesOn()) {
+        const bool isTap = UpdateRewind(type, buttons, holder->inputStates[0].buttonActions);
+        if(type == WHEEL ? isTap : wheel != 0 && (pressed & wheel) != 0) TurnItemWheel();
+    }
+    else ResetRewind();
 
     if(type == CLASSIC) {
         if((buttons & WPAD::WPAD_CL_BUTTON_MINUS) != 0) {
@@ -140,6 +146,7 @@ static RaceFrameHook raceFrame(OnRaceFrame);
 static void OnRaceLoad() {
     isSaveStatesOn = false;
     SaveStateManager::Instance()->reset();
+    PrepareRewind();
     isRunUsed = false;
     isWheelUsed = false;
     minusFrames = 0;

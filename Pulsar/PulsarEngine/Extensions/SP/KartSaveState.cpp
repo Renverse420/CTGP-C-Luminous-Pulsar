@@ -3,8 +3,29 @@
 #include <MarioKartWii/Kart/KartStatus.hpp>
 #include <include/c_string.h>
 
+extern "C" { //the game's own ends of these
+    void KartEndCrush(Kart::Movement*); //the kart gets its height back
+    void KartEndMega(Kart::Movement*, int isAtOnce); //without the sound
+    void KartCancelBullet(Kart::Killer*);
+}
+
 namespace Pulsar {
 namespace SP {
+
+//What the kart has now and didn't have when the state was kept is ended by the game's own functions first. The bits and timers of a state only say that it is over: the kart would stay flat, big,
+//shining or unseen, and after a Bullet Bill without gravity. And a star that was on then shines again
+static void EndNewEffects(Kart::Player* kartPlayer, Kart::Movement* movement, const PODKartStatusBits& then) {
+    static const u32 inStar = 0x80000000; //bitfield1
+    static const u32 inMega = 0x8000, isCrushed = 0x10000, inBullet = 0x8000000; //bitfield2
+    const Kart::Status* status = kartPlayer->pointers.kartStatus;
+    if (status == nullptr) return;
+    const u32 ended = status->bitfield2 & ~then.bitfield2;
+    if ((ended & inBullet) != 0 && kartPlayer->pointers.kartKiller != nullptr) KartCancelBullet(kartPlayer->pointers.kartKiller);
+    if ((ended & isCrushed) != 0) KartEndCrush(movement);
+    if ((ended & inMega) != 0) KartEndMega(movement, 1);
+    if ((status->bitfield1 & ~then.bitfield1 & inStar) != 0) movement->StopStarAnm();
+    else if ((then.bitfield1 & ~status->bitfield1 & inStar) != 0) movement->ActivateStarAnm();
+}
 
 void KartSaveState::save(Kart::Player* kartPlayer, Kart::Physics* physics, Kart::Movement* movement, Item::Player* itemPlayer, RaceinfoPlayer* riPlayer) {
     // Preserve standard physics momentum and rotation
@@ -95,7 +116,13 @@ void KartSaveState::save(Kart::Player* kartPlayer, Kart::Physics* physics, Kart:
     m_currentLap = riPlayer->currentLap;
     m_checkpoint = riPlayer->checkpoint;
     m_currentKCP = riPlayer->currentKCP;
+    m_maxKCP = riPlayer->maxKCP;
+    m_respawn = riPlayer->respawn;
     m_raceCompletion = riPlayer->raceCompletion;
+    m_raceCompletionMax = riPlayer->raceCompletionMax;
+    m_firstKcpLapCompletion = riPlayer->firstKcpLapCompletion;
+    m_nextCheckpointLapCompletion = riPlayer->nextCheckpointLapCompletion;
+    m_nextCheckpointLapCompletionMax = riPlayer->nextCheckpointLapCompletionMax;
 
     // Save Wheel Coordinates
     for (u8 i = 0; i < kartPlayer->values->wheelCount0; i++) {
@@ -114,6 +141,8 @@ void KartSaveState::save(Kart::Player* kartPlayer, Kart::Physics* physics, Kart:
 }
 
 void KartSaveState::reload(Kart::Player* kartPlayer, Kart::Physics* physics, Kart::Movement* movement, Item::Player* itemPlayer, RaceinfoPlayer* riPlayer) {
+    EndNewEffects(kartPlayer, movement, m_statusBits);
+
     // Restore standard physics momentum and rotation
     physics->position = m_position;
     physics->speed0 = m_speed0;
@@ -202,7 +231,13 @@ void KartSaveState::reload(Kart::Player* kartPlayer, Kart::Physics* physics, Kar
     riPlayer->currentLap = m_currentLap;
     riPlayer->checkpoint = m_checkpoint;
     riPlayer->currentKCP = m_currentKCP;
+    riPlayer->maxKCP = m_maxKCP;
+    riPlayer->respawn = m_respawn;
     riPlayer->raceCompletion = m_raceCompletion;
+    riPlayer->raceCompletionMax = m_raceCompletionMax;
+    riPlayer->firstKcpLapCompletion = m_firstKcpLapCompletion;
+    riPlayer->nextCheckpointLapCompletion = m_nextCheckpointLapCompletion;
+    riPlayer->nextCheckpointLapCompletionMax = m_nextCheckpointLapCompletionMax;
 
     // Restore Wheel Coordinates
     for (u8 i = 0; i < kartPlayer->values->wheelCount0; i++) {

@@ -28,24 +28,14 @@ void SaveStateManager::reset() {
 }
 
 void SaveStateManager::save() {
-    Kart::Manager* kartMgr = Kart::Manager::sInstance;
-    Raceinfo* raceInfo = Raceinfo::sInstance;
-    if(!kartMgr || kartMgr->playerCount == 0 || !raceInfo || !Item::Manager::sInstance) return;
-
-    Kart::Player* kartPlayer = kartMgr->GetKartPlayer(0);
-    RaceinfoPlayer* riPlayer = raceInfo->players[0];
-    if(!kartPlayer || !riPlayer) return;
-
-    Kart::Physics* physics = kartPlayer->pointers.kartBody->kartPhysicsHolder->physics;
-    Kart::Movement* movement = kartPlayer->pointers.kartMovement;
-    Item::Player* itemPlayer = &Item::Manager::sInstance->players[0];
-
-    m_kartSaveState.save(kartPlayer, physics, movement, itemPlayer, riPlayer);
-    m_hasSaveState = true;
+    if(SaveTo(m_kartSaveState)) m_hasSaveState = true;
 }
 
 bool SaveStateManager::reload() {
-    if(!m_hasSaveState) return false;
+    return m_hasSaveState && LoadFrom(m_kartSaveState);
+}
+
+bool SaveStateManager::SaveTo(KartSaveState& state) {
     Kart::Manager* kartMgr = Kart::Manager::sInstance;
     Raceinfo* raceInfo = Raceinfo::sInstance;
     if(!kartMgr || kartMgr->playerCount == 0 || !raceInfo || !Item::Manager::sInstance) return false;
@@ -58,7 +48,24 @@ bool SaveStateManager::reload() {
     Kart::Movement* movement = kartPlayer->pointers.kartMovement;
     Item::Player* itemPlayer = &Item::Manager::sInstance->players[0];
 
-    m_kartSaveState.reload(kartPlayer, physics, movement, itemPlayer, riPlayer);
+    state.save(kartPlayer, physics, movement, itemPlayer, riPlayer);
+    return true;
+}
+
+bool SaveStateManager::LoadFrom(KartSaveState& state) {
+    Kart::Manager* kartMgr = Kart::Manager::sInstance;
+    Raceinfo* raceInfo = Raceinfo::sInstance;
+    if(!kartMgr || kartMgr->playerCount == 0 || !raceInfo || !Item::Manager::sInstance) return false;
+
+    Kart::Player* kartPlayer = kartMgr->GetKartPlayer(0);
+    RaceinfoPlayer* riPlayer = raceInfo->players[0];
+    if(!kartPlayer || !riPlayer) return false;
+
+    Kart::Physics* physics = kartPlayer->pointers.kartBody->kartPhysicsHolder->physics;
+    Kart::Movement* movement = kartPlayer->pointers.kartMovement;
+    Item::Player* itemPlayer = &Item::Manager::sInstance->players[0];
+
+    state.reload(kartPlayer, physics, movement, itemPlayer, riPlayer);
     return true;
 }
 

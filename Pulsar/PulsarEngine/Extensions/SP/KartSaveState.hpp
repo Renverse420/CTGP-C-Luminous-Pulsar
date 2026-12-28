@@ -117,7 +117,13 @@ private:
     u16 m_currentLap;
     u16 m_checkpoint;
     u8 m_currentKCP;
+    u8 m_maxKCP; //the last key checkpoint reached: without it the line doesn't count a lap once the kart is back before it
+    u8 m_respawn;
     float m_raceCompletion;
+    float m_raceCompletionMax;
+    float m_firstKcpLapCompletion;
+    float m_nextCheckpointLapCompletion;
+    float m_nextCheckpointLapCompletionMax;
 
     // Tire Suspension Physics
     MinifiedWheelPhysics m_wheelPhysics[4];
