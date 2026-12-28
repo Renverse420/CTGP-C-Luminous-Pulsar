@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-12-28: Luminous Redux Beta 162, CTGP Classic v5 Beta 50
+
+### Settings: a new tab, HUD & Sound
+- **Music Volume** and **Volume**, 0 to 10 each, heard at once (`Sound/Volume.cpp`, the idea is from mkw-sp). Music Volume takes the place of Disable Music: whoever had the music off has it at 0.
+- **Name Tags:** 0 to 12 names at once in a race; the game has 3. Time trials keep the game's, but 0 hides the names there too (`UI/CtrlRaceBase/NameTags.cpp`, after mkw-sp).
+- **Live Gap:** the time to the racers ahead and behind you, in time trials to the first ghost. It shows with one player on the console, and not in battles. It is measured at 256 places of a lap (`UI/CtrlRaceBase/LiveGap.cpp`). Against the game's own lap times it was 3 ms off at most, for 66 pairs of racers.
+- **Drift Meter:** how far your mini-turbo is charged (`UI/CtrlRaceBase/DriftMeter.cpp`).
+- **Hold to Restart:** in time trials, hold the names button for half a second (`Race/HoldRestart.cpp`).
+- **60 Hz**, only there on a PAL console set to 50 Hz (`IO/PAL60.cpp`). It counts from the next start. If no race was started with it, for example because the TV can't show it, the start after that is at 50 Hz again and the setting is off.
+- The settings are in 4 tabs now, and the KO page's place in the settings file is this tab's.
+
+### Menus
+- **Track Finder:** every track that your CT Layout shows, by its name, over the cup select and in the online vote. X on a GameCube or Classic Controller, or Find a Track in CT Layout (`SlotExpansion/UI/TrackFinder.cpp`).
+- **Restart** in the pause menu of offline VS races and battles, with 1 to 4 players (`Race/VSRestart.cpp`, the idea is from mkw-sp).
+
+### Time trials, replays, photos
+- **Rewind:** with Save States & Item Wheel on, hold Z (Classic ZR, Wii Remote -) to go back up to 20 seconds. Such a run saves no ghost and no record (`Extensions/SP/Rewind.cpp`).
+- Save states end what began after them, such as a star or a Bullet Bill, and going back over the finish line doesn't lose the lap (`Extensions/SP/KartSaveState.cpp`).
+- **Ghost replays** at 0.25x, 0.5x, 1x and 2x (`Ghost/ReplaySpeed.cpp`, after Retro Rewind's).
+- **Photo Mode:** nothing but the race on the screen, and a camera you fly with the sticks. From the pause menu of an offline race with one player, and in ghost replays (`Race/PhotoMode.cpp`).
+
+### PC version (WiiCompiled)
+- The race display uses the whole width of a screen wider than 16:9 (`UI/CtrlRaceBase/WideHUD.cpp`).
+- Friends join a Direct Connection room from Discord (`DirectJoin/DiscordJoin.cpp`, with Retro Rewind's calls to WiiCompiled).
+
+### Memory and loading
+- Much more memory is free. In Dolphin (PAL), MEM1 / MEM2, Beta 161 and now: main menu 9.7 / 6.7 and 11.0 / 12.2 MB, online menu 2.0 / 4.4 and 5.8 / 7.0 MB, the start of a race of 12 on the largest track 4.0 / 3.0 and 5.4 / 10.2 MB, later in the race up to 1 MB less (`IO/SpareMemory.cpp`, `IO/FastLoads.cpp`; two of the savings as in mkw-sp).
+- A console keeps about 6 MB of the files that its disc drive reads slowly, such as karts and voices, from one race to the next. Before it was 640 KB, too little for 12 karts. So less of the memory above is free on a console.
+
+### Fixes
+- The button that hides and shows the names did nothing on a GameCube controller.
+- Most names went away while you looked back.
+- With two or three ghosts in a time trial, those that had hit traffic cones left their way. Every ghost has its own cones now (`Gamemodes/OnlineTT/OnlineTT.cpp`, as in mkw-sp).
+
+### Room server
+- The packs' Track Tool gets its new versions from the room server (`DirectJoinServer/djtracks.py`).
+
+### Tests
+- In Dolphin, every feature on all four discs; with 2 to 4 players and in the online vote on the PAL one. The PC version ran most of these tests on the Korean disc, with a made-up Discord for the invitations, and was played into a race on the others.
+- Rooms of new and older betas together.
+- After the announcement, eight emulated consoles took the new betas from the real server, and both packs logged in to Retro WFC.
+- Not tested on a console.
+
 ## 2026-12-26: Luminous Redux Beta 161, CTGP Classic v5 Beta 49
 
 ### Knockout
