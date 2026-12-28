@@ -87,6 +87,8 @@ public:
         for(int i = 0; i < 4; ++i) this->trophyCount[i] = 0;
     }
     static const Mgr& Get() { return *sInstance; }
+    u8 GetNotes() const; //SettingsMove2
+    static void ChangeNotes(u8 added, u8 gone); //and saves the file
     static bool IsLoaded() { return sInstance != nullptr && sInstance->rawBin != nullptr; } //the settings file is read: code that may run before it asks first
 
     bool HasTrophy(PulsarId id, TTMode mode) const;

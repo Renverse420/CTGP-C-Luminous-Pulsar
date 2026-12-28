@@ -2,6 +2,7 @@
 #include <PulsarSystem.hpp>
 #include <Config.hpp>
 #include <Settings/SettingsParam.hpp>
+#include <IO/PAL60.hpp>
 
 namespace Pulsar {
 
@@ -74,7 +75,9 @@ u8 Params::GetRadioOption(u32 page, u32 row, u32 button) {
 bool Params::IsRadioHidden(u32 page, u32 row) {
     return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT
         || (page == SETTINGSTYPE_RACE && (row == SETTINGRACE_RADIO_OLDSOM || row == SETTINGRACE_RADIO_OLDBRSTM || row == SETTINGRACE_RADIO_OLDDISABLEMUSIC))
-        || (page == SETTINGSTYPE_MENU2 && row == SETTINGMENU2_RADIO_OLDBRSAR);
+        || (page == SETTINGSTYPE_MENU2 && row == SETTINGMENU2_RADIO_OLDBRSAR)
+        || (page == SETTINGSTYPE_HUDSOUND && row == SETTINGHUDSOUND_RADIO_PAL60 && !IsPAL50Console()) //only where it does something
+    ;
 }
 
 //pages whose rows show in another order than the usual one (see Params::GetRowOrderCount): every row the page shows, from the top, by

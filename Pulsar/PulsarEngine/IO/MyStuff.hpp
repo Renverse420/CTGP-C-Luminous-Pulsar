@@ -23,6 +23,8 @@ namespace MyStuff {
 u32 GetMode(); //the setting (MenuSetting2MyStuff)
 s32 GetEntryNumWithout(const char* path); //the disc's own lookup, without the player's files: for what has to be the pack's
 void ReadEarly(); //before the settings are read: the boot screen
+bool IsPAL60On(); //the 60 Hz setting (IO/PAL60.cpp), read as early as that
+bool IsPAL60GivenUp(); //it is on, but the last start with it got nowhere: off again
 bool IsOwnSoundArchive(); //the sound bank the game opened at its start (revo_kart.brsar) is the player's
 bool NeedsRestart(); //with the setting as it is now, a file the game loaded only at its start would be another one
 

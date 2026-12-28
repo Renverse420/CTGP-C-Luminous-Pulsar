@@ -139,6 +139,13 @@ u8& Mgr::GetSettingByte(u32 pageIdx, u32 setting) const {
     return this->rawBin->GetSection<MiscParams>().extraSettings[pageIdx * extraSettingsPerPage + extraIdx];
 }
 
+u8 Mgr::GetNotes() const { return this->rawBin->GetSection<MiscParams>().extraSettings[movedSettings2Idx]; }
+void Mgr::ChangeNotes(u8 added, u8 gone) {
+    u8& notes = sInstance->rawBin->GetSection<MiscParams>().extraSettings[movedSettings2Idx];
+    notes = notes & ~gone | added;
+    sInstance->RequestSave();
+}
+
 u8 Mgr::GetSettingValue(Type type, u32 setting) const {
     return this->GetSettingByte(type, setting);
 }

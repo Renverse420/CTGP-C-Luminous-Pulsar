@@ -120,13 +120,21 @@ static asm s32 OpenFix(register const char* path, register u32 mode) {
     b IOSOpen2nd
 }
 
+static bool isPAL60On = false;
+static bool isPAL60GivenUp = false;
+
+bool IsPAL60On() {
+    ReadEarly();
+    return isPAL60On;
+}
+bool IsPAL60GivenUp() { return isPAL60GivenUp; }
+
 //The settings file as Settings::Mgr finds it: <mod folder>/Settings.pul on Riivolution's device or in Dolphin's NAND (IO's RiivoIO, NANDIO).
 //The mod folder is Config.pul's, which isn't read yet: /LumRedux, as the update's folder (UpdateState.hpp). Only the current kind of file:
 //an older one is converted when the settings are read, after the boot screen
 void ReadEarly() {
     static bool isRead = false;
     if(isRead || Settings::Mgr::IsLoaded()) return;
-    isRead = true;
     alignas(0x20) u8 start[0x100];
     s32 size;
     if(Launcher::IsThere()) size = Launcher::ReadFile("/LumRedux/Settings.pul", start, sizeof(start)); //on the SD card, as with Riivolution (IO's SDIO)
@@ -141,6 +149,7 @@ void ReadEarly() {
         size = IOS::Read(fd, start, sizeof(start));
         IOS::Close(fd);
     }
+    isRead = true; //else the boot screen, a bit after the 60 Hz setting, tries once more
     const Settings::BinaryHeader& header = *reinterpret_cast<const Settings::BinaryHeader*>(start);
     static const u32 binaryMagic = 0x50554C50; //'PULP', Settings::Binary's
     static const u32 binaryVersion = 4;
@@ -153,6 +162,12 @@ void ReadEarly() {
     //what a build before Beta 97 left in the byte doesn't count (Settings::Mgr::MoveSettings clears it once and notes that in the misc section's last byte)
     const u32 movedAt = header.offsets[Settings::SECTION_MISC] + sizeof(Pulsar::SectionHeader) + Settings::MiscParams::extraSettingsSize - 1;
     if(movedAt >= static_cast<u32>(size) || (start[movedAt] & SETTINGSMOVE_MYSTUFF) == 0) return;
+    //the HUD & Sound page's, where older builds had other settings: MoveSettings' second byte of marks, after its magic
+    if(start[movedAt - 3] == 'M' && start[movedAt - 2] == '2' && (start[movedAt - 1] & SETTINGSMOVE2_HUDSOUND) != 0) {
+        isPAL60On = pages.pages[Settings::SETTINGSTYPE_HUDSOUND].radioSetting[SETTINGHUDSOUND_RADIO_PAL60] == SETTING_ON;
+        isPAL60GivenUp = isPAL60On && (start[movedAt - 1] & (SETTINGSMOVE2_PAL60TRIED | SETTINGSMOVE2_PAL60WORKS)) == SETTINGSMOVE2_PAL60TRIED;
+        if(isPAL60GivenUp) isPAL60On = false;
+    }
     earlyValue = pages.pages[Settings::SETTINGSTYPE_MENU2].scrollSetting[myStuffScroller];
     if(GetMode() != MENUSETTING2_MYSTUFF_DISABLED) OS::Report("Pulsar: My Stuff %d for the boot screen\n", GetMode());
 }
