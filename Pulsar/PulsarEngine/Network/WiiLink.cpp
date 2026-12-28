@@ -9,6 +9,7 @@
 #include <PulsarSystem.hpp>
 #include <kamek.hpp>
 #include <Network/OnlineMode.hpp>
+#include <IO/SpareMemory.hpp>
 
 #ifndef _WIILINK_
 #define _WIILINK_
@@ -40,8 +41,7 @@ static u32 s_savedByteCount = 0;
 
 static void ReserveBuffers()
 {
-    //The payload is code the game branches to: it has to lie in the first memory (MEM1), here in the part the scenes get, which all have more than
-    //1 MB of it left. The scenes take the rest of that heap right after this
+    //The payload is code the game branches to: it has to lie in the first memory (MEM1)
     const u32 patchesSize = s_maxSavedPatches * sizeof(SavedPatch);
     u8 *notes = static_cast<u8 *>(Pulsar::System::AllocPermanent(patchesSize + s_maxSavedBytes));
     if (notes == nullptr)
@@ -50,7 +50,8 @@ static void ReserveBuffers()
     }
     s_savedPatches = reinterpret_cast<SavedPatch *>(notes);
     s_savedBytes = notes + patchesSize;
-    s_payloadBlock = EGG::Heap::alloc<u8>(PAYLOAD_BLOCK_SIZE, 0x20, RootScene::sInstance->expHeapGroup.heaps[0]);
+    s_payloadBlock = EGG::Heap::alloc<u8>(PAYLOAD_BLOCK_SIZE, 0x20,
+                                         Pulsar::GetSpareHeap(PAYLOAD_BLOCK_SIZE + 0x20, RootScene::sInstance->expHeapGroup.heaps[0]));
 }
 static BootHook reserveBuffers(ReserveBuffers, 0);
 

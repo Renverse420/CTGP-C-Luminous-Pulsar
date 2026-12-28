@@ -4,6 +4,8 @@
 
 namespace OS {
 //https://wiki.tockdom.com/wiki/REL_(File_Format)
+struct ModuleInfo;
+
 struct ModuleQueue {
     ModuleInfo* head;
     ModuleInfo* tail;

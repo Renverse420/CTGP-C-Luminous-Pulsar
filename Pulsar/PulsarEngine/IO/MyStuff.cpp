@@ -95,8 +95,8 @@ kmBranch(0x8015df4c, ConvertPathToEntryNum);
 
 //What the game loads only once, right after the sound bank (its lookups, 2026-12-18): the fonts, the HOME menu, the Mii parts. The boot screen is
 //only seen at a start anyway, and menus, tracks, karts, songs and items are looked up again each time
-static const char* const startFiles[] = { "/sound/revo_kart.brsar", "/Scene/UI/Font.szs", "/contents/HomeButton.arc", "/contents/HomeButtonSe.arc",
-    "/hbm/homeBtn.szs", "/hbm/HomeButtonSe.arc", "/hbm/SpeakerSe.arc", "/contents/RFLRes01.arc" };
+static const char* const startFiles[] = { "/sound/revo_kart.brsar", "/Scene/UI/Font.szs", "/hbm/homeBtn.szs", "/hbm/HomeButtonSe.arc", "/hbm/SpeakerSe.arc",
+    "/contents/RFLRes01.arc" };
 
 static s32 FindFor(const char* path, u32 mode) { return mode == MENUSETTING2_MYSTUFF_DISABLED ? -1 : FindOwn(path, mode); }
 

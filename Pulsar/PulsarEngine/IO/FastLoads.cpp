@@ -32,6 +32,7 @@ for; the object table's and the effects' names likewise. Most are told apart by 
 #include <Dolphin/DolphinIOS.hpp>
 #include <IO/FastLoads.hpp>
 #include <Launcher.hpp>
+#include <IO/MyStuff.hpp>
 
 extern "C" void OSSleepTicks(s64 ticks); //801aaca8
 extern "C" BOOL OSSetThreadPriority(OS::Thread* thread, s32 priority); //801aab98
@@ -68,24 +69,28 @@ static bool IsRace(SectionId id) {
     return (id >= SECTION_GP_INTRO && id <= SECTION_GHOST_RACE_2) || (id >= SECTION_P1_WIFI_VS && id <= SECTION_P2_WIFI_FRIEND_COIN);
 }
 
-/*Small reads that took long. A Wii's disc drive needs 40 to 150 ms to get to a place, however little is read there, and every menu reads the
-Miis' bodies (197 KB) and a file of texts (30 KB) again, every race the texts of Common (20 KB, 157 ms), the karts and a dozen sounds of a few
-hundred bytes each. What is small and took longer than 20 ms is kept, and so is what lies right behind it and was read next, however fast that
-went (a sound group is a few numbers, then the sounds): without it the drive would have to go there after all. When there is no room left, what
-saves the least time a KB goes first, unless it was asked for lately. Not in Dolphin, where a modded game reads at full speed (only the launcher's
+/*Reads that took long. A Wii's disc drive needs 40 to 150 ms to get to a place, however little is read there, and every menu reads the
+Miis' bodies (197 KB) and a file of texts (30 KB) again, every race the texts of Common (20 KB, 157 ms), the karts, the racers' voices (12 of each: 1.1 and
+1.6 seconds) and a dozen sounds of a few hundred bytes each. What took longer than 20 ms is kept, and so is what lies right behind it and was read next, however fast
+that went (a sound group is a few numbers, then the sounds): without it the drive would have to go there after all. The same with small things that were only fast because
+the drive had just read what lies before them. When there is no room left, what
+saves the least time a KB goes, but only for something that saves more; what no scene has asked for lately counts for less and less. (By age alone, as before
+2026-12-27, the 12 voices pushed each other out in a circle, race after race: the one that went was always the next one asked for.) The room (5.75 MB since 2026-12-27, 0.6 before: too little for 12 karts) is what the game
+took for nothing (SpareMemory.cpp). Not in Dolphin, where a modded game reads at full speed (only the launcher's
 game, made from the disc image, is as slow as on a console). Only the archive thread comes here (the archives' files and the sound groups), so
 nothing has to be locked*/
 struct KeptRead {
     u32 file, fileSize, offset, size; //where the file lies on the disc (or which one of the SD card's it is), what was read of it
     s32 result;
     u32 place, room; //in keptData, which has no gaps
-    u32 worth, rank; //microseconds a KB; the lowest rank goes first
+    u32 time, worth; //microseconds: how long it took, and that a KB
+    u32 scene; //the last one that asked for it (sceneCount)
 };
-static const u32 keptDataSize = 0xA0000, maxKeptSize = 0x40000, maxKeptReads = 48;
+static const u32 keptDataSize = 0x5C0000, maxKeptSize = 0x130000, maxKeptReads = 128;
 static u8* keptData = nullptr;
 static KeptRead keptReads[maxKeptReads];
-static u32 keptCount = 0, keptEnd = 0;
-static u32 goneRank = 0; //of the last one that had to go: all ranks count from there
+static u32 keptCount = 0, keptEnd = 0; //keptEnd: how much of keptData is used
+static u32 sceneCount = 0;
 static u32 lastFile = 0, lastEnd = 0, lastTime = 0; //the last one kept or taken: its file, where it ends, how long it took
 
 void CreateKeptReads() {
@@ -93,28 +98,60 @@ void CreateKeptReads() {
     keptData = EGG::Heap::alloc<u8>(keptDataSize, 0x20, RootScene::sInstance->expHeapGroup.heaps[1]); //none, and all is read again
 }
 
-static void DropRead(u32 index) {
-    const u32 place = keptReads[index].place, room = keptReads[index].room;
-    memmove(&keptData[place], &keptData[place + room], keptEnd - place - room);
-    keptEnd -= room;
+bool HasKeptReads() { return keptData != nullptr; }
+
+static void TakeOutRead(u32 index) { //leaves a gap in keptData
+    keptEnd -= keptReads[index].room;
     --keptCount;
     keptReads[index] = keptReads[keptCount];
-    for(u32 i = 0; i < keptCount; ++i) if(keptReads[i].place > place) keptReads[i].place -= room;
 }
-static void Keep(const DVD::FileInfo& info, const void* buffer, u32 size, u32 offset, s32 result, u32 time, bool isArchive) {
-    //the files of 12 karts are more than there is room for: they would only push out everything else, race after race
-    if(isArchive && size > 0x10000 && SectionMgr::sInstance != nullptr && Racedata::sInstance != nullptr && IsRace(SectionMgr::sInstance->nextSectionId)
-        && Racedata::sInstance->racesScenario.playerCount > 4) return;
-    const u32 room = nw4r::ut::RoundUp(size, 0x20), worth = time / ((size >> 10) + 1), rank = goneRank + worth;
-    while(keptCount == maxKeptReads || keptEnd + room > keptDataSize) {
-        u32 lowest = 0;
-        for(u32 i = 1; i < keptCount; ++i) if(keptReads[i].rank < keptReads[lowest].rank) lowest = i;
-        if(keptReads[lowest].rank > rank) { //this one is
-            goneRank = rank;
-            return;
-        }
-        goneRank = keptReads[lowest].rank;
-        DropRead(lowest);
+static void CloseGaps() { //in one go for all that were taken out: it can be megabytes that move
+    u32 place = 0;
+    for(u32 done = 0; done < keptCount; ++done) {
+        u32 next = keptCount; //the one that comes next in keptData
+        for(u32 i = 0; i < keptCount; ++i) if(keptReads[i].place >= place && (next == keptCount || keptReads[i].place < keptReads[next].place)) next = i;
+        KeptRead& read = keptReads[next];
+        if(read.place != place) memmove(&keptData[place], &keptData[read.place], read.room);
+        read.place = place;
+        place += read.room;
+    }
+}
+static void DropRead(s32 index) {
+    if(index < 0) return;
+    TakeOutRead(index);
+    CloseGaps();
+}
+static s32 FindRead(u32 file, u32 end) { //the one that ends there
+    for(u32 i = 0; i < keptCount; ++i) if(keptReads[i].file == file && keptReads[i].offset + keptReads[i].size == end) return i;
+    return -1;
+}
+//All of a race's come again within 3 scenes: its intro, the race, the next intro
+static u32 GetWorthNow(const KeptRead& read) {
+    const u32 age = sceneCount - read.scene;
+    return age <= 3 ? read.worth : read.worth / (age - 2);
+}
+//What a trip of the drive takes at least: the way there, and 6.5 MB a second. The next time it won't be there already
+static const u32 smallReadSize = 0x10000;
+static bool IsOnDisc(const DVD::FileInfo& info) { return info.startAddr < 0x46000000; } //in words: 4.7 GB. The launcher's files from the SD card have other numbers
+static u32 GetTripTime(u32 size) { return 60000 + size * 2 / 13; }
+
+static bool Keep(const DVD::FileInfo& info, const void* buffer, u32 size, u32 offset, s32 result, u32 time) {
+    const u32 room = nw4r::ut::RoundUp(size, 0x20), worth = time / ((size >> 10) + 1);
+    //is there enough that is worth less: only then does anything go
+    u32 count = keptCount, end = keptEnd;
+    bool isGoing[maxKeptReads];
+    for(u32 i = 0; i < keptCount; ++i) isGoing[i] = false;
+    while(count == maxKeptReads || end + room > keptDataSize) {
+        s32 lowest = -1;
+        for(u32 i = 0; i < keptCount; ++i) if(!isGoing[i] && (lowest < 0 || GetWorthNow(keptReads[i]) < GetWorthNow(keptReads[lowest]))) lowest = i;
+        if(lowest < 0 || GetWorthNow(keptReads[lowest]) >= worth) return false;
+        isGoing[lowest] = true;
+        --count;
+        end -= keptReads[lowest].room;
+    }
+    if(count != keptCount) {
+        for(u32 i = keptCount; i > 0; --i) if(isGoing[i - 1]) TakeOutRead(i - 1); //from the end: the last one takes the place of each that goes
+        CloseGaps();
     }
     KeptRead& read = keptReads[keptCount];
     read.file = info.startAddr;
@@ -124,16 +161,18 @@ static void Keep(const DVD::FileInfo& info, const void* buffer, u32 size, u32 of
     read.result = result;
     read.place = keptEnd;
     read.room = room;
+    read.time = time;
     read.worth = worth;
-    read.rank = rank;
+    read.scene = sceneCount;
     memcpy(&keptData[keptEnd], buffer, size);
     keptEnd += room;
     ++keptCount;
     lastFile = info.startAddr;
     lastEnd = offset + size;
     lastTime = time;
+    return true;
 }
-static s32 ReadOrTakeKept(DVD::FileInfo* info, void* buffer, s32 length, s32 offset, s32 prio, bool isArchive) {
+static s32 ReadOrTakeKept(DVD::FileInfo* info, void* buffer, s32 length, s32 offset, s32 prio) {
     const ArchiveMgr* archives = ArchiveMgr::sInstance;
     if(keptData == nullptr || archives == nullptr || *reinterpret_cast<OS::Thread* const*>(0x800000e4) != archives->taskThread->osThread) {
         return DVD::ReadPrio(info, buffer, length, offset, prio);
@@ -141,19 +180,16 @@ static s32 ReadOrTakeKept(DVD::FileInfo* info, void* buffer, s32 length, s32 off
     const u32 size = length, from = offset;
     const bool isNext = lastFile == info->startAddr && lastEnd == from;
     if(size - 1 >= maxKeptSize) {
-        if(isNext) for(u32 i = 0; i < keptCount; ++i) if(keptReads[i].file == lastFile && keptReads[i].offset + keptReads[i].size == from) { //no use without this
-            DropRead(i);
-            break;
-        }
+        if(isNext) DropRead(FindRead(lastFile, from)); //no use without this
         return DVD::ReadPrio(info, buffer, length, offset, prio);
     }
     for(u32 i = 0; i < keptCount; ++i) {
         KeptRead& read = keptReads[i];
         if(read.file != info->startAddr || read.offset != from || read.size != size || read.fileSize != info->length) continue;
-        read.rank = goneRank + read.worth;
+        read.scene = sceneCount;
         lastFile = read.file;
         lastEnd = from + size;
-        lastTime = read.worth * ((size >> 10) + 1);
+        lastTime = read.time;
         memcpy(buffer, &keptData[read.place], size);
         OS::DCStoreRange(buffer, size); //as if the drive had written it: some of it is for the sound processor, and the callers drop what the cache holds
         return read.result;
@@ -161,16 +197,18 @@ static s32 ReadOrTakeKept(DVD::FileInfo* info, void* buffer, s32 length, s32 off
     const u32 start = OS::GetTick();
     const s32 result = DVD::ReadPrio(info, buffer, length, offset, prio);
     u32 time = (OS::GetTick() - start) / (OS::GetTimerClock() / 1000000);
-    if(result > 0 && (time > 20000 || isNext)) {
-        if(isNext && time < lastTime) time = lastTime;
-        Keep(*info, buffer, size, from, result, time, isArchive);
+    const bool isDisc = IsOnDisc(*info);
+    if(result > 0 && (time > 20000 || isNext || (isDisc && size <= smallReadSize))) {
+        //the two are one trip of the drive: both or none
+        const s32 first = isNext ? FindRead(lastFile, from) : -1;
+        if(isNext) time += lastTime;
+        else if(isDisc && time < GetTripTime(size)) time = GetTripTime(size);
+        if(!Keep(*info, buffer, size, from, result, time) && first >= 0) DropRead(first);
     }
     return result;
 }
-static s32 ReadArchive(DVD::FileInfo* info, void* buffer, s32 length, s32 offset, s32 prio) { return ReadOrTakeKept(info, buffer, length, offset, prio, true); }
-static s32 ReadStream(DVD::FileInfo* info, void* buffer, s32 length, s32 offset, s32 prio) { return ReadOrTakeKept(info, buffer, length, offset, prio, false); }
-kmCall(0x802228d4, ReadArchive); //EGG::DvdRipper::LoadToMainRAM: every archive
-kmCall(0x800b03e0, ReadStream); //nw4r::ut::DvdFileStream::Read: the sound groups (and the songs, on another thread)
+kmCall(0x802228d4, ReadOrTakeKept); //EGG::DvdRipper::LoadToMainRAM: every archive
+kmCall(0x800b03e0, ReadOrTakeKept); //nw4r::ut::DvdFileStream::Read: the sound groups (and the songs, on another thread)
 
 /*Sounds. A scene's sounds (7 MB for the single player menus) were read while nothing else went on, after everything else of the scene was
 made, which takes about as long. Now the archive thread reads them meanwhile, from the moment the scene has its sound heap; when the game
@@ -225,6 +263,7 @@ static void AddEarlyGroup(u32 group) {
     ++earlyCount;
 }
 static void ClearEarlyGroups() { //a new scene: the archive thread was waited for since the last one
+    ++sceneCount;
     if(!isLoadingEarly) earlyCount = earlyDone = 0;
 }
 
@@ -269,8 +308,35 @@ static void AddEarlyVoices() {
     }
 }
 
+/*How much of the second memory a race's sounds get. The game takes 10 MB for every race but a battle (7 MB). What a race can ask for at most, from the sound
+archive: 1.7 MB for the course, 1.75 for the voice of a player of this console with its cheers at the goal and its cannon shot, 0.6 for that of anybody else. So
+3.5 MB for one racer alone (ghosts have no voices) and 7.8 for one with 11 others. With more players on this console it can be more than the game has room for; what
+finds none isn't heard. A sound archive of the player's own may hold more: it gets the game's 10 MB*/
+static u32 raceSoundSize = 0;
+static u32 SetRaceSoundSize(Audio::GameHeap& gameHeap, u32 type) { //RaceScene::CreateAndInitInstances, in place of Audio::GameHeap::SetType: the size of the heap around it
+    gameHeap.type = type;
+    raceSoundSize = 0xA00000;
+    if(!MyStuff::IsOwnSoundArchive()) {
+        const RacedataScenario& scenario = Racedata::sInstance->racesScenario;
+        u32 voices = 0, localPlayers = 0;
+        for(u32 i = 0; i < scenario.playerCount && i < 12; ++i) {
+            const PlayerType playerType = scenario.players[i].playerType;
+            if(playerType != PLAYER_GHOST && playerType != PLAYER_NONE) ++voices;
+            if(playerType == PLAYER_REAL_LOCAL) ++localPlayers;
+        }
+        if(voices <= 1) raceSoundSize = 0x400000;
+        else if(localPlayers <= 1) raceSoundSize = 0x800000;
+    }
+    return raceSoundSize + 0x100;
+}
+kmCall(0x805542bc, SetRaceSoundSize);
+
 static void InitRaceSoundHeap(Audio::GameHeap& gameHeap, EGG::Heap* heap) { //RaceScene::CreateAndInitInstances
-    gameHeap.Initialize(heap);
+    if(gameHeap.type == 1) {
+        static_cast<EGG::SoundHeapMgr&>(gameHeap).Initialize(heap, raceSoundSize);
+        gameHeap.isInitialized = true;
+    }
+    else gameHeap.Initialize(heap); //a battle's
     ClearEarlyGroups();
     const SectionId section = SectionMgr::sInstance->nextSectionId;
     const CourseId course = Racedata::sInstance->racesScenario.settings.courseId;

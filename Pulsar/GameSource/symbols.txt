@@ -3115,3 +3115,7 @@ SectionGetRaceSoundType = 0x80632080
 characterSoundGroups = 0x808afb58
 GlobeMgrCreateInstance = 0x8074d650
 InitSelf__30CtrlMenuBattleStageSelectStageFv = 0x807e1ed0
+EGGSaveBannerCreate = 0x8023a884
+CreateMemoryManager__Q23EGG13EffectManagerFPQ33EGG13EffectManager9EffectArg = 0x80224768
+Initialize__Q23EGG12SoundHeapMgrFPQ23EGG4HeapUi = 0x8021318c
+Create__Q23EGG7ExpHeapFPviUs = 0x80226a1c
