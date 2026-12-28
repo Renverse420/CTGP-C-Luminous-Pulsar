@@ -3,6 +3,7 @@
 #include <MarioKartWii/Driver/DriverManager.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <Network/GPReport.hpp>
+#include <Ghost/ReplaySpeed.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/Net/TableReporter.hpp>
 
@@ -11,7 +12,7 @@ namespace Pulsar {
 RaceStage sLastRaceStage = RACESTAGE_RACE;
 
 void UpdateRaceInstances() {
-    RaceScene::UpdateRaceInstances();
+    StepRace(); //RaceScene::UpdateRaceInstances, in a replay as often as its speed needs
     if (!DriverMgr::isOnlineRace)
         return;
 

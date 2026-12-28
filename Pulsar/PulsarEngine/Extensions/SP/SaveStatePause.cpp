@@ -123,6 +123,7 @@ static const u32 slideFrames = 10; //as the settings panel's HUD rows
 static struct {
     const Pages::RaceMenu* page;
     LayoutUIControl* help;
+    LayoutUIControl* otherHint; //where the line's end would be
     bool isRead; //openY etc. read from the brctr's places, once the buttons are there (the first OnActivate)
     float openY[pauseButtonCount]; //each button's place with Save State and Load State shown
     float openScale; //and their size then
@@ -130,13 +131,14 @@ static struct {
     u32 openFrames; //0: Save State and Load State hidden under the switch, slideFrames: out
 } pauseMenu;
 
-bool InitPauseHelp(Pages::RaceMenu& page, u32 gameControlCount) {
+bool InitPauseHelp(Pages::RaceMenu& page, u32 gameControlCount, u32 furtherControls) {
     if(page.pageId != PAGE_TT_PAUSE_MENU) return false;
     pauseMenu.page = nullptr;
     pauseMenu.help = nullptr;
+    pauseMenu.otherHint = nullptr;
     pauseMenu.isRead = false;
     if(!HasSaveStateButtons()) return false;
-    page.InitControlGroup(gameControlCount + 1);
+    page.InitControlGroup(gameControlCount + 1 + furtherControls);
     LayoutUIControl* help = new LayoutUIControl;
     page.AddControl(gameControlCount, *help, 0);
     ControlLoader loader(help);
@@ -145,6 +147,14 @@ bool InitPauseHelp(Pages::RaceMenu& page, u32 gameControlCount) {
     pauseMenu.help = help;
     pauseMenu.page = &page;
     return true;
+}
+
+void SetPauseOtherHint(LayoutUIControl* hint) { pauseMenu.otherHint = hint; }
+
+static void ShowHelp(bool isShown) {
+    if(pauseMenu.help == nullptr) return;
+    pauseMenu.help->isHidden = !isShown;
+    if(pauseMenu.otherHint != nullptr) pauseMenu.otherHint->isHidden = isShown;
 }
 
 static bool IsMenuReady(const Pages::TTPause* page) {
@@ -227,7 +237,7 @@ static void OnActivate(Pages::TTPause* page) {
     PlaceButtons(page);
     if(pauseMenu.help != nullptr) {
         pauseMenu.help->SetMessage(GetPauseHelpText(), nullptr);
-        pauseMenu.help->isHidden = true;
+        ShowHelp(false);
     }
     Pages::RaceHUD* hud = Pages::RaceHUD::sInstance;
     if(hud != nullptr && hud->ghostMessage != nullptr) hud->ghostMessage->isHidden = true;
@@ -244,7 +254,7 @@ static void AfterControlUpdate(Pages::TTPause* page) {
         else --pauseMenu.openFrames;
         PlaceButtons(page);
     }
-    if(pauseMenu.help != nullptr) pauseMenu.help->isHidden = !page->buttons[switchIdx].IsSelected();
+    ShowHelp(page->buttons[switchIdx].IsSelected());
 }
 kmWritePointer(0x808bdeb8, AfterControlUpdate);
 

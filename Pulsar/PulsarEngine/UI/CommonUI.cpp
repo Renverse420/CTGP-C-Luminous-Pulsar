@@ -15,6 +15,7 @@
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
 #include <Gamemodes/OnlineTT/OTTRegional.hpp>
 #include <Extensions/SP/SaveStatePause.hpp>
+#include <Race/PhotoMode.hpp>
 
 namespace Pulsar {
 //For hooks which are shared by different things
@@ -61,8 +62,13 @@ void RaceMenuExtraControls(Pages::RaceMenu& page, u32 gameControlCount) {
     if (page.pageId == KO::RaceEndPage::fakeId && section->GetPulPage<KO::RaceEndPage>() == &page)
             return static_cast<KO::RaceEndPage&>(page).InitExtraControls(gameControlCount);
     }
-    if(SP::InitPauseHelp(page, gameControlCount)) return; //the time trial pause menu's line under its save state buttons
-    page.InitControlGroup(gameControlCount);
+    const bool hasPhotoHint = Race::HasPhotoHint(page);
+    const bool hasPauseHelp = SP::InitPauseHelp(page, gameControlCount, hasPhotoHint ? 1 : 0); //the time trial pause menu's line under its save state buttons
+    if(hasPauseHelp) ++gameControlCount;
+    else page.InitControlGroup(gameControlCount + (hasPhotoHint ? 1 : 0));
+    if(!hasPhotoHint) return;
+    LayoutUIControl* photoHint = Race::AddPhotoHint(page, gameControlCount); //after the game's own and that line
+    if(hasPauseHelp) SP::SetPauseOtherHint(photoHint);
 }
 kmCall(0x80858ebc, RaceMenuExtraControls);
 }//namespace UI

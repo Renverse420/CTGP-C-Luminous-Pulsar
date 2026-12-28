@@ -430,6 +430,9 @@ enum BMG {
     BMG_START_CHECK_BACK_BOTTOM = 0x2f43,
     BMG_SETTINGS_TAB_HINT = 0x2f50, //next to the tabs, the buttons that switch them: "L / R"
     BMG_SETTINGS_TAB_HINT_WIIMOTE = 0x2f51, //"- / +"
+    BMG_REPLAY_SPEED = 0x2f64, //0.25x, then 0.5x, 1x and 2x (Ghost/ReplaySpeed.cpp)
+    BMG_PHOTO_HINT = 0x2f68, //the pause menu's line about photo mode, with a GameCube controller, a Classic one, a Nunchuk and a Wii Wheel (Race/PhotoMode.cpp)
+    BMG_REPLAY_HINT = 0x2f6c, //the same in a replay's, which also has its speed
     BMG_RADIO_SETTINGS = 0x3000,
     BMG_SCROLLER_SETTINGS = 0x3700,
     BMG_USERSETTINGSOFFSET = 0x60000, //user settings therefore start at 0x53000 for radi osettings, 0x53700 for scrollers

@@ -1,3 +1,4 @@
+#include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <UI/CtrlRaceBase/CustomCtrlRaceBase.hpp>
 
 namespace Pulsar {
@@ -21,5 +22,11 @@ void CustomCtrlBuilder::BuildCustomRaceCtrls(Pages::RaceHUD& racePage, u32 baseC
     }
 }
 kmCall(0x808562d0, CustomCtrlBuilder::BuildCustomRaceCtrls);
+
+bool HasRaceControl(const char* name) {
+    char path[0x40];
+    snprintf(path, sizeof(path), "%s/ctrl/%s.brctr", UI::raceFolder, name);
+    return ArchiveMgr::sInstance->GetFile(ARCHIVE_HOLDER_UI, path) != nullptr;
+}
 }//namespace UI
 }//namespace Pulsar
