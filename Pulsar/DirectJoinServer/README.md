@@ -267,7 +267,7 @@ How it works:
 ## Track updates
 
 Since Beta 159 and CTGP Classic v5 Beta 47 new tracks need no new beta. A pack's project managers have a program of their own, the **Track Tool** (one for Luminous Redux, one
-for CTGP Classic). With it they add, replace and remove race tracks with their variants, music and expert ghosts, battle arenas, cups and cup icons, and press Publish. That is the
+for CTGP Classic). With it they add, replace and remove race tracks with their variants, music and expert ghosts, change a track's laps and speed, work on battle arenas, cups and cup icons, and press Publish. That is the
 pack's "Track Update 1", then 2, 3 and so on, and it is live right away:
 
 - The game's main menu offers it, downloads what the pack doesn't have yet, and starts the game again with the new tracks. Before a player goes online it makes sure of the newest ones.
@@ -290,6 +290,9 @@ tracktool luminous take <number>                       their access ends (trackt
 tracktool luminous history                             all updates; tracktool luminous back <number> "why" publishes an earlier one's tracks again
 tracktool luminous sync <the pack's folder>            the newest tracks into the pack's own folder (the script that zips the betas does that by itself)
 ```
+
+**The Track Tool updates itself** from this server (since its version 1.1.1): when it starts, it asks for the pack's newest version, and only takes one that is signed with the pack's main key.
+`tracktool luminous program "Luminous Track Tool.exe" "what is new"` puts a new version there, and `tracktool classic program ...` CTGP Classic's; the server never takes an older one than it has.
 
 **Betas after that** come with the newest tracks in their zips, and their downloads leave the tracks alone: whoever gets a new beta in the game gets the tracks as a track update, as
 always. `announce.ps1` takes them from the zip of the beta that everything started from (Beta 159, v5 Beta 47), so **that zip has to stay** in the betas' folder, and its release on GitHub too, where

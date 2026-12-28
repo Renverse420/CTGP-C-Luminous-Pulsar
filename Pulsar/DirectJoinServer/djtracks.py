@@ -29,16 +29,18 @@ DOCUMENT, 0x20 bytes and its content, then its signature by the main key; the ne
    0 'LUTD'   4 u16 format 1   6 u16 kind   8 u32 pack   C u32 serial   10 u32 the content's size   14 zero
    kind 1 ACCESS: JSON {"certificates": [{"number", "name", "created", "key": the first 32 hex digits of n's SHA-256}]}
    kind 2 BASE: revision 0, JSON (zlib): {"beta", "files": [[path, size, sha256]...], "config", "icons": [sha256, size] of files kept here, "arenas", "battleCups"}
+   kind 3 PROGRAM: the newest Track Tool, JSON {"version": "1.2.3", "size", "sha": the program's SHA-256, "notes": [a line of what is new...]}; its serial is the version, a byte
+      for each number (0x010203), so an older one never takes a newer one's place. Only the Track Tool asks for it: to the games the program is a file nobody told them about
 
 The games: over UDP and TCP as for a beta (djserver.py's "Releases"), with the channel as the pack: ROOT, GET, a TCP question for a file.
 HTTP, on the public port (djserver.py's --public-api), for the launcher and the Track Tool (<pack>: luminous or classic). Not encrypted: everything that matters is signed.
    GET  /tracks/<pack>                      JSON: the newest revision, who may publish, the base
    GET  /tracks/<pack>/revisions            JSON: all of them, newest first
    GET  /tracks/<pack>/revision/<n>         a revision: root, signature, list
-   GET  /tracks/<pack>/base                 the BASE document; /tracks/<pack>/access the ACCESS one
+   GET  /tracks/<pack>/base                 the BASE document; /tracks/<pack>/access the ACCESS one, /tracks/<pack>/program the PROGRAM one
    GET  /tracks/<pack>/file/<sha256>        a file
    POST /tracks/<pack>/offer                a new revision (root, signature, list): JSON {"token", "missing": [[sha256, size]...]}
-   POST /tracks/<pack>/document             ACCESS or BASE, the same answer
+   POST /tracks/<pack>/document             ACCESS, BASE or PROGRAM, the same answer
    PUT  /tracks/<pack>/upload/<token>/<sha256>   one of the missing files
    POST /tracks/<pack>/publish/<token>      everything is there: it is live from this moment on
    An error: {"error": what is wrong, in words, "code": a short name for it}
@@ -74,7 +76,8 @@ SIGNATURE = 256
 assert (ROOT.size, LIST.size, FILE.size, CERTIFICATE.size, DOCUMENT.size) == (0x80, 0x20, 0x60, 0x250, 0x20)
 
 KIND_FILE, KIND_GONE = 1, 2
-DOC_ACCESS, DOC_BASE = 1, 2
+DOC_ACCESS, DOC_BASE, DOC_PROGRAM = 1, 2, 3
+DOC_FILES = {DOC_ACCESS: "access.bin", DOC_BASE: "base.bin", DOC_PROGRAM: "program.bin"}
 RIGHT_TRACKS = 1
 KEY_E = 65537
 EMPTY = hashlib.sha256(b"").digest()
@@ -266,18 +269,19 @@ class Revision:
 
 
 class Document:
-    """Something the pack's maker signed: who may publish, or revision 0. Raises Refused."""
+    """Something the pack's maker signed: who may publish, revision 0, or a new version of the Track Tool. Raises Refused."""
 
     def __init__(self, blob, pack, main_n):
         if len(blob) < DOCUMENT.size + SIGNATURE or len(blob) > DOCUMENT_BYTES_MAX:
             raise Refused("format", "This is no document of a pack.")
         magic, form, self.kind, own_pack, self.serial, size = DOCUMENT.unpack_from(blob)
-        if magic != b"LUTD" or form != 1 or self.kind not in (DOC_ACCESS, DOC_BASE) or own_pack != pack or len(blob) != DOCUMENT.size + size + SIGNATURE:
+        if magic != b"LUTD" or form != 1 or self.kind not in DOC_FILES or own_pack != pack or len(blob) != DOCUMENT.size + size + SIGNATURE:
             raise Refused("format", "This is no document of %s." % NAMES[pack])
         if not rsa_fits(blob[:-SIGNATURE], blob[-SIGNATURE:], main_n):
             raise Refused("signature", "Only the pack's owner can do that.")
         self.blob = blob
         content = blob[DOCUMENT.size:-SIGNATURE]
+        self.kept = {}  # the files that belong to it: SHA-256 -> size
         try:
             if self.kind == DOC_BASE:
                 unpacker = zlib.decompressobj()
@@ -287,6 +291,12 @@ class Document:
             self.data = json.loads(content.decode("utf-8"))
             if self.kind == DOC_ACCESS:
                 self.allowed = {int(c["number"]): str(c["key"]) for c in self.data["certificates"]}
+            elif self.kind == DOC_PROGRAM:
+                numbers = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})", self.data["version"], re.ASCII)
+                digest, size = bytes.fromhex(self.data["sha"]), int(self.data["size"])
+                if numbers is None or self.serial != int.from_bytes(bytes(int(n) for n in numbers.groups()), "big") or len(digest) != 32 or not 0 < size <= FILE_BYTES_MAX:
+                    raise ValueError("its version or its file")
+                self.kept = {digest: size}
             else:
                 self.kept = {bytes.fromhex(self.data[name][0]): int(self.data[name][1]) for name in ("config", "icons") if self.data.get(name)}
                 self.files = {str(path).lower(): (int(size), bytes.fromhex(sha)) for path, size, sha in self.data["files"]}
@@ -348,7 +358,10 @@ class FileStore:
         self.names[sha[:ID_SIZE]] = sha
 
     def keep_only(self, wanted):
-        gone = [sha for sha in self.names.values() if sha not in wanted]
+        return self.drop([sha for sha in self.names.values() if sha not in wanted])
+
+    def drop(self, gone):
+        gone = [sha for sha in gone if self.names.get(sha[:ID_SIZE]) == sha]
         for sha in gone:
             self.open.pop(sha[:ID_SIZE], None)
             try:
@@ -391,7 +404,7 @@ class TrackChannel:
         self.secret = os.urandom(32)
         self.upload_pass = None  # nothing comes in over UDP
         self.current = None  # the newest Revision, whose blob the games get
-        self.access = self.base = None
+        self.access = self.base = self.program = None
         self.history = []  # [{"revision", "time", "name", "by", "number", "text", "bytes", "files", "fingerprint"}], newest first
         self.offers = {}
         self.crcs = {}  # the CRC-32 of files that were looked at: SHA-256 -> it
@@ -399,11 +412,14 @@ class TrackChannel:
         self.publishing = asyncio.Lock()
         os.makedirs(os.path.join(folder, "revisions"), exist_ok=True)
         self.files = FileStore(os.path.join(folder, "files"))
-        for kind, name in ((DOC_ACCESS, "access.bin"), (DOC_BASE, "base.bin")):
+        for name in DOC_FILES.values():
             blob = self.read(name)
             if blob is not None:
                 try:
-                    self.take_document(Document(blob, pack, main_n))
+                    document = Document(blob, pack, main_n)
+                    if document.kind == DOC_PROGRAM and not all(self.files.has(sha, size) for sha, size in document.kept.items()):
+                        raise Refused("missing", "its file isn't here")
+                    self.take_document(document)
                 except Refused as error:
                     log.warning("tracks%s: the kept %s can't be used: %s", self.tag, name, error)
         try:
@@ -463,8 +479,14 @@ class TrackChannel:
     def take_document(self, document):
         if document.kind == DOC_ACCESS:
             self.access = document
+        elif document.kind == DOC_PROGRAM:
+            self.program = document
         else:
             self.base = document
+
+    def document(self, kind):
+        """The one that is there now, or None."""
+        return {DOC_ACCESS: self.access, DOC_BASE: self.base, DOC_PROGRAM: self.program}[kind]
 
     def check_access(self, certificate):
         if self.access is None or self.access.allowed.get(certificate.number) != certificate.key_id:
@@ -472,7 +494,7 @@ class TrackChannel:
 
     def check_document(self, document):
         """Whether it may take the place of what is there now."""
-        old = self.access if document.kind == DOC_ACCESS else self.base
+        old = self.document(document.kind)
         if old is not None and old.blob == document.blob:
             raise Refused("done", "The server has this already.")
         if old is not None and document.serial <= old.serial:
@@ -501,8 +523,7 @@ class TrackChannel:
     def offer_document(self, blob, now):
         document = Document(blob, self.pack, self.main_n)
         self.check_document(document)
-        kept = document.kept if document.kind == DOC_BASE else {}
-        return self.add_offer(document, {sha: size for sha, size in kept.items() if not self.files.has(sha, size)}, now)
+        return self.add_offer(document, {sha: size for sha, size in document.kept.items() if not self.files.has(sha, size)}, now)
 
     def add_offer(self, what, missing, now):
         total = sum(missing.values())
@@ -559,8 +580,10 @@ class TrackChannel:
         what = offer.what
         if isinstance(what, Document):
             self.check_document(what)  # once more: others may have gone live since it was offered
-            self.write("access.bin" if what.kind == DOC_ACCESS else "base.bin", what.blob)
-            before = self.access if what.kind == DOC_ACCESS else None
+            if what.kind == DOC_PROGRAM:
+                keep_names(self.files.folder)
+            self.write(DOC_FILES[what.kind], what.blob)
+            before = self.document(what.kind)
             self.take_document(what)
             self.offers.pop(offer.token, None)
             if what.kind == DOC_ACCESS:
@@ -569,7 +592,10 @@ class TrackChannel:
                     del self.offers[token]  # an update that somebody without access (any more) had begun to send
                 self.note("access", names=[c.get("name", "") for c in what.data["certificates"]],
                           before=[c.get("name", "") for c in before.data["certificates"]] if before is not None else [])
-            log.info("tracks%s: %s", self.tag, "%d may publish" % len(what.allowed) if what.kind == DOC_ACCESS else "revision 0 is here (beta %s)" % what.data.get("beta"))
+            elif what.kind == DOC_PROGRAM and before is not None:
+                self.files.drop(set(before.kept) - set(what.kept))  # 50 MB each (somebody who is loading it right now gets it whole: it is mapped)
+            log.info("tracks%s: %s", self.tag, "%d may publish" % len(what.allowed) if what.kind == DOC_ACCESS else "Track Tool %s is here" % what.data["version"] if what.kind == DOC_PROGRAM
+                     else "revision 0 is here (beta %s)" % what.data.get("beta"))
             return
         self.check_turn(offer)  # (once more after the thread)
         if not is_checked:
@@ -698,13 +724,14 @@ class TrackChannel:
             wanted.update(self.kept_files(self.current.number) if kept is None else kept)
             wanted.update(entry.sha for entry in self.current.files)
             wanted.add(self.current.list_sha)
-        if self.base is not None:
-            wanted.update(self.base.kept)
+        for document in (self.base, self.program):
+            if document is not None:
+                wanted.update(document.kept)
         for offer in self.offers.values():
             if isinstance(offer.what, Revision):
                 wanted.update(entry.sha for entry in offer.what.files)
             else:
-                wanted.update(offer.what.kept if offer.what.kind == DOC_BASE else ())
+                wanted.update(offer.what.kept)
         gone = self.files.keep_only(wanted)
         if gone:
             log.info("tracks%s: %d files of old updates deleted", self.tag, gone)
@@ -726,7 +753,7 @@ class TrackChannel:
             "access": {"serial": self.access.serial if self.access is not None else 0,
                        "certificates": [{"number": c.get("number"), "name": c.get("name"), "created": c.get("created")} for c in self.access.data["certificates"]] if self.access is not None else []},
             "newestBeta": max(self.newest_beta(), base.data.get("beta") or 0 if base is not None else 0),
-            "tool": TOOL_VERSIONS,
+            "tool": dict(TOOL_VERSIONS, newest=self.program.data["version"] if self.program is not None else ""),
         }
 
 
@@ -915,6 +942,10 @@ class Tracks:
                 await self.send(writer, "200 OK", channel.base.blob, "application/octet-stream")
             elif what == "access" and len(words) == 2 and channel.access is not None:
                 await self.send(writer, "200 OK", channel.access.blob, "application/octet-stream")
+            elif what == "program" and len(words) == 2:
+                if channel.program is None:
+                    raise Refused("not found", "There is no Track Tool here yet.")
+                await self.send(writer, "200 OK", channel.program.blob, "application/octet-stream")
             elif what == "revision" and len(words) == 3 and re.fullmatch(r"\d{1,6}", words[2]):
                 blob = channel.get_revision(int(words[2]))
                 if blob is None:
