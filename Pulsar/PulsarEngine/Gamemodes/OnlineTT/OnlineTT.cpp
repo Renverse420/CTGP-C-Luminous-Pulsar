@@ -88,16 +88,36 @@ static bool CondTTCycles(const Raceinfo& raceInfo) {  // this function is only c
 }
 kmCall(0x80554b8c, CondTTCycles);
 
-static bool CondPylonCollision(u32, u8 playerId) {  // returns true if ghost collision, false if normal collision
-    PlayerType type = Racedata::sInstance->racesScenario.players[playerId].playerType;
-    if (System::sInstance->IsContext(PULSAR_MODE_OTT) && type != PLAYER_REAL_LOCAL)
-        type = PLAYER_GHOST;
-    else if (type == PLAYER_GHOST && playerId != 1)
-        type = PLAYER_REAL_LOCAL;  // so that when you watch a ghost, it hits the main pylon
-    return type == PLAYER_GHOST;
+/*Traffic cones in time trials: what one racer knocks over must stay where it was for the others. The game has a second set of them, for one ghost and only when there
+is just that one: with two or three ghosts the first one hit none and the others the player's, and a ghost that hit cones when it was set didn't arrive
+where it had. Now every ghost has its own set (owner = the racer's number), as in MKW-SP; those are drawn like the ghosts. More cones than the game's list had
+places for: SlotExpansion/TrackGuards.cpp*/
+static bool NeedsOwnPylon() {  // Objects::Pylon01's constructor, in a time trial: another one of this cone, for the next racer
+    register u32 owner;
+    asm(mr owner, r31;);
+    if (System::sInstance->IsContext(PULSAR_MODE_OTT)) return false;  // the others are no ghosts there, and hit none
+    const ObjectsMgr* objects = ObjectsMgr::sInstance;  // its lists have 200 places, and nothing looks whether one is left
+    if (objects != nullptr && objects->arrays[OBJ_ARRAY_ALL].count >= 190) return false;
+    return owner + 1 < Racedata::sInstance->racesScenario.playerCount && owner < 3;
 }
-kmCall(0x8082dc5c, CondPylonCollision);
-kmWrite32(0x8082dc60, 0x2c030001);
+kmCall(0x8082cbec, NeedsOwnPylon);
+kmWrite32(0x8082cbf0, 0x2c030000);  // cmpwi r3, 0
+kmWrite32(0x8082cbf4, 0x41820050);  // beq: none
+kmWrite32(0x8082cbf8, 0x4800001c);  // b: make it
+kmWrite32(0x8082cc28, 0x38bf0001);  // addi r5, r31, 1: for the next racer (was: 1)
+kmWrite32(0x8082cc6c, 0x2c000000);  // cmpwi r0, 0 (was 1): drawn like a ghost...
+kmWrite32(0x8082cc70, 0x4d820020);  // ...is every one but the first racer's (beqlr, was bnelr)
+
+static bool IsOthersPylon(u32, u8 playerId) {  // Objects::Pylon01's collision with a kart, in a time trial
+    register const u8* pylon;
+    asm(mr pylon, r27;);
+    if (System::sInstance->IsContext(PULSAR_MODE_OTT)) return Racedata::sInstance->racesScenario.players[playerId].playerType != PLAYER_REAL_LOCAL;
+    return *reinterpret_cast<const u32*>(pylon + 0x108) != playerId;
+}
+kmCall(0x8082dc5c, IsOthersPylon);
+kmWrite32(0x8082dc60, 0x2c030000);  // cmpwi r3, 0
+kmWrite32(0x8082dc64, 0x4182002c);  // beq: a hit
+kmWrite32(0x8082dc68, 0x4800000c);  // b: nothing
 
 static bool CondPoihanaStopOnHit(const Kart::Player& player) {  // disables the poihana animating on hit if returns false
     const u32 bitfield = player.pointers.kartStatus->bitfield4;

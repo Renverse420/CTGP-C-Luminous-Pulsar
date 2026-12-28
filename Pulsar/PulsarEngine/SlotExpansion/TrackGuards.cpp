@@ -11,6 +11,24 @@ namespace Pulsar {
 //enough for the sun and the pylons; the ship still needs its own slot, whose manager it follows from its first frame on
 kmWrite32(0x8082a528, 0x60000000); //was: no list (bne)
 
+//Those objects' list has 60 places, and nothing looked whether one is left (what came next in the memory was overwritten). Three sets of cones for ghosts are more
+//(Gamemodes/OnlineTT.cpp), and a track may have more by itself: 360, and what doesn't fit isn't in the list
+struct ManagedObjects {
+    void* objects[0x168];
+    u32 count;
+};
+kmWrite32(0x8082a52c, 0x38600000 | sizeof(ManagedObjects)); //li r3, its size
+kmWrite32(0x8082a540, 0x90030000 | 0x5a0); //stw r0, count
+kmWrite32(0x8082b3c4, 0x80630000 | 0x5a0); //ObjectsMgr::GetManagedObjectsCount: lwz r3, count
+static void RegisterManagedObject(u8* objectsMgr, void* object) {
+    ManagedObjects* list = *reinterpret_cast<ManagedObjects**>(objectsMgr + 0x58);
+    if (list->count < sizeof(list->objects) / sizeof(list->objects[0])) {
+        list->objects[list->count] = object;
+        ++list->count;
+    }
+}
+kmBranch(0x8082b3a0, RegisterManagedObject); //ObjectsMgr::RegisterManagedObject
+
 //EGG::EffectCreator::CreateEffect reads an effect's flags before anybody asks whether it is there: a crate that breaks on a track without the crates' effect files (Beta 72). Without it: no flags, and
 //then the game's own functions give nothing, which their callers know
 static const u8 noFlags[2] = { 0, 0 };
