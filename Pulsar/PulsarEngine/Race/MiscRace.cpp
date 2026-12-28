@@ -10,6 +10,7 @@
 #include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <PulsarSystem.hpp>
 #include <Race/MiscRace.hpp>
+#include <Race/HoldRestart.hpp>
 #include <Extensions/SP/SaveStateManager.hpp>
 
 namespace Pulsar {
@@ -101,8 +102,11 @@ static void BattleGlitchEnable() {
             toggleInput = WPAD::WPAD_CL_TRIGGER_ZL;
             break;
         }
-        //not while the time trial's item wheel is on: it uses the same buttons (Extensions/SP)
-        if ((newInputs & toggleInput) == toggleInput && !SP::TakesButton(controllerType, toggleInput)) system->ottHideNames = !system->ottHideNames;
+        //not while the time trial's item wheel is on: it uses the same buttons (Extensions/SP), and on a Wii Wheel holding its one rewinds
+        const bool isItemWheels = SP::TakesButton(controllerType, toggleInput);
+        const bool isHoldRestart = IsHoldRestartOn() && !(isItemWheels && controllerType == WHEEL);
+        const bool isPressed = isHoldRestart ? CountHoldRestart((inputs & toggleInput) != 0) : (newInputs & toggleInput) == toggleInput;
+        if (isPressed && !isItemWheels) system->ottHideNames = !system->ottHideNames;
         if (system->ottHideNames) maxDistance -= maxDistance;
     }
     RaceBalloons::maxDistanceNames = maxDistance;
