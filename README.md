@@ -37,6 +37,7 @@ CTGP Revolution Classic and Luminous Redux
 - Closing the room opens the Host settings, with a Start button. (AI)
 - Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (AI; KO options and room worldwides from Optllizer's OptPack, added by Renverse)
 - "MODE: ..." bubble showing the host's game mode. (AI)
+- PC version (WiiCompiled): friends can join your Direct Connection room from Discord. (AI, with Retro Rewind's Discord calls)
 - Combo Change After Vote: pick a new character and vehicle once the track is known, in Online TT. (Pulsar's)
 - Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
 - Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
@@ -90,7 +91,7 @@ CTGP Revolution Classic and Luminous Redux
 - Check for Updates button on the license page, which also shows your beta and track update. (AI)
 - Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. (AI)
 - Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new beta. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks. (AI)
-- Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, and the tracks of an earlier update can come back. (AI)
+- Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, updates itself, and the tracks of an earlier update can come back. (AI)
 
 | What changed in each beta you missed | The download |
 | :---: | :---: |
@@ -124,18 +125,38 @@ CTGP Revolution Classic and Luminous Redux
 ### Time Trials
 
 - Save states and item wheel, switched on in the pause menu. Runs that use them don't save a ghost or record. (Ported from mkw-sp)
+- Rewind: with them on, hold Z on a GameCube controller (ZR on a Classic Controller, - on a Wii Remote) to go back up to 20 seconds. Runs that use it don't save a ghost or record either. (AI)
+- Hold to Restart: hold the button that hides the names for half a second to start the run again. Turned on in the settings. (AI)
+- Ghost replays at 0.25x, 0.5x, 1x and 2x, changed with L and R (C and Z on a Nunchuk, the D-Pad on a Wii Wheel). (AI, modeled on Retro Rewind's)
 - Retry after a solo run races your best time's ghost. (AI)
 - Each beaten expert ghost's trophy is saved in its own file. (AI, same file format as Retro Rewind)
 - 295 expert ghosts, tested so they don't go out of sync. (Ghosts by their players; testing: AI)
 
-| Save states and item wheel in the pause menu | An item from the wheel | An expert ghost |
-| :---: | :---: | :---: |
-| ![Save states and item wheel in the pause menu](docs/images/save-states.jpg) | ![An item from the wheel](docs/images/item-wheel.jpg) | ![An expert ghost](docs/images/expert-ghost.jpg) |
+| Save states and item wheel in the pause menu | An item from the wheel |
+| :---: | :---: |
+| ![Save states and item wheel in the pause menu](docs/images/pause-menu-rewind.jpg) | ![An item from the wheel](docs/images/item-wheel.jpg) |
+
+| An expert ghost | A ghost replay at half speed |
+| :---: | :---: |
+| ![An expert ghost](docs/images/expert-ghost.jpg) | ![A ghost replay at half speed](docs/images/replay-speed.jpg) |
+
+### Offline races
+
+- Restart in the pause menu of VS races and battles, with 1 to 4 players. (AI, inspired by mkw-sp)
+- Photo Mode: nothing but the race on the screen, and a camera you fly with the sticks. Press Z on a GameCube controller (ZR on a Classic Controller, - on a Wii Remote) in the pause menu of a race with one player, or in a ghost replay. (AI)
+
+| Restart in the pause menu of a VS race | Photo Mode |
+| :---: | :---: |
+| ![Restart in the pause menu of a VS race](docs/images/vs-restart.jpg) | ![Photo Mode](docs/images/photo-mode.jpg) |
 
 ### Race HUD
 
 - Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
 - Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack; code: AI)
+- Name Tags: 0 to 12 names of other racers at once, where the game shows 3. Time trials keep the game's, and 0 hides them there too. (Ported from mkw-sp)
+- Live Gap: the time to the racers ahead of you and behind you, or to the first ghost in time trials. For one player, not in battles. (AI)
+- Drift Meter: how far your mini-turbo is charged. (AI)
+- PC version (WiiCompiled): the race display uses the whole width of a screen wider than 16:9. (AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
 - HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
 
@@ -143,41 +164,52 @@ CTGP Revolution Classic and Luminous Redux
 | :---: | :---: | :---: |
 | ![Classic Left](docs/images/speedometer-classic-left.jpg) | ![MKW-SP](docs/images/mkw-sp-speedometer.jpg) | ![Kazuki](docs/images/speedometer-kazuki.jpg) |
 
+| Live Gap and Drift Meter | Name Tags |
+| :---: | :---: |
+| ![Live Gap and Drift Meter](docs/images/live-gap-drift-meter.jpg) | ![Name Tags](docs/images/name-tags.jpg) |
+
 | HUD Colors: the menus take them too | HUD Colors in a race |
 | :---: | :---: |
-| ![HUD Colors: the menus take them too](docs/images/hud-colors-settings.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
+| ![HUD Colors: the menus take them too](docs/images/hud-colors-tab.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
 
 | Custom: a red, green and blue value for each color | The number pad for a value |
 | :---: | :---: |
-| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-rgb.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad.jpg) |
+| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-custom.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad.jpg) |
 
 ### Menus and settings
 
 - Cup Organizer: make your own cups in the game, with the tracks you want. (AI, inspired by CTGP Revolution's Cup/Course Organiser)
 - CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
+- Track Finder: every track of your CT Layout by its name, over the cup select and in the online vote. Press X on a GameCube or Classic Controller, or pick Find a Track in CT Layout. (AI)
 - My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures and music change without a restart. (AI)
 - Your own menu files win over the pack's. (AI)
-- Settings in 3 tabs: Menu & Race, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). (AI)
+- Settings in 4 tabs: Menu & Race, HUD & Sound, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). (AI)
+- Music Volume and Volume, from 0 to 10. (AI, inspired by mkw-sp)
+- 60 Hz, for PAL consoles that are set to 50 Hz. (AI)
 - Cup select with 5 columns. (AI)
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
 - Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
 - Korean discs work, along with PAL, NTSC-U and NTSC-J. (AI)
 
-| Cup Organizer | CT Layout |
+| Track Finder | CT Layout |
 | :---: | :---: |
-| ![Cup Organizer](docs/images/cup-organizer-page.jpg) | ![CT Layout](docs/images/ct-layout-menu.jpg) |
+| ![Track Finder](docs/images/track-finder.jpg) | ![CT Layout](docs/images/ct-layout-popup.jpg) |
+
+| Cup Organizer | License page |
+| :---: | :---: |
+| ![Cup Organizer](docs/images/cup-organizer-page.jpg) | ![License page](docs/images/luminous-license.jpg) |
 
 | Cup select in Luminous Redux | Cup select in CTGP Classic |
 | :---: | :---: |
-| ![Cup select in Luminous Redux](docs/images/cup-select-luminous.jpg) | ![Cup select in CTGP Classic](docs/images/cup-select-classic.jpg) |
+| ![Cup select in Luminous Redux](docs/images/cups-luminous.jpg) | ![Cup select in CTGP Classic](docs/images/cups-classic.jpg) |
 
 | Settings in Luminous Redux | Settings in CTGP Classic |
 | :---: | :---: |
-| ![Settings in Luminous Redux](docs/images/settings-luminous.jpg) | ![Settings in CTGP Classic](docs/images/classic-settings.jpg) |
+| ![Settings in Luminous Redux](docs/images/settings-menu-race.jpg) | ![Settings in CTGP Classic](docs/images/settings-menu-race-classic.jpg) |
 
-| The Other tab, with My Stuff | License page |
+| The HUD & Sound tab | The Other tab, with My Stuff |
 | :---: | :---: |
-| ![The Other tab, with My Stuff](docs/images/settings-other.jpg) | ![License page](docs/images/luminous-license.jpg) |
+| ![The HUD & Sound tab](docs/images/settings-hud-sound.jpg) | ![The Other tab, with My Stuff](docs/images/settings-other-tab.jpg) |
 
 ### Tracks and battles
 
@@ -203,6 +235,9 @@ CTGP Revolution Classic and Luminous Redux
 - Crash as the online menu or a friend room loaded when the game had no memory left for its ghost list.
 - The voting screen showing only one player in Extended Teams battles.
 - The vote's arena select showing the character without a vehicle in Extended Teams battles.
+- The button that hides the names doing nothing on a GameCube controller.
+- Most names going away while looking back.
+- Ghosts leaving their way where they had hit traffic cones, with two or three of them in a time trial.
 - A random crash while a menu showed a character on a vehicle.
 - Direct Connection rooms of 3 or more dropping players.
 - The whole room breaking up when one player's Dolphin closes.
@@ -217,8 +252,8 @@ CTGP Revolution Classic and Luminous Redux
 - The battle score overlapping with the MKW-SP speedometer.
 - The room table's QR code putting players with similar names into made-up teams.
 - New cups showing gold trophies on older saves.
-- The game uses less memory while starting, in menus and in races.
-- Much shorter loading screens: in Dolphin most take less than half as long, time trials and the online menu about a quarter. On a console small files are read from the disc only once.
+- Much more free memory, in menus and in races.
+- Much shorter loading screens: in Dolphin most take less than half as long, time trials and the online menu about a quarter. On a console small files are read from the disc only once, and what is slow to read, such as karts and voices, stays in memory from one race to the next.
 - The original game's 64 staff ghosts are no longer loaded, and its start no longer waits for nothing now and then.
 
 ## Credits
@@ -230,8 +265,8 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - [Pulsar](https://github.com/MelgMKW/Pulsar) by MelgMKW: the engine of both packs.
 - [OptPack](https://github.com/Optllizer/OptPack) by Optllizer: this repository started from its version of Pulsar. Direct Connection, the KO options and the room worldwides are ported from Optllizer's work too.
 - [Kamek](https://github.com/Treeki/Kamek) by Treeki: brings the code into the game.
-- [Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar) by ZPL and the Retro Rewind Team: extended VR, HUD colors, team menus, conditional objects and routes, saving on the SD card, the trophy files' format, the Discord status, and the [launcher](https://github.com/Retro-Rewind-Team/rr-launcher) that the Luminous Launcher is a fork of.
-- [Mario Kart Wii - Service Pack](https://github.com/mkw-sp/mkw-sp) by Pablo Stebler and the MKW-SP team: save states, the item wheel, the MKW-SP speedometer and the input display.
+- [Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar) by ZPL and the Retro Rewind Team: extended VR, HUD colors, team menus, conditional objects and routes, saving on the SD card, the trophy files' format, ghost replay speeds, the Discord status and invites, and the [launcher](https://github.com/Retro-Rewind-Team/rr-launcher) that the Luminous Launcher is a fork of.
+- [Mario Kart Wii - Service Pack](https://github.com/mkw-sp/mkw-sp) by Pablo Stebler and the MKW-SP team: save states, the item wheel, the MKW-SP speedometer, the input display, name tags, the fix for ghosts and traffic cones, and the ideas for Restart in VS races and battles, the volume settings and two of the memory savings.
 - [wfc-patcher-wii](https://github.com/WiiLink24/wfc-patcher-wii) by WiiLink: the checks against harmful data on Direct Connection. Online communications credit to [WiiLink WFC](https://wfc.wiilink.ca).
 - patchzy and Alex Chadwick (Chadderz): the code that Direct Connection is based on.
 - Gabriela Orzechowska: GameCube adapter support from [Cosmos](https://github.com/Gabriela-Orzechowska/MKW-Cosmos), based on Chadderz's [wup-028-bslug](https://github.com/Chadderz121/wup-028-bslug), and LE-CODE's extended presence flags.
@@ -255,3 +290,4 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - [CTGP Revolution](https://wiki.tockdom.com/wiki/CTGP_Revolution): its Cup/Course Organiser is the model for the Cup Organizer.
 - Obliterate MKW: the idea for the Event Table.
 - [Dolphin](https://github.com/dolphin-emu/dolphin) and [Wiimms SZS Tools](https://wiki.tockdom.com/wiki/Wiimms_SZS_Tools): the packs and their tracks are tested with them.
+- [WiiCompiled](https://github.com/patchzyy/Wiicompiled) by patchzyy: the packs' PC version is built with it.
