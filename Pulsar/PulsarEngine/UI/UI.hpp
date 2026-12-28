@@ -430,6 +430,10 @@ enum BMG {
     BMG_START_CHECK_BACK_BOTTOM = 0x2f43,
     BMG_SETTINGS_TAB_HINT = 0x2f50, //next to the tabs, the buttons that switch them: "L / R"
     BMG_SETTINGS_TAB_HINT_WIIMOTE = 0x2f51, //"- / +"
+    BMG_LIVEGAP_PLUS = 0x2f60, //the live gap (UI/CtrlRaceBase/LiveGap.cpp), seconds and thousandths: "+0.123", behind the ghost
+    BMG_LIVEGAP_MINUS = 0x2f61, //"-0.123", ahead of it
+    BMG_LIVEGAP_AHEAD = 0x2f62, //an arrow up: to the racer ahead
+    BMG_LIVEGAP_BEHIND = 0x2f63, //an arrow down
     BMG_REPLAY_SPEED = 0x2f64, //0.25x, then 0.5x, 1x and 2x (Ghost/ReplaySpeed.cpp)
     BMG_PHOTO_HINT = 0x2f68, //the pause menu's line about photo mode, with a GameCube controller, a Classic one, a Nunchuk and a Wii Wheel (Race/PhotoMode.cpp)
     BMG_REPLAY_HINT = 0x2f6c, //the same in a replay's, which also has its speed
