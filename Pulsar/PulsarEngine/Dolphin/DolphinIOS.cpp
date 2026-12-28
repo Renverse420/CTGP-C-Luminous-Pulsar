@@ -55,7 +55,86 @@ bool GetElapsedTime(u32& elapsedTime) {
         &request) >= 0;
 }
 
-// bool GetVersion(char* version, u32 length);
+bool GetVersion(char* version, u32 length) {
+    if (OpenDolphin() < 0) {
+        return false;
+    }
+
+    IOS::IOCtlvRequest request;
+    request.address = version;
+    request.size = length;
+
+    return IOS::IOCtlv(
+        s_dolphinFD,
+        (IOS::IOCtlType)IOCTL_DOLPHIN_GET_VERSION,
+        0,
+        1,
+        &request) >= 0;
+}
+
+// IsWiiCompiled, SetDiscordJoin and TakeDiscordJoin: as in Retro Rewind's Dolphin/DolphinIOS.cpp
+bool IsWiiCompiled() {
+    static bool s_isChecked = false;
+    static bool s_isWiiCompiled = false;
+    if (!s_isChecked) {
+        s_isChecked = true;
+        char version[64];
+        memset(version, 0, sizeof(version));
+        s_isWiiCompiled = IsEmulator() && GetVersion(version, sizeof(version)) && strncmp(version, "WiiCompiled", 11) == 0;
+    }
+
+    return s_isWiiCompiled;
+}
+
+bool SetDiscordJoin(const char* partyId, const char* secret) {
+    if (!IsWiiCompiled() || OpenDolphin() < 0) {
+        return false;
+    }
+
+    IOS::IOCtlvRequest request[2];
+    request[0].address = const_cast<char*>(partyId);
+    request[0].size = strlen(partyId) + 1;
+    request[1].address = const_cast<char*>(secret);
+    request[1].size = strlen(secret) + 1;
+
+    return IOS::IOCtlv(
+        s_dolphinFD,
+        (IOS::IOCtlType)IOCTL_WIICOMPILED_DISCORD_SET_JOIN,
+        2,
+        0,
+        request) >= 0;
+}
+
+bool TakeDiscordJoin(char* secret, u32 length, u32 waitMilliseconds) {
+    if (length == 0) {
+        return false;
+    }
+
+    secret[0] = '\0';
+    if (!IsWiiCompiled() || OpenDolphin() < 0) {
+        return false;
+    }
+
+    IOS::IOCtlvRequest request[2];
+    request[0].address = &waitMilliseconds;
+    request[0].size = sizeof(u32);
+    request[1].address = secret;
+    request[1].size = length;
+
+    if (IOS::IOCtlv(
+        s_dolphinFD,
+        (IOS::IOCtlType)IOCTL_WIICOMPILED_DISCORD_TAKE_JOIN,
+        1,
+        1,
+        request) < 0) {
+        secret[0] = '\0';
+        return false;
+    }
+
+    secret[length - 1] = '\0';
+    return true;
+}
+
 // bool GetSpeedLimit(u32& speedLimit);
 // bool SetSpeedLimit(u32& speedLimit);
 // bool GetCPUSpeed(u32& cpuSpeed);

@@ -21,7 +21,7 @@ class OnlineModePopup {
 public:
     static void OnMainMenuActivate(Pages::MainMenu& mainMenu); //its online buttons click here
     static void OnMainMenuResume(Pages::MainMenu& mainMenu); //the box has closed
-    static void OnMainMenuUpdate(Pages::MainMenu& mainMenu);
+    static void OnMainMenuUpdate(Pages::MainMenu& mainMenu); //also takes an invite accepted on Discord (DirectJoin/DiscordJoin.hpp)
 private:
     OnlineModePopup();
     void OnWifiButtonClick(PushButton& button, u32 hudSlotId);
@@ -38,6 +38,7 @@ private:
     bool isOpen; //the box shows this question (B only closes it then)
     bool isAskingForTracks; //the update window is up, not the box (Update/UpdatePage)
     bool isClickedAgain;
+    bool isInvited; //to a Direct Join room: no question
     static OnlineModePopup sInstance;
 };
 }//namespace UI

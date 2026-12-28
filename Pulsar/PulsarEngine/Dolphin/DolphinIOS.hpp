@@ -17,6 +17,9 @@ enum DolphinIOCTL {
     IOCTL_DOLPHIN_DISCORD_SET_PRESENCE = 0x08,
     IOCTL_DOLPHIN_DISCORD_RESET = 0x09,
     IOCTL_DOLPHIN_GET_SYSTEM_TIME = 0x0A,
+    //only the native version (WiiCompiled) has these; to be asked only once it is known to be one
+    IOCTL_WIICOMPILED_DISCORD_SET_JOIN = 0x100,
+    IOCTL_WIICOMPILED_DISCORD_TAKE_JOIN = 0x101,
 };
 
 /**
@@ -102,6 +105,25 @@ bool SetDiscordPresence(
     u32 partySize,
     u32 partyMax);
 
+
+/**
+ * @brief Is this the native version of the game (WiiCompiled), whose /dev/dolphin has more calls than Dolphin's
+ */
+bool IsWiiCompiled();
+
+/**
+ * @brief Offer an invite on Discord (WiiCompiled only)
+ * @param partyId What Discord tells parties apart by, which everybody can see
+ * @param secret What the game of a player who was let in gets. Both empty: no invite
+ */
+bool SetDiscordJoin(const char* partyId, const char* secret);
+
+/**
+ * @brief The secret of an invite the player has accepted on Discord, once (WiiCompiled only)
+ * @param waitMilliseconds How long to wait for one, only in a game that Discord started
+ * @return true: secret has one, or is empty when there is none
+ */
+bool TakeDiscordJoin(char* secret, u32 length, u32 waitMilliseconds);
 
 /**
  * @brief Reset the Discord presence

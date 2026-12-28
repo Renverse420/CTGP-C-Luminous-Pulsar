@@ -3,6 +3,7 @@
 #include <UI/OnlineModePopup.hpp>
 #include <UI/UI.hpp>
 #include <Network/OnlineMode.hpp>
+#include <DirectJoin/DiscordJoin.hpp>
 #include <Update/UpdatePage.hpp>
 
 namespace Pulsar {
@@ -10,7 +11,7 @@ namespace UI {
 
 OnlineModePopup OnlineModePopup::sInstance;
 
-OnlineModePopup::OnlineModePopup() : mainMenu(nullptr), clickedButton(nullptr), clickedHudSlot(0), choice(-1), isOpen(false), isAskingForTracks(false), isClickedAgain(false) {
+OnlineModePopup::OnlineModePopup() : mainMenu(nullptr), clickedButton(nullptr), clickedHudSlot(0), choice(-1), isOpen(false), isAskingForTracks(false), isClickedAgain(false), isInvited(false) {
     this->onWifiClickHandler.subject = this;
     this->onWifiClickHandler.ptmf = &OnlineModePopup::OnWifiButtonClick;
     this->onChoiceHandler.subject = this;
@@ -25,6 +26,7 @@ void OnlineModePopup::OnMainMenuActivate(Pages::MainMenu& mainMenu) {
     sInstance.isOpen = false;
     sInstance.isAskingForTracks = false;
     sInstance.isClickedAgain = false;
+    sInstance.isInvited = false;
     if(!Network::IsDirectJoinSupported()) return; //no Direct Join on this disc: nothing to ask, the buttons go online as they always did
     if(SectionMgr::sInstance->curSection->Get<Pages::YesNoPopUp>() == nullptr) return;
     sInstance.mainMenu = &mainMenu;
@@ -38,8 +40,14 @@ void OnlineModePopup::OnWifiButtonClick(PushButton& button, u32 hudSlotId) {
     this->clickedButton = &button;
     this->clickedHudSlot = hudSlotId;
     this->choice = -1;
+    if(!this->isInvited) DirectJoin::DropInvite(); //the player's own click
     this->isAskingForTracks = Update::UpdatePage::OpenBeforeOnline(*this->mainMenu); //new tracks first: everybody in a room needs the same ones
     if(this->isAskingForTracks) return;
+    if(this->isInvited) {
+        this->isInvited = false;
+        this->GoOnline(*this->mainMenu, Network::ONLINEMODE_DIRECTJOIN);
+        return;
+    }
     popup->Reset();
     popup->SetMessageBoxMsg(BMG_ONLINE_MODE_QUESTION, nullptr);
     popup->PrepareButton(0, BMG_ONLINE_MODE_RWFC, nullptr, 0, this->onChoiceHandler);
@@ -55,9 +63,16 @@ void OnlineModePopup::OnWifiButtonClick(PushButton& button, u32 hudSlotId) {
 //menu has just opened by itself (UpdatePage::OnMainMenuUpdate): the click goes on when that one has closed
 void OnlineModePopup::OnMainMenuUpdate(Pages::MainMenu& mainMenu) {
     OnlineModePopup& self = sInstance;
-    if(!self.isClickedAgain || self.mainMenu != &mainMenu || mainMenu.currentState != STATE_ACTIVE || mainMenu.updateState || !ExpSection::IsTopLayer(mainMenu)) return;
-    self.isClickedAgain = false;
-    self.OnWifiButtonClick(*self.clickedButton, self.clickedHudSlot);
+    if(self.mainMenu != &mainMenu || mainMenu.currentState != STATE_ACTIVE || mainMenu.updateState || !ExpSection::IsTopLayer(mainMenu)) return;
+    if(self.isClickedAgain) {
+        self.isClickedAgain = false;
+        self.OnWifiButtonClick(*self.clickedButton, self.clickedHudSlot);
+        return;
+    }
+    static u32 frames = 0;
+    if(++frames % 15 != 0 || mainMenu.topMenuWifi1P == nullptr || !DirectJoin::TakeDiscordInvite()) return;
+    self.isInvited = true; //as a click on the 1 player button, whose answer is known
+    self.OnWifiButtonClick(*mainMenu.topMenuWifi1P, 0);
 }
 
 //the box closes after this; the main menu resumes then
@@ -95,6 +110,7 @@ void OnlineModePopup::OnMainMenuResume(Pages::MainMenu& mainMenu) {
     if(self.isAskingForTracks) { //the update window has: with nothing to download the click goes on
         self.isAskingForTracks = false;
         if(Update::UpdatePage::TakeOnlineAnswer()) self.isClickedAgain = true;
+        else self.isInvited = false;
         return;
     }
     if(self.choice < 0) return;

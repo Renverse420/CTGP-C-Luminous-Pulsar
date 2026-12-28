@@ -1,4 +1,5 @@
 #include <Dolphin/DolphinIOS.hpp>
+#include <DirectJoin/DiscordJoin.hpp>
 #include <UI/UI.hpp>
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
@@ -35,6 +36,8 @@ void DiscordRichPresence(Section* _this) {
     if (!Dolphin::IsEmulator()) {
         return;
     }
+
+    Pulsar::DirectJoin::UpdateDiscordInvite();
 
     if (_this->sectionId == prevSectionId && ((frameCount++ % 900) != 0)) {
         return;

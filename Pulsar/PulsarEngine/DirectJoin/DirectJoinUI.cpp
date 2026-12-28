@@ -29,6 +29,7 @@
 #include <DirectJoin/DirectJoinUI.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/JoinCode.hpp>
+#include <DirectJoin/DiscordJoin.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <MarioKartWii/UI/Page/Other/YesNo.hpp>
 #include <MarioKartWii/UI/Page/Other/Message.hpp>
@@ -356,6 +357,30 @@ static void AskFirst() {
     }
 }
 
+// Looks for the room of a code: typed, or from an invite on Discord
+static void SearchRoom(u64 code, u32 ip, u32 variant) {
+    Mgr::sInstance.joinCode = code;  // what the guest looks up on the room server (DirectTransport.cpp)
+    Mgr::sInstance.SetJoinTarget(ip, variant);
+    s_step = UISTEP_GUEST_SEARCH;
+    s_prepFrames = 0; // Reset frame counter for the 60-second timeout
+    s_hostWaitBmg = 0;  // this search's box starts with "looking": whatever the host says first is shown
+    s_hostWaitFrames = 0;
+}
+
+// After the notices: with an invite that was accepted on Discord (DiscordJoin.hpp) straight on to its room, else the first question
+static void Begin() {
+    u64 code;
+    u32 ip = 0;
+    u32 variant = 0;
+    if (!TakeInviteCode(code) || DecodeJoinCode(code, ip, variant) != CODE_OK) {
+        AskFirst();
+        return;
+    }
+    Mgr::sInstance.StartJoin();
+    SearchRoom(code, ip, variant);
+    ShowActionLess(UI::BMG_DJ_LOOKING);
+}
+
 void Controller::OnKindClick(u32 choice, PushButton& button) {
     // as OnRoleClick: the popup ends itself on this click, and what comes next is queued until it is gone
     if (choice == 0) {  // Worldwide
@@ -420,13 +445,8 @@ void Controller::OnCodeOk(PushButton& button, u32 hudSlotId) {
         return;
     }
     
-    Mgr::sInstance.joinCode = sum;  // what the guest looks up on the room server (DirectTransport.cpp)
-    Mgr::sInstance.SetJoinTarget(ip, variant);
-    s_step = UISTEP_GUEST_SEARCH;
-    s_prepFrames = 0; // Reset frame counter for the 60-second timeout
-    s_hostWaitBmg = 0;  // this search's box starts with "looking": whatever the host says first is shown
-    s_hostWaitFrames = 0;
-    
+    SearchRoom(sum, ip, variant);
+
     // Close the numpad
     s_numpad->EndStateAnimated(1, 0.0f);
     s_numpad = nullptr;
@@ -701,7 +721,7 @@ static void PollUI() {
         }
         // When Box 2 is dismissed, move to the Host/Join role selection
         case UISTEP_DISCLAIMER_2: {
-            if (StatusBoxDismissed()) AskFirst();
+            if (StatusBoxDismissed()) Begin();
             break;
         }
         case UISTEP_WW_PREP: {
