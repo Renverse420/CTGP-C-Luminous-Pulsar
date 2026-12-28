@@ -235,7 +235,7 @@ void Mgr::MoveSettings() {
     //Boot To Retro WFC takes the byte of menu 2's old HUD Color (Top) picker, which InitNewPages has read by now if it needed it
     if((moved & SETTINGSMOVE_MISCPAGE) == 0) {
         this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_FASTMENUS) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDFASTMENUS);
-        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_DISABLEMUSIC) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDDISABLEMUSIC);
+        this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_OLDDISABLEMUSIC) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDDISABLEMUSIC);
         this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_RADIO_OLDBRSAR) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_RADIO_OLDBRSAR);
         this->GetSettingByte(SETTINGSTYPE_MENU2, SETTINGMENU2_SCROLL_BOOT) = this->GetSettingByte(SETTINGSTYPE_MENU, SETTINGMENU_SCROLL_OLDBOOT);
         moved |= SETTINGSMOVE_MISCPAGE;
@@ -303,6 +303,16 @@ void Mgr::MoveSettings() {
     if((moved2 & SETTINGSMOVE2_NINTHRADIOS) == 0) {
         memset(&extra[ninthRadiosIdx], 0, movedSettings2MagicIdx - ninthRadiosIdx);
         moved2 |= SETTINGSMOVE2_NINTHRADIOS;
+    }
+    //the HUD & Sound page in the KO page's place (after SETTINGSMOVE_KOPAGE, which read that one's values): everything as the game has it, and no music for
+    //who had it off with Disable Music
+    if((moved2 & SETTINGSMOVE2_HUDSOUND) == 0) {
+        for(u32 i = 0; i < Params::maxRadioCount + Params::maxScrollerCount; ++i) this->GetSettingByte(SETTINGSTYPE_HUDSOUND, i) = 0;
+        const bool isMusicOff = this->GetSettingByte(SETTINGSTYPE_RACE, SETTINGRACE_RADIO_OLDDISABLEMUSIC) == MENUSETTING_DISABLEMUSIC_ENABLED;
+        this->GetSettingByte(SETTINGSTYPE_HUDSOUND, SETTINGHUDSOUND_SCROLL_MUSIC) = isMusicOff ? 0 : maxVolume;
+        this->GetSettingByte(SETTINGSTYPE_HUDSOUND, SETTINGHUDSOUND_SCROLL_SOUND) = maxVolume;
+        this->GetSettingByte(SETTINGSTYPE_HUDSOUND, SETTINGHUDSOUND_SCROLL_NAMES) = gameNameTags;
+        moved2 |= SETTINGSMOVE2_HUDSOUND;
     }
 }
 

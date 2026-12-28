@@ -8,35 +8,35 @@ namespace Pulsar {
 namespace Settings {
 
 //the shown pages, from Page 1: Menu & Race (the race page) first, the HUD colors last. Not shown: the menu page, whose settings moved to the
-//race page and menu 2, the Online TT and KO pages, whose settings moved to the host page, Extended Teams' old page (the user page,
+//race page and menu 2, the Online TT page, whose settings moved to the host page, Extended Teams' old page (the user page,
 //index 7), whose settings moved to the host page and menu 2, and the host page itself (2026-12-14, the user's request): only the
 //room's Close opens it, with its Start
 const u8 Params::pageOrder[Params::shownPageCount] ={
-    SETTINGSTYPE_RACE, SETTINGSTYPE_MENU2, SETTINGSTYPE_HUDCOLOR
+    SETTINGSTYPE_RACE, SETTINGSTYPE_HUDSOUND, SETTINGSTYPE_MENU2, SETTINGSTYPE_HUDCOLOR
 };
 
 //A page shows maxRowCount (8) rows at full size, radios and scrollers in any mix (8 radios, 8 scrollers, 5 + 3...); more rows are made
 //smaller. Radios fill the rows from the top, scrollers sit under them with scroller 0 at the bottom; hidden radios
 //leave no gap (IsRadioHidden)
 u8 Params::radioCount[Params::pageCount] ={
-    0, 8, 8, 0, 0, 6, 1, //menu (not shown), race (Pack Music and the old Speedometer hidden), host, OTT (not shown), KO (not shown), menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
+    0, 8, 8, 0, 5, 6, 1, //menu (not shown), race (Pack Music, Disable Music and the old Speedometer hidden), host, OTT (not shown), HUD & Sound, menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
     0 //user pages: Extended Teams' old page
 };
-u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 0, 3, 8, 0 }; //menu, race, host, OTT, KO, menu 2, HUD colors, Extended Teams' old page
+u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 3, 3, 8, 0 }; //menu, race, host, OTT, HUD & Sound, menu 2, HUD colors, Extended Teams' old page
 
 u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //first row is PulsarSettingsType, 2nd is rowIdx of radio, at most maxButtonsPerRow (5)
 {
     //Menu, not shown: only the CT order is still used here, by its popup (Alphabetical, the pack's, Retros Only, CTs Only, Custom)
     { 0, 5, 0, 0, 0, 0, 0, 0, 0 },
     //Race: Mii Heads, Music SpeedUp, Pack Music (always on), Battle Glitch, Speedometer (a scroller now), Input Display (Disabled, Enabled,
-    //Standard Only), Fast Menus, Disable Music
-    { 2, 2, 0, 2, 0, 3, 2, 2, 0 },
+    //Standard Only), Fast Menus, Disable Music (Music Volume does it now)
+    { 2, 2, 0, 2, 0, 3, 2, 0, 0 },
     //Host: Host Always Wins, Battle Type (Balloon, Coin; in Host KO's old place), Mii Heads, Force 1v1 Final (in the old Tracks setting's
     //byte), Extended Teams, Worldwide Type (Normal, Online TT; in Game Mode's old radio), the Online TT page's Combo Change After Vote
     //and Player and Position Sounds (the 9th place was Smooth Netcode's, Betas 131-141)
     { 2, 2, 2, 2, 2, 2, 2, 2, 0 },
     { 0, 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT, not shown
-    { 0, 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
+    { 3, 2, 2, 2, 2, 0, 0, 0, 0 }, //HUD & Sound: Live Gap (Disabled, Time Trials, Always), Drift Meter, Wide HUD (Edges, Middle), Hold to Restart, 60 Hz
     { 2, 2, 2, 3, 2, 0, 0, 0, 0 }, //Menu2, then Name Line (team or region color); BRSAR Patching is automatic since Beta 98
     { 2, 0, 0, 0, 0, 0, 0, 0, 0 }, //HUD colors: HUD Colors (Enabled, Disabled)
     { 0, 0, 0, 0, 0, 0, 0, 0, 0 }, //Extended Teams' old page
@@ -72,8 +72,8 @@ u8 Params::GetRadioOption(u32 page, u32 row, u32 button) {
 }
 
 bool Params::IsRadioHidden(u32 page, u32 row) {
-    return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT || page == SETTINGSTYPE_KO
-        || (page == SETTINGSTYPE_RACE && (row == SETTINGRACE_RADIO_OLDSOM || row == SETTINGRACE_RADIO_OLDBRSTM))
+    return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT
+        || (page == SETTINGSTYPE_RACE && (row == SETTINGRACE_RADIO_OLDSOM || row == SETTINGRACE_RADIO_OLDBRSTM || row == SETTINGRACE_RADIO_OLDDISABLEMUSIC))
         || (page == SETTINGSTYPE_MENU2 && row == SETTINGMENU2_RADIO_OLDBRSAR);
 }
 
@@ -87,8 +87,11 @@ struct RowOrder {
 static const RowOrder rowOrders[] ={
     //Menu & Race: the menu settings first, then the race ones (Battle Glitch where it was before it was hidden), the speedometer's two
     //scrollers last
-    { SETTINGSTYPE_RACE, 8, { SETTINGRACE_RADIO_FASTMENUS, SETTINGRACE_RADIO_DISABLEMUSIC, SETTINGRACE_RADIO_MII, SETTINGRACE_RADIO_SPEEDUP,
+    { SETTINGSTYPE_RACE, 7, { SETTINGRACE_RADIO_FASTMENUS, SETTINGRACE_RADIO_MII, SETTINGRACE_RADIO_SPEEDUP,
       SETTINGRACE_RADIO_BATTLE, SETTINGRACE_RADIO_INPUT, SETTINGRACE_SCROLL_SPEEDOMETER, SETTINGRACE_SCROLL_SOM } },
+    //HUD & Sound: what is heard, what a race shows, then the rest
+    { SETTINGSTYPE_HUDSOUND, 8, { SETTINGHUDSOUND_SCROLL_MUSIC, SETTINGHUDSOUND_SCROLL_SOUND, SETTINGHUDSOUND_SCROLL_NAMES, SETTINGHUDSOUND_RADIO_GAP,
+      SETTINGHUDSOUND_RADIO_DRIFTMETER, SETTINGHUDSOUND_RADIO_WIDEHUD, SETTINGHUDSOUND_RADIO_HOLDRESTART, SETTINGHUDSOUND_RADIO_PAL60 } },
     //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
     //and Combo Change After Vote for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide
     //Type for Worldwide), then the others, Races Per GP last
@@ -217,7 +220,7 @@ u16 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCoun
     //Join room's page stops at Battle, SettingsPanel::OnActivate)
     { 15, 4, 4, HOSTGAMEMODE_COUNT, 0, 0, 0, 0 },
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT
-    { 0, 0, 0, 0, 0, 0, 0, 0 }, //KO, not shown
+    { maxVolume + 1, maxVolume + 1, maxNameTags + 1, 0, 0, 0, 0, 0 }, //HUD & Sound: Music Volume, Volume, Name Tags
     //Menu2: Offline Team Size (2, 3, 4, 6 players per team), Boot To Retro WFC (Disabled, License 1-4), My Stuff (Disabled, From Pack, CTGP,
     //CTGP Music Only)
     { 4, 5, MENUSETTING2_MYSTUFF_COUNT, 0, 0, 0, 0, 0 },
@@ -226,7 +229,7 @@ u16 Params::optionsPerPagePerScroller[Params::pageCount][Params::maxScrollerCoun
     { 0, 0, 0, 0, 0, 0, 0, 0 }, //Extended Teams' old page
 };
 
-u8 Params::numberScrollers[Params::pageCount] ={ 0, 0, 0, 0, 0, 0, 0x77, 0 }; //HUD colors: all but the pickers (scrollers 3 and 7)
+u8 Params::numberScrollers[Params::pageCount] ={ 0, 0, 0, 0, 0x7, 0, 0x77, 0 }; //HUD & Sound: all 3; HUD colors: all but the pickers (scrollers 3 and 7)
 
 //HUD Color (Top) and (Bottom)'s presets, in the order of HUDColorPreset
 const u8 Params::hudColorPresets[Params::hudColorPresetCount][3] ={

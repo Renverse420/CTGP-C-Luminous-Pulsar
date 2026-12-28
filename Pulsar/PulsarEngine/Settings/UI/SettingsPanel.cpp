@@ -59,10 +59,13 @@ static const float leftArrowX = 4.5f;
 static const float rightArrowX = 212.5f;
 static const float nameWidth43 = 270.0f; //in the row's text pane, which is 0.9 of the row's size: 243 units
 static const float nameWidth169 = 369.0f; //the same room on a wide screen
-static const float tabX = -191.0f;
-static const float tabSpacing = 162.0f;
+static const float tabX = -213.0f; //4 tabs, narrower than the 3 the layout was made for (160 units each) and with room between them, also next to the
+static const float tabSpacing = 126.0f; //one the cursor is on, which is 1.15 times as big
+static const float tabWidth = 112.0f / 160.0f;
+static const float tabTextWidth43 = 0.78f; //their texts stay about as wide as they are in a full tab
+static const float tabTextWidth169 = 0.92f;
 static const float tabY = 150.0f;
-static const float tabHintX = 242.0f;
+static const float tabHintX = 254.0f;
 static const float cornerFrameX = 0.5f; //around the corner's text, in its layout
 static const float cornerFrameWidth = 120.0f;
 static const float cornerFrameHeight = 31.0f;
@@ -308,6 +311,12 @@ void SettingsPanel::LoadTabs() {
     for(u32 i = 0; i < count; ++i) {
         LayoutUIControl& tab = this->tabs.optionButtonsArray[i];
         tab.positionAndscale[0].position.x = tabX + tabSpacing * i;
+        tab.positionAndscale[0].scale.x = tabWidth;
+        static const char* const textPanes[] ={ "text", "text_shadow", "active_text", "text_light_01", "text_light_02" };
+        for(u32 pane = 0; pane < sizeof(textPanes) / sizeof(textPanes[0]); ++pane) {
+            nw4r::lyt::TextBox* text = static_cast<nw4r::lyt::TextBox*>(tab.layout.GetPaneByName(textPanes[pane]));
+            if(text != nullptr) text->fontSizeX *= (SystemManager::sInstance->isWideScreen == 1 ? tabTextWidth169 : tabTextWidth43) / tabWidth;
+        }
         tab.SetMessage(GetPageBmg(BMG_SETTINGS_PAGE, Settings::Params::pageOrder[i]));
     }
     this->tabs.positionAndscale[0].position.y = tabY;
@@ -689,9 +698,9 @@ u32 SettingsPanel::GetRadioCount() const {
     return count < this->radioControlCount ? count : this->radioControlCount;
 }
 
-//on a voting screen only the pages whose scrollers are about the race show them: Menu & Race (the speedometer) and the HUD colors
+//on a voting screen only the pages whose scrollers are about the race show them: all but Other
 u32 SettingsPanel::GetScrollerCount() const {
-    if(this->sheetIdx != Settings::SETTINGSTYPE_RACE && this->sheetIdx != Settings::SETTINGSTYPE_HUDCOLOR && IsVotingSection()) return 0;
+    if(this->sheetIdx == Settings::SETTINGSTYPE_MENU2 && IsVotingSection()) return 0;
     const u32 count = Settings::Params::scrollerCount[this->sheetIdx];
     return count < this->scrollerControlCount ? count : this->scrollerControlCount;
 }

@@ -15,10 +15,10 @@ public:
     static const int pageCount = pulsarPageCount + userPageCount;
     //the pages the panel's arrows go through, in that order, by page index (Pulsar pages, then user pages): the HUD colors come last. A page
     //keeps its index, which is where the file saves it and what its BMG ids follow; the page numbers in its texts follow this order. The
-    //panel opens on the first one. Not shown: the menu, Online TT and KO pages (their settings moved, see MenuSettings, OTTSettings and
-    //KOSettings), Extended Teams' old page, and since 2026-12-14 the host page, which only the room's Close opens (the start check,
-    //SettingsPanel::BeginStartCheck)
-    static const int shownPageCount = 3;
+    //panel opens on the first one. Not shown: the menu and Online TT pages (their settings moved, see MenuSettings and OTTSettings), Extended
+    //Teams' old page, and since 2026-12-14 the host page, which only the room's Close opens (the start check, SettingsPanel::BeginStartCheck).
+    //The KO page, whose settings moved too, is the HUD & Sound page since 2026-12-27 (HUDSoundSettings)
+    static const int shownPageCount = 4;
     static const u8 pageOrder[shownPageCount];
 
     //radios + scrollers per page at full size; the panel spreads a page's rows evenly, and makes more rows smaller (SettingsPanel::PlaceRows)
@@ -91,6 +91,7 @@ enum Type {
     SETTINGSTYPE_HOST,
     SETTINGSTYPE_OTT,
     SETTINGSTYPE_KO,
+    SETTINGSTYPE_HUDSOUND = SETTINGSTYPE_KO, //the same place in the file, after its settings had moved to the host page (KOSettings)
     SETTINGSTYPE_MENU2,
     SETTINGSTYPE_HUDCOLOR,
 };
@@ -142,7 +143,10 @@ enum SettingsMove {
 enum SettingsMove2 {
     SETTINGSMOVE2_PACKMUSIC = 1 << 0, //Pack Music (SETTINGRACE_RADIO_OLDBRSTM) turned on once in Beta 98, when it became on by default; no setting since Beta 99
     SETTINGSMOVE2_TROPHYFILES = 1 << 1, //the trophies written once into the ghost folders' Trophy.pul (Beta 100): Mgr::MoveTrophiesToFiles
-    SETTINGSMOVE2_NINTHRADIOS = 1 << 2 //the bytes of the pages' 9th radios cleared once (Beta 131), as SETTINGSMOVE_MYSTUFF did with My Stuff's
+    SETTINGSMOVE2_NINTHRADIOS = 1 << 2, //the bytes of the pages' 9th radios cleared once (Beta 131), as SETTINGSMOVE_MYSTUFF did with My Stuff's
+    SETTINGSMOVE2_PAL60TRIED = 1 << 4, //no settings that moved, but notes about 60 Hz (IO/PAL60.cpp): the game started with it, and
+    SETTINGSMOVE2_PAL60WORKS = 1 << 5, //a race was played then: the TV shows it
+    SETTINGSMOVE2_HUDSOUND = 1 << 3 //the KO page's bytes given the HUD & Sound page's first values (2026-12-27), with Disable Music in its volume
 };
 
 enum ExtendedTeams {
@@ -265,7 +269,9 @@ enum RaceSettings {
     SETTINGRACE_RADIO_OLDSOM = 4, //Speedometer until 2026-12-16, now SETTINGRACE_SCROLL_SPEEDOMETER
     SETTINGRACE_RADIO_INPUT = 5, //Input Display: MenuSettingInput, from the menu page (Mgr::MoveSettings)
     SETTINGRACE_RADIO_FASTMENUS = 6, //MenuSettingFastMenus, from the menu page
-    SETTINGRACE_RADIO_DISABLEMUSIC = 7, //MenuSettingDisableMusic, from the menu page
+    //Disable Music (MenuSettingDisableMusic, from the menu page) until 2026-12-27: Music Volume does it now (SETTINGHUDSOUND_SCROLL_MUSIC), which took
+    //its value once (SETTINGSMOVE2_HUDSOUND). The byte keeps it, for an older build
+    SETTINGRACE_RADIO_OLDDISABLEMUSIC = 7,
 
     SETTINGRACE_SCROLL_SOM = 0 + Settings::Params::maxRadioCount, //Speedometer Decimals
     SETTINGRACE_SCROLL_SPEEDOMETER = 1 + Settings::Params::maxRadioCount //RaceSettingSOM: a radio with 6 buttons before the user asked for a scroller
@@ -360,8 +366,40 @@ enum OTTSettings {
     SETTINGOTT_ALLOWUMTS = 4,
 };
 
-//The KO page is no longer shown (Params::pageOrder): its settings moved to the host page, which took their values once
-//(Mgr::MoveSettings). The old places keep the values they had
+//HUD & Sound (2026-12-27), its rows in the order Params::GetRowAt gives. In the file it has the place of the KO page, whose settings had moved: each file's
+//gets these settings' first values once (Mgr::MoveSettings)
+enum HUDSoundSettings {
+    SETTINGHUDSOUND_RADIO_GAP = 0, //Live Gap: LiveGap (UI/CtrlRaceBase/LiveGap.cpp)
+    SETTINGHUDSOUND_RADIO_DRIFTMETER = 1, //Drift Meter: OnOff (UI/CtrlRaceBase/DriftMeter.cpp)
+    SETTINGHUDSOUND_RADIO_WIDEHUD = 2, //Wide HUD: WideHUD (UI/CtrlRaceBase/WideHUD.cpp), only the native version has a screen wider than 16:9
+    SETTINGHUDSOUND_RADIO_HOLDRESTART = 3, //Hold to Restart: OnOff (Race/HoldRestart.cpp)
+    SETTINGHUDSOUND_RADIO_PAL60 = 4, //60 Hz: OnOff, for a PAL console set to 50 Hz (IO/PAL60.cpp)
+    SETTINGHUDSOUND_SCROLL_MUSIC = 0 + Settings::Params::maxRadioCount, //Music Volume, 0 to 10 (Sound/Volume.cpp)
+    SETTINGHUDSOUND_SCROLL_SOUND = 1 + Settings::Params::maxRadioCount, //Volume, of everything, 0 to 10
+    SETTINGHUDSOUND_SCROLL_NAMES = 2 + Settings::Params::maxRadioCount //Name Tags, 0 to 12: how many other racers' names a race shows at once (UI/CtrlRaceBase/NameTags.cpp)
+};
+
+enum OnOff {
+    SETTING_OFF,
+    SETTING_ON
+};
+
+enum LiveGap {
+    LIVEGAP_DISABLED,
+    LIVEGAP_GHOSTS, //in time trials, to the first ghost
+    LIVEGAP_ALWAYS //in races too, to the racers ahead and behind
+};
+
+enum WideHUD {
+    WIDEHUD_EDGES, //the HUD at the screen's edges
+    WIDEHUD_MIDDLE //as on a 16:9 screen, in the middle
+};
+
+static const u8 maxVolume = 10;
+static const u8 maxNameTags = 12;
+static const u8 gameNameTags = 3; //what the game shows
+
+//The KO page is no longer shown: its settings moved to the host page, which took their values once (Mgr::MoveSettings). Its bytes are the HUD & Sound page's now
 enum KOSettings {
     SETTINGKO_OLDENABLED = 0, //now part of SETTINGHOST_SCROLL_GAMEMODE
     SETTINGKO_OLDFINAL = 1, //now SETTINGHOST_RADIO_KOFINAL
