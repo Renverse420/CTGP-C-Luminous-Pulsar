@@ -43,10 +43,10 @@ static const float helpTopY = -93.0f;
 static const float helpSpacing = 18.0f;
 static const float helpScale = 0.44f;
 
-static const GX::ColorS10 noFill ={ 0, 0, 0, 0 };
+const GX::ColorS10 CupOrganizer::noFill ={ 0, 0, 0, 0 };
 static const GX::ColorS10 usedFill ={ 26, 36, 140, 255 }; //a track that is in a cup
 static const GX::ColorS10 targetFill ={ 190, 88, 0, 255 }; //the place the list's track goes to
-static const GX::ColorS10 arrowFill ={ 150, 24, 28, 255 }; //the list's arrows, always: red as a track in a cup is blue (the user's request for Beta 99)
+const GX::ColorS10 CupOrganizer::arrowFill ={ 150, 24, 28, 255 };
 
 bool CupOrganizer::IsSection(SectionId id) {
     return (id >= SECTION_SINGLE_P_FROM_MENU && id <= SECTION_SINGLE_P_CHAN_RACE_GHOST) || id == SECTION_LOCAL_MULTIPLAYER;
@@ -116,7 +116,7 @@ static void Place(UIControl& control, float x, float y, float scale) {
 
 //The inside of a place's or a row's button, black_base: the course select shows it clear too (on its own it is a checker pattern). None of the
 //button's animations touches it
-static void SetFill(PushButton& button, const GX::ColorS10& color) {
+void CupOrganizer::SetFill(PushButton& button, const GX::ColorS10& color) {
     nw4r::lyt::Pane* pane = button.layout.GetPaneByName("black_base");
     if(pane == nullptr) return;
     nw4r::lyt::Material* material = pane->GetMaterial();
@@ -327,7 +327,7 @@ void CupOrganizer::MoveCursor(PushButton& button) {
 }
 
 //a direction that is held: at once, again after a third of a second, and faster after a second and a half
-static bool IsRepeated(s32 framesHeld, s32 slow, s32 fast) {
+bool CupOrganizer::IsRepeated(s32 framesHeld, s32 slow, s32 fast) {
     if(framesHeld <= 0) return framesHeld == 0;
     if(framesHeld < 20) return false;
     return framesHeld < 90 ? (framesHeld - 20) % slow == 0 : framesHeld % fast == 0;
@@ -456,8 +456,8 @@ void CupOrganizer::TurnPage(s32 direction) {
 }
 
 //a name's first letter, after the escapes before it (0x1A, then the escape's size in bytes); anything but A to Z counts as one letter
-static wchar_t GetLetter(s32 idx) {
-    const wchar_t* name = GetCustomMsg(BMG_TRACKS + CupsConfig::sInstance->GetAlphabeticalTrack(idx));
+wchar_t CupOrganizer::GetLetter(u16 track) {
+    const wchar_t* name = GetCustomMsg(BMG_TRACKS + track);
     if(name == nullptr) return L'#';
     while(*name == 0x1A) {
         const u8 size = reinterpret_cast<const u8*>(name)[2];
@@ -469,21 +469,23 @@ static wchar_t GetLetter(s32 idx) {
     return letter >= L'A' && letter <= L'Z' ? letter : L'#';
 }
 
+static wchar_t GetListLetter(s32 idx) { return CupOrganizer::GetLetter(CupsConfig::sInstance->GetAlphabeticalTrack(idx)); }
+
 //forward to the next letter's first track, back to this letter's, then to the one's before; round and round
 void CupOrganizer::GoToLetter(s32 direction) {
     const s32 count = this->GetListCount();
     if(count == 0) return;
     s32 idx = this->top + this->row;
     if(direction > 0) {
-        const wchar_t letter = GetLetter(idx);
-        while(idx < count && GetLetter(idx) == letter) ++idx;
+        const wchar_t letter = GetListLetter(idx);
+        while(idx < count && GetListLetter(idx) == letter) ++idx;
         if(idx == count) idx = 0;
     }
     else {
         if(idx == 0) idx = count - 1;
-        else if(GetLetter(idx - 1) != GetLetter(idx)) --idx;
-        const wchar_t letter = GetLetter(idx);
-        while(idx > 0 && GetLetter(idx - 1) == letter) --idx;
+        else if(GetListLetter(idx - 1) != GetListLetter(idx)) --idx;
+        const wchar_t letter = GetListLetter(idx);
+        while(idx > 0 && GetListLetter(idx - 1) == letter) --idx;
     }
     const s32 lastTop = count - this->GetShownRowCount();
     const s32 newTop = idx < lastTop ? idx : lastTop;

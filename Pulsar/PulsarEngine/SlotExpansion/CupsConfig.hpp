@@ -97,6 +97,7 @@ public:
     PulsarId RandomizeTrack() const; //any track: online, where the host picks for everyone
     PulsarId RandomizeShownTrack() const; //a track the layout shows: with Retros Only a retro, with CTs Only any other track
     PulsarId RandomizeShownPosition() const; //the same as a place in the cups, cup * 4 + row, which the cup select's random goes to
+    s32 FindShownPlace(u16 track) const; //the first place in the cups the layout shows with that track (cup * 4 + row), -1: none
     u32 GetShownTrackCount() const; //the places with a track RandomizeShownTrack picks from
     u32 GetShownDifferentTrackCount() const; //how many tracks they are: Custom can have one at more than one place
 

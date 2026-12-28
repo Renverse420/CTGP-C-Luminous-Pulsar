@@ -375,6 +375,11 @@ PulsarId CupsConfig::RandomizeTrack() const {
     return static_cast<PulsarId>(this->packTracks[FindPlace(this->packTracks, this->packCupCount * 4, n - regs)] + PULSARID_FIRSTCT);
 }
 
+s32 CupsConfig::FindShownPlace(u16 track) const {
+    if(this->layoutTracks != nullptr) for(u32 i = 0; i < this->layoutCupCount * 4; ++i) if(this->layoutTracks[i] == track) return i;
+    return -1;
+}
+
 PulsarId CupsConfig::RandomizeShownPosition() const {
     Random random;
     const u32 regs = this->HasRegs() * 32;

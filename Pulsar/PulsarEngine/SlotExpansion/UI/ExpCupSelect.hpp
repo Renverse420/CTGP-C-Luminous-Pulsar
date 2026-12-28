@@ -46,11 +46,18 @@ public:
     void SetCTOrderPopupUp(bool isUp);
     void ShowNewLayout(); //the cups of the order just picked, from lastSelectedCup; the cursor goes to it once the popup is gone
     void OpenCupOrganizer() { this->isOrganizerWanted = true; } //once the popup is gone too
+    void OpenTrackFinder() { this->isFinderWanted = true; }
+
+    //The track finder (TrackFinder) over this page: everything of this one is hidden while it is up
+    void SetFinderUp(bool isUp);
+    void ShowTrack(u16 track); //its cup, and once the finder is gone its page, with the cursor on it
 
 private:
     void OnRightArrowSelect(SheetSelectControl& control, u32 hudSlotId);
     void OnLeftArrowSelect(SheetSelectControl& control, u32 hudSlotId);
     void OnArrowSelect(s32 direction);
+    void OnSwitchPress(u32 hudSlotId);
+    bool CanOpenLayer() const; //this page is the one up and idle, and there are CTs (not in battles)
     void OnBackPress(u32 hudSlotId);
     void UpdateArrows(); //hidden when all the cups fit on the page
     void SlideModels(); //the characters go out and come in with the page
@@ -58,10 +65,12 @@ private:
 
     PtmfHolder_2A<ExpCupSelect, void, SheetSelectControl&, u32> onRightArrowSelectHandler;
     PtmfHolder_2A<ExpCupSelect, void, SheetSelectControl&, u32> onLeftArrowSelectHandler;
+    PtmfHolder_1A<ExpCupSelect, void, u32> onSwitchPressHandler;
     PushButton extraCupButtons[cupButtonCount - 8]; //children 9 and 10 of ctrlMenuCupSelectCup: its cupButtons array has 8
     SheetSelectControl arrows;
     LayoutUIControl randomControl;
     LayoutUIControl ctOrderHint; //under the character (PlaceCTOrderHint): L+R, or - on a Wii Remote, for the CT order popup
+    LayoutUIControl finderHint; //a line under it: X, on the controllers that have it for the track finder
     u32 ctOrderHintBmg; //the text it shows, 0 before AfterControlUpdate sets it
     float ctOrderHintRandomX; //its place a line under randomControl, for more than 1 player
     float ctOrderHintRandomY;
@@ -69,6 +78,11 @@ private:
     bool isCTOrderPopupUp;
     bool hasNewLayout;
     bool isOrganizerWanted;
+    bool isFinderWanted;
+    bool isFinderUp;
+    s32 foundRow; //the track to go to in the cup shown, -1: none
+    static const u32 maxHiddenCount = 48;
+    bool wereControlsHidden[maxHiddenCount]; //this page's, before the finder
     bool wereBarsHidden[3]; //title, bottom bar, back button, before the popup
 };
 

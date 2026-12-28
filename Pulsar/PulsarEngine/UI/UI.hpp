@@ -68,8 +68,9 @@ enum PulPageId {
     PULPAGE_CUPORGANIZER, //the player's own cups, from the cup select (SlotExpansion/UI/CupOrganizer)
     PULPAGE_UPDATE, //over the main menu or the license page: a newer beta, and its download (Update/UpdatePage)
     PULPAGE_KEYBOARD, //the names of the friend room's table, for its host (UI/EventTable/KeyboardPage)
+    PULPAGE_TRACKFINDER, //the tracks by name, over the cup select (SlotExpansion/UI/TrackFinder)
 
-    PULPAGE_MAX = PULPAGE_KEYBOARD - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_TRACKFINDER - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -347,6 +348,13 @@ enum BMG {
     //then START (a GameCube controller) or + (the others) on the cup, L and R or + (a Wii Remote) in the list
     BMG_ORGANIZER_HELP_CUP = 0x2d10,
     BMG_ORGANIZER_HELP_LIST = 0x2d18,
+    //the track finder (SlotExpansion/UI/TrackFinder)
+    BMG_FINDER_TITLE = 0x2d20,
+    BMG_FINDER_BOTTOM = 0x2d21, //what goes to another letter: L and R
+    BMG_FINDER_BOTTOM_WIIMOTE = 0x2d22, //+
+    BMG_FINDER_OPEN = 0x2d23, //the CT Layout popup's button, and its bottom text
+    BMG_FINDER_OPEN_BOTTOM = 0x2d24,
+    BMG_FINDER_HINT = 0x2d25, //the cup select's line
     BMG_ORGANIZER_UP = 0x2d1e, //the list's arrows, on buttons like its tracks': a triangle up and down
     BMG_ORGANIZER_DOWN = 0x2d1f,
 

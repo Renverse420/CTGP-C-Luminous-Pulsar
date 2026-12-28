@@ -11,6 +11,8 @@
 #include <SlotExpansion/UI/CupIcons.hpp>
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
 #include <SlotExpansion/UI/CupOrganizer.hpp>
+#include <SlotExpansion/UI/TrackFinder.hpp>
+#include <MarioKartWii/UI/Layout/ControlGroup.hpp>
 #include <UI/UI.hpp>
 #include <UI/SelectStage/VariantSelect.hpp>
 #include <MarioKartWii/System/random.hpp>
@@ -26,7 +28,7 @@ namespace UI {
 static const float ctOrderHintWidth = 370.0f; //the CT order hint's text box (the layout's is 250): see CreateControl
 
 ExpCupSelect::ExpCupSelect() {
-    internControlCount += 3; //CupSelect's ctor gives 2 (its OnInit adds its backdrop, id 2, in some sections): the arrows, the random hint, the CT order hint
+    internControlCount += 4; //CupSelect's ctor gives 2 (its OnInit adds its backdrop, id 2, in some sections): the arrows, the random hint, the CT order hint, the finder's
     onRightArrowSelectHandler.subject = this;
     onRightArrowSelectHandler.ptmf = &ExpCupSelect::OnRightArrowSelect;
     onLeftArrowSelectHandler.subject = this;
@@ -36,6 +38,8 @@ ExpCupSelect::ExpCupSelect() {
     onStartPressHandler.ptmf = &ExpCupSelect::OnStartPress;
     onBackPressHandler.subject = this;
     onBackPressHandler.ptmf = &ExpCupSelect::OnBackPress;
+    onSwitchPressHandler.subject = this;
+    onSwitchPressHandler.ptmf = &ExpCupSelect::OnSwitchPress;
     randomizedId = PULSARID_NONE;
     ctOrderHintBmg = 0;
     ctOrderHintRandomX = 0.0f;
@@ -43,8 +47,12 @@ ExpCupSelect::ExpCupSelect() {
     isCTOrderPopupUp = false;
     hasNewLayout = false;
     isOrganizerWanted = false;
+    isFinderWanted = false;
+    isFinderUp = false;
+    foundRow = -1;
     for (int i = 0; i < 3; ++i) wereBarsHidden[i] = false;
     this->controlsManipulatorManager.SetGlobalHandler(START_PRESS, onStartPressHandler, false, false);
+    this->controlsManipulatorManager.SetGlobalHandler(SWITCH_PRESS, onSwitchPressHandler, false, false);
 
     CupsConfig* cupsConfig = CupsConfig::sInstance;
     cupsConfig->ToggleCTs(System::sInstance->IsContext(PULSAR_CT));
@@ -65,6 +73,8 @@ void ExpCupSelect::OnActivate() {
     this->randomizedId = PULSARID_NONE;
     this->hasNewLayout = false; //InitSelf (ExtCupSelectCupInitSelf) puts the cursor on lastSelectedCup
     this->isOrganizerWanted = false;
+    this->isFinderWanted = false;
+    this->foundRow = -1;
     //random makes them inaccessible; InitSelf (SetCupButtons) skips the ones past the cup count again
     for (u32 i = 0; i < cupButtonCount; ++i) GetCupButton(this->ctrlMenuCupSelectCup, i).manipulator.inaccessible = false;
     this->UpdateArrows(); //the CT order can have changed the cup count
@@ -87,7 +97,7 @@ void ExpCupSelect::UpdateArrows() {
 //the center of its parent pane model_null), which the control places with its rest position (positionAndscale[1];
 //ExtCourseSelectCupInitSelf moves it) and the renderer's table, set on model_null by NoteModelControl::InitSelf and SetPositionAnim:
 //(-200, 60) at scale 1 in 4:3, (-160, 60) at scale 1.2 in 16:9 (ModelRendererValuesHolder::Init, the same for every character). The
-//wheels are about 106 units under the picture's center at scale 1, so 130 is just under them and above the bottom bar.
+//wheels are about 106 units under the picture's center at scale 1, so 121 is just under them, and the track finder's hint fits in above the bottom bar.
 //With more players the characters are stacked or in quarters: the hint stays a line under the random hint
 void ExpCupSelect::PlaceCTOrderHint() {
     float x = this->ctOrderHintRandomX;
@@ -98,7 +108,7 @@ void ExpCupSelect::PlaceCTOrderHint() {
         if (modelNull != nullptr) {
             const PositionAndScale& rest = model.positionAndscale[1]; //without the page's slide in and out ([2])
             x = rest.position.x + modelNull->trans.x * rest.scale.x;
-            y = rest.position.y + modelNull->trans.y * rest.scale.z - 130.0f * modelNull->scale.z * rest.scale.z;
+            y = rest.position.y + modelNull->trans.y * rest.scale.z - 121.0f * modelNull->scale.z * rest.scale.z;
         }
     }
     PositionAndScale& place = this->ctOrderHint.positionAndscale[0];
@@ -112,6 +122,10 @@ void ExpCupSelect::PlaceCTOrderHint() {
         place.position.x = x;
         place.position.y = y;
         this->ctOrderHint.CalcPositions();
+        PositionAndScale& finderPlace = this->finderHint.positionAndscale[0];
+        finderPlace.position.x = x;
+        finderPlace.position.y = y - 29.0f * place.scale.x;
+        this->finderHint.CalcPositions();
     }
 }
 
@@ -161,7 +175,32 @@ void ExpCupSelect::SetCTOrderPopupUp(bool isUp) {
     if (isUp) { //AfterControlUpdate shows them again once the popup is gone
         this->randomControl.isHidden = true;
         this->ctOrderHint.isHidden = true;
+        this->finderHint.isHidden = true;
     }
+}
+
+void ExpCupSelect::SetFinderUp(bool isUp) {
+    if (isUp == this->isFinderUp) return;
+    this->isFinderUp = isUp;
+    const ControlGroup& group = this->controlGroup;
+    for (u32 i = 0; i < group.controlCount && i < maxHiddenCount; ++i) {
+        UIControl* control = group.controlArray[i];
+        if (control == nullptr) continue;
+        if (isUp) this->wereControlsHidden[i] = control->isHidden;
+        control->isHidden = isUp || this->wereControlsHidden[i];
+    }
+}
+
+void ExpCupSelect::ShowTrack(u16 track) {
+    CupsConfig* cupsConfig = CupsConfig::sInstance;
+    const s32 place = cupsConfig->FindShownPlace(track);
+    if (place < 0) return;
+    const u32 cup = place / 4;
+    cupsConfig->lastSelectedCup = static_cast<PulsarCupId>(cup + PULSARCUPID_FIRSTCT);
+    cupsConfig->lastSelectedCupButtonIdx = cup < cupButtonCount ? cup : cup & 1; //the first ones at their usual place, as the organizer
+    cupsConfig->SetSelected(cupsConfig->ConvertTrack_PulsarCupToTrack(cupsConfig->lastSelectedCup, place % 4));
+    this->ShowNewLayout();
+    this->foundRow = place % 4;
 }
 
 //Like ExtCupSelectCupInitSelf and OnArrowSelect: the cups from lastSelectedCup at its place, and its tracks in the list. They change
@@ -325,6 +364,19 @@ UIControl* ExpCupSelect::CreateControl(u32 controlId) {
         this->ctOrderHint.isHidden = true; //AfterControlUpdate shows it, with the text for the controller, and places it
         return &this->ctOrderHint;
     }
+    else if (controlId == 5) {
+        this->AddControl(5, this->finderHint, 0);
+        ControlLoader loader(&this->finderHint);
+        loader.Load(UI::controlFolder, "PULInstruction", "RandomCup", nullptr);
+        const char* const textPanes[2] ={ "close", "close_sha" };
+        for (int i = 0; i < 2; ++i) {
+            nw4r::lyt::Pane* pane = this->finderHint.layout.GetPaneByName(textPanes[i]);
+            if (pane != nullptr) pane->size.x = ctOrderHintWidth;
+        }
+        this->finderHint.SetMessage(BMG_FINDER_HINT);
+        this->finderHint.isHidden = true;
+        return &this->finderHint;
+    }
     else return CupSelect::CreateControl(controlId);
 }
 
@@ -349,6 +401,17 @@ void ExpCupSelect::OnArrowSelect(s32 direction) {
     }
 }
 
+bool ExpCupSelect::CanOpenLayer() const {
+    return this->currentState == STATE_ACTIVE && ExpSection::IsTopLayer(*this) && this->randomizedId == PULSARID_NONE && !this->isOrganizerWanted && !this->isFinderWanted
+        && !this->hasNewLayout && CupsConfig::sInstance->GetCtsTrackCount() != 0;
+}
+
+//X or Z (GameCube), X, ZR or - (Classic Controller). A Wii Remote's - is this too, which opens the CT Layout popup, and that has a button for the finder
+void ExpCupSelect::OnSwitchPress(u32 hudSlotId) {
+    const Input::RealControllerHolder* controller = GetMenuController();
+    if (controller != nullptr && HasLAndR(*controller) && this->CanOpenLayer()) this->isFinderWanted = true;
+}
+
 void ExpCupSelect::OnStartPress(u32 hudSlotId) {
     const GameMode gamemode = Racedata::sInstance->menusScenario.settings.gamemode;
     const bool isValid = gamemode == MODE_TIME_TRIAL || gamemode == MODE_VS_RACE;
@@ -363,9 +426,13 @@ void ExpCupSelect::OnStartPress(u32 hudSlotId) {
 
 void ExpCupSelect::AfterControlUpdate() {
     CupSelect::AfterControlUpdate();
-    if (this->isCTOrderPopupUp) { //under the CT order popup, the hints stay hidden with the bars (SetCTOrderPopupUp)
+    if (this->isCTOrderPopupUp || this->isFinderUp) { //under the CT order popup, the hints stay hidden with the bars (SetCTOrderPopupUp)
         this->randomControl.isHidden = true;
         this->ctOrderHint.isHidden = true;
+        this->finderHint.isHidden = true;
+        //the characters show themselves again in every frame
+        const ControlGroup& group = this->controlGroup;
+        if (this->isFinderUp) for (u32 i = 0; i < group.controlCount && i < maxHiddenCount; ++i) if (group.controlArray[i] != nullptr) group.controlArray[i]->isHidden = true;
         return;
     }
     CupsConfig* cupsConfig = CupsConfig::sInstance;
@@ -441,6 +508,7 @@ void ExpCupSelect::AfterControlUpdate() {
             this->ctOrderHintBmg = hintBmg;
         }
     }
+    this->finderHint.isHidden = this->ctOrderHint.isHidden || !HasLAndR(*controller);
 
     //The CT order popup: only from this page when it is the one up and idle, and with CTs (not in battles)
     if (this->currentState != STATE_ACTIVE || !ExpSection::IsTopLayer(*this) || this->randomizedId != PULSARID_NONE) return;
@@ -449,9 +517,22 @@ void ExpCupSelect::AfterControlUpdate() {
         this->nextPageId = static_cast<PageId>(CupOrganizer::id);
         this->EndStateAnimated(0, 0.0f);
     }
+    else if (this->isFinderWanted) { //X, or the popup is gone after its Find a Track
+        this->isFinderWanted = false;
+        if (ExpSection::GetSection()->GetPulPage<TrackFinder>() != nullptr) this->AddPageLayer(static_cast<PageId>(TrackFinder::id), 0);
+    }
     else if (this->hasNewLayout) { //the popup is gone after a new order: the cursor on its first cup, which the track list shows
         this->hasNewLayout = false;
-        GetCupButton(this->ctrlMenuCupSelectCup, cupsConfig->lastSelectedCupButtonIdx).Select(0);
+        PushButton& cupButton = GetCupButton(this->ctrlMenuCupSelectCup, cupsConfig->lastSelectedCupButtonIdx);
+        cupButton.Select(0);
+        if (this->foundRow >= 0) { //the finder's track: on to its page, as random goes there
+            cupButton.HandleClick(0, 0);
+            Pages::CourseSelect* coursePage = SectionMgr::sInstance->curSection->Get<Pages::CourseSelect>();
+            CourseButton& courseButton = coursePage->CtrlMenuCourseSelectCourse.courseButtons[this->foundRow];
+            cupsConfig->SaveSelectedCourse(courseButton);
+            courseButton.Select(0);
+            this->foundRow = -1;
+        }
     }
     else if (cupsConfig->GetCtsTrackCount() != 0 && IsCTOrderPressed()) {
         CTOrderPopup* popup = ExpSection::GetSection()->GetPulPage<CTOrderPopup>();

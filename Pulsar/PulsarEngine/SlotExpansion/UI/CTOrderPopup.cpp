@@ -128,14 +128,17 @@ void CTOrderPopup::SetButtonHandlers(PushButton& button) {
 u32 CTOrderPopup::GetChoice(int button) const {
     if(this->purpose == PURPOSE_COPY) {
         if(button < copyOrderCount) return Settings::Params::GetRadioOption(orderPage, orderRow, button);
-        return button == copyOrderCount ? CHOICE_CLOSEGAPS : CHOICE_CLEAR;
+        if(button == copyOrderCount) return CHOICE_CLOSEGAPS;
+        return button == copyOrderCount + 1 ? CHOICE_CLEAR : CHOICE_NONE;
     }
     if(button < orderCount) return Settings::Params::GetRadioOption(orderPage, orderRow, button);
+    if(button == orderCount) return CHOICE_FIND;
     return GetOrganizer() != nullptr ? CHOICE_EDIT : CHOICE_NONE;
 }
 
 u32 CTOrderPopup::GetNameBmg(u32 choice) {
     switch(choice) {
+        case CHOICE_FIND: return BMG_FINDER_OPEN;
         case CHOICE_EDIT: return BMG_ORGANIZER_EDIT;
         case CHOICE_CLOSEGAPS: return BMG_ORGANIZER_CLOSEGAPS;
         case CHOICE_CLEAR: return BMG_ORGANIZER_CLEAR;
@@ -145,6 +148,7 @@ u32 CTOrderPopup::GetNameBmg(u32 choice) {
 
 u32 CTOrderPopup::GetDescriptionBmg(u32 choice) const {
     switch(choice) {
+        case CHOICE_FIND: return BMG_FINDER_OPEN_BOTTOM;
         case CHOICE_EDIT: return BMG_ORGANIZER_EDIT_BOTTOM;
         case CHOICE_CLOSEGAPS: return BMG_ORGANIZER_CLOSEGAPS_BOTTOM;
         case CHOICE_CLEAR: return BMG_ORGANIZER_CLEAR_BOTTOM;
@@ -160,7 +164,7 @@ u32 CTOrderPopup::GetDescriptionBmg(u32 choice) const {
 void CTOrderPopup::PlaceButtons() {
     int shownCount = 0;
     while(shownCount < buttonCount && this->GetChoice(shownCount) != CHOICE_NONE) ++shownCount;
-    const float scale = shownCount > orderCount ? 0.75f : 0.87f;
+    const float scale = shownCount > orderCount + 1 ? 0.66f : shownCount > orderCount ? 0.75f : 0.87f;
     const float spacing = (buttonAreaTop - buttonAreaBottom - buttonHeight * scale) / static_cast<float>(shownCount - 1);
     for(int i = 0; i < buttonCount; ++i) {
         PushButton& button = this->buttons[i];
@@ -240,6 +244,10 @@ void CTOrderPopup::OnOrderClick(PushButton& button, u32 hudSlotId) {
     if(this->isClosing || &button < &this->buttons[0] || &button >= &this->buttons[buttonCount]) return;
     const u32 choice = this->GetChoice(button.buttonId);
     if(this->purpose == PURPOSE_COPY) this->ChangeCustomLayout(choice);
+    else if(choice == CHOICE_FIND) {
+        ExpCupSelect* cupSelect = GetCupSelect();
+        if(cupSelect != nullptr) cupSelect->OpenTrackFinder();
+    }
     else if(choice == CHOICE_EDIT || (choice == MENUSETTING_LAYOUT_CUSTOM && CustomLayout::GetTrackCount() == 0)) {
         if(GetOrganizer() == nullptr) return; //no cups of the player's own and no way to make them here: the bottom bar says so
         ExpCupSelect* cupSelect = GetCupSelect();

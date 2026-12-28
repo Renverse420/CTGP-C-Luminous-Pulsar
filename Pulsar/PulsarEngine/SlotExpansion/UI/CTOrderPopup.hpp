@@ -21,13 +21,14 @@ public:
     Controller) or - (Wii Remote) opens it (ExpCupSelect). The game's popup look: its dark backdrop and its wide popup buttons, with
     the page's title and bottom bar, and the menus' top bar. A picks an order, which the cups behind take at once; B or Back closes it.
 
-    Custom is the player's own cups (CustomLayout). In the offline menus a sixth button opens the cup organizer (CupOrganizer), and so does
+    Under them a sixth button opens the track finder (TrackFinder).
+    Custom is the player's own cups (CustomLayout). In the offline menus a seventh button opens the cup organizer (CupOrganizer), and so does
     Custom while there are none. The organizer opens this popup too, for a layout to start from: the pack's four, then Close Gaps and Clear All
 */
 class CTOrderPopup : public Pages::MenuInteractable {
 public:
     static const PulPageId id = PULPAGE_CTORDER;
-    static const int buttonCount = 6;
+    static const int buttonCount = 7;
 
     enum Purpose {
         PURPOSE_PICK, //over the cup select: the cups it shows
@@ -50,7 +51,8 @@ public:
 private:
     //what a button does: an order (MenuSettingLayout), or one of these
     enum Choice {
-        CHOICE_EDIT = 0x10, //the organizer
+        CHOICE_FIND = 0x10, //the track finder
+        CHOICE_EDIT, //the organizer
         CHOICE_CLOSEGAPS,
         CHOICE_CLEAR,
         CHOICE_NONE //hidden

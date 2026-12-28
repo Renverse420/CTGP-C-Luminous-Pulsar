@@ -25,6 +25,7 @@
 #include <Settings/UI/NumberPadPage.hpp>
 #include <SlotExpansion/UI/CTOrderPopup.hpp>
 #include <SlotExpansion/UI/CupOrganizer.hpp>
+#include <SlotExpansion/UI/TrackFinder.hpp>
 #include <SlotExpansion/UI/ExpCourseSelect.hpp>
 #include <SlotExpansion/UI/ExpBattleCupSelect.hpp>
 #include <UI/EventTable/EventTable.hpp>
@@ -210,6 +211,7 @@ void ExpSection::CreatePulPages() {
     //the CT order popup opens over the cup select (ExpCupSelect)
     if(this->Get<Pages::CupSelect>() != nullptr) {
         this->CreateAndInitPage(*this, CTOrderPopup::id);
+        this->CreateAndInitPage(*this, TrackFinder::id); //and the track finder
         //the cup organizer, which the popup opens. Not online: the vote's time is too short for it, and its menu has less memory left
         if(CupOrganizer::IsSection(this->sectionId)) this->CreateAndInitPage(*this, CupOrganizer::id);
     }
@@ -324,6 +326,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case CupOrganizer::id:
             page = new CupOrganizer;
+            break;
+        case TrackFinder::id:
+            page = new TrackFinder;
             break;
         case Update::UpdatePage::id:
             page = new Update::UpdatePage;

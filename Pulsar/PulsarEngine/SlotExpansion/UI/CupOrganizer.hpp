@@ -3,6 +3,7 @@
 #include <kamek.hpp>
 #include <MarioKartWii/UI/Page/Menu/Menu.hpp>
 #include <MarioKartWii/UI/Ctrl/PushButton.hpp>
+#include <core/rvl/gx/GXStruct.hpp>
 #include <UI/UI.hpp>
 
 namespace Pulsar {
@@ -45,6 +46,13 @@ public:
     void SetButtonHandlers(PushButton& button) override;
 
     static bool IsSection(SectionId id); //the sections that have it, if they have a cup select
+
+    //the track finder's list (TrackFinder) is made and works as this one
+    static const GX::ColorS10 noFill;
+    static const GX::ColorS10 arrowFill; //the list's arrows, always: red as a track in a cup is blue (the user's request for Beta 99)
+    static void SetFill(PushButton& button, const GX::ColorS10& color);
+    static wchar_t GetLetter(u16 track); //its name's first one
+    static bool IsRepeated(s32 framesHeld, s32 slow, s32 fast); //a held direction
     void SetPopupUp(bool isUp); //the CT Layout popup over it, which has its own title, bottom bar and back button
     void OnLayoutChanged(); //by the popup
 
