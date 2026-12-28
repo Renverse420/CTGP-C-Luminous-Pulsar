@@ -89,7 +89,7 @@ static void BattleGlitchEnable() {
         const ControllerType controllerType = controllerHolder->curController->GetType();
         const u16 inputs = controllerHolder->inputStates[0].buttonRaw;
         const u16 newInputs = (inputs & ~controllerHolder->inputStates[1].buttonRaw);
-        u32 toggleInput = PAD::PAD_BUTTON_Y;
+        u32 toggleInput = PAD::PAD_BUTTON_Y; //a GameCube controller's
         switch (controllerType) {
         case NUNCHUCK:
             toggleInput = WPAD::WPAD_BUTTON_DOWN;
@@ -100,9 +100,6 @@ static void BattleGlitchEnable() {
         case CLASSIC:
             toggleInput = WPAD::WPAD_CL_TRIGGER_ZL;
             break;
-        case GCN:
-            toggleInput = WPAD::WPAD_BUTTON_Z;
-            break;
         }
         //not while the time trial's item wheel is on: it uses the same buttons (Extensions/SP)
         if ((newInputs & toggleInput) == toggleInput && !SP::TakesButton(controllerType, toggleInput)) system->ottHideNames = !system->ottHideNames;
@@ -111,6 +108,8 @@ static void BattleGlitchEnable() {
     RaceBalloons::maxDistanceNames = maxDistance;
 }
 RaceFrameHook BattleGlitch(BattleGlitchEnable);
+//While looking back most names went away: the game takes out those it finds outside a view that isn't the one shown (MKW-SP's fix)
+kmWrite32(0x807f1818, 0x48000334); //RaceBalloons::CalcNames: beq -> b
 
 kmWrite32(0x8085C914, 0x38000000); //times at the end of races in VS
 /*
