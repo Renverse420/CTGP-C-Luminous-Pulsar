@@ -4,7 +4,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
-| ![Luminous Redux](docs/images/main-menu-luminous.jpg) | ![CTGP Classic](docs/images/classic-license.jpg) |
+| ![Luminous Redux](docs/images/main-menu-luminous-2.jpg) | ![CTGP Classic](docs/images/classic-license.jpg) |
 
 - (AI) = made with AI
 - (Renverse) = made by Renverse
@@ -26,7 +26,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Retro WFC or Direct Connection | Worldwide or a friend room |
 | :---: | :---: |
-| ![Retro WFC or Direct Connection](docs/images/online-question.jpg) | ![Worldwide or a friend room](docs/images/direct-connection.jpg) |
+| ![Retro WFC or Direct Connection](docs/images/online-question-2.jpg) | ![Worldwide or a friend room](docs/images/direct-connection-2.jpg) |
 
 | Late join in Luminous Redux: watching until the next battle | Late join in CTGP Classic |
 | :---: | :---: |
@@ -44,19 +44,19 @@ CTGP Revolution Classic and Luminous Redux
 
 | Host settings | The room, with its MODE bubble |
 | :---: | :---: |
-| ![Host settings](docs/images/host-settings.jpg) | ![The room, with its MODE bubble](docs/images/room.jpg) |
+| ![Host settings](docs/images/host-settings-2.jpg) | ![The room, with its MODE bubble](docs/images/room-2.jpg) |
 
 | Event Table | Room table after three Grand Prix, with teams |
 | :---: | :---: |
-| ![Event Table](docs/images/event-table.jpg) | ![Room table after three Grand Prix, with teams](docs/images/room-table.jpg) |
+| ![Event Table](docs/images/event-table-2.jpg) | ![Room table after three Grand Prix, with teams](docs/images/room-table-2.jpg) |
 
 | Its QR code | Creating or joining a Direct Connection room |
 | :---: | :---: |
-| ![Its QR code](docs/images/room-table-qr.jpg) | ![Creating or joining a Direct Connection room](docs/images/direct-connection-room.jpg) |
+| ![Its QR code](docs/images/room-table-qr-2.jpg) | ![Creating or joining a Direct Connection room](docs/images/direct-connection-room-2.jpg) |
 
 | Room table editor: the host picks a name or a score | A new name | A new score |
 | :---: | :---: | :---: |
-| ![The host picks a name or a score in the room table](docs/images/room-table-edit.jpg) | ![The keyboard for a new name](docs/images/room-table-edit-name.jpg) | ![The number pad for a new score](docs/images/room-table-edit-score.jpg) |
+| ![The host picks a name or a score in the room table](docs/images/room-table-edit-2.jpg) | ![The keyboard for a new name](docs/images/room-table-edit-name-2.jpg) | ![The number pad for a new score](docs/images/room-table-edit-score-2.jpg) |
 
 ### Teams
 
@@ -74,11 +74,11 @@ CTGP Revolution Classic and Luminous Redux
 
 | Points by team after a battle | The host changes teams at the vote after a late join |
 | :---: | :---: |
-| ![Points by team after a battle](docs/images/team-results.jpg) | ![The host changes teams at the vote after a late join](docs/images/vote-teams-2.jpg) |
+| ![Points by team after a battle](docs/images/team-results.jpg) | ![The host changes teams at the vote after a late join](docs/images/vote-teams-3.jpg) |
 
 | The host picks the teams in the friend room | The list of team colors |
 | :---: | :---: |
-| ![The host picks the teams in the friend room](docs/images/team-select.jpg) | ![The list of team colors](docs/images/team-color-list.jpg) |
+| ![The host picks the teams in the friend room](docs/images/team-select-2.jpg) | ![The list of team colors](docs/images/team-color-list-2.jpg) |
 
 | Fake item boxes in six team colors (Luminous Redux) | A bomb of the lavender team (CTGP Classic) |
 | :---: | :---: |
@@ -95,7 +95,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | What changed in each beta you missed | The download |
 | :---: | :---: |
-| ![What changed in each beta you missed](docs/images/update-message.jpg) | ![The download](docs/images/update-download.jpg) |
+| ![What changed in each beta you missed](docs/images/update-message-2.jpg) | ![The download](docs/images/update-download-2.jpg) |
 
 | A track update in the game (a made-up one) | The Track Tool | One of its tracks |
 | :---: | :---: | :---: |
@@ -103,7 +103,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Changelog in Luminous Redux | Changelog in CTGP Classic |
 | :---: | :---: |
-| ![Changelog in Luminous Redux](docs/images/luminous-changelog.jpg) | ![Changelog in CTGP Classic](docs/images/classic-changelog.jpg) |
+| ![Changelog in Luminous Redux](docs/images/luminous-changelog-2.jpg) | ![Changelog in CTGP Classic](docs/images/classic-changelog.jpg) |
 
 ### Luminous Launcher
 
@@ -116,7 +116,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
-| ![Luminous Redux](docs/images/launcher-luminous.jpg) | ![CTGP Classic](docs/images/launcher-classic.jpg) |
+| ![Luminous Redux](docs/images/launcher-luminous-2.jpg) | ![CTGP Classic](docs/images/launcher-classic.jpg) |
 
 | Its channel on the Wii Menu | Its channel on the Wii Menu |
 | :---: | :---: |
@@ -134,11 +134,11 @@ CTGP Revolution Classic and Luminous Redux
 
 | Save states and item wheel in the pause menu | An item from the wheel |
 | :---: | :---: |
-| ![Save states and item wheel in the pause menu](docs/images/pause-menu-rewind.jpg) | ![An item from the wheel](docs/images/item-wheel.jpg) |
+| ![Save states and item wheel in the pause menu](docs/images/pause-menu-rewind-2.jpg) | ![An item from the wheel](docs/images/item-wheel.jpg) |
 
 | An expert ghost | A ghost replay at half speed |
 | :---: | :---: |
-| ![An expert ghost](docs/images/expert-ghost.jpg) | ![A ghost replay at half speed](docs/images/replay-speed-2.jpg) |
+| ![An expert ghost](docs/images/expert-ghost-2.jpg) | ![A ghost replay at half speed](docs/images/replay-speed-2.jpg) |
 
 ### Offline races
 
@@ -146,7 +146,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Restart in the pause menu of a VS race | Restart in the pause menu of a battle |
 | :---: | :---: |
-| ![Restart in the pause menu of a VS race](docs/images/vs-restart-2.jpg) | ![Restart in the pause menu of a battle](docs/images/battle-restart.jpg) |
+| ![Restart in the pause menu of a VS race](docs/images/vs-restart-3.jpg) | ![Restart in the pause menu of a battle](docs/images/battle-restart-2.jpg) |
 
 ### Race HUD
 
@@ -155,9 +155,9 @@ CTGP Revolution Classic and Luminous Redux
 - Name Tags: 0 to 12 names of other racers at once, where the game shows 3. Time trials keep the game's, and 0 hides them there too. (Ported from mkw-sp)
 - Live Gap: the time to the racers ahead of you and behind you, at the top of the screen. In time trials it is the time to the first ghost, at the bottom. For one player, not in battles. (AI)
 - Drift Meter: how far your mini-turbo is charged. (AI)
-- HUD Position, only in the PC and Mac version (WiiCompiled), when the picture isn't 16:9: the race display goes to the screen's edges, on wider screens and on taller ones such as 16:10 or a MacBook's, or stays in the middle. (AI)
+- HUD Position, only in the PC and Mac version (WiiCompiled), when the picture isn't 16:9: the race display, the menus' bands and corners and the end of a time trial go to the screen's edges, on wider screens and on taller ones such as 16:10 or a MacBook's, or stay in the middle. The title and the menus' backgrounds fill the screen either way. (AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
-- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
+- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. In Luminous Redux the glowing lines of the menus take them too, light included. (AI)
 
 | Classic Left | MKW-SP | Kazuki |
 | :---: | :---: | :---: |
@@ -169,14 +169,15 @@ CTGP Revolution Classic and Luminous Redux
 
 | HUD Colors: the menus take them too | HUD Colors in a race |
 | :---: | :---: |
-| ![HUD Colors: the menus take them too](docs/images/hud-colors-tab.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
+| ![HUD Colors: the menus take them too](docs/images/hud-colors-tab-2.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
 
 | Custom: a red, green and blue value for each color | The number pad for a value |
 | :---: | :---: |
-| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-custom.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad.jpg) |
+| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-custom-2.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad-2.jpg) |
 
 ### Menus and settings
 
+- Luminous Redux: one look for the menus, the title, the globe and the boot screen, with moonlit mountains and glowing lines, as in the PC launcher and the Wii Menu channel. (AI)
 - Cup Organizer: make your own cups in the game, with the tracks you want. (AI, inspired by CTGP Revolution's Cup/Course Organiser)
 - CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
 - Track Finder: every track of your CT Layout by its name, over the cup select and in the online vote. Press X on a GameCube or Classic Controller, or pick Find a Track in CT Layout. (AI)
@@ -192,23 +193,23 @@ CTGP Revolution Classic and Luminous Redux
 
 | Track Finder | CT Layout |
 | :---: | :---: |
-| ![Track Finder](docs/images/track-finder.jpg) | ![CT Layout](docs/images/ct-layout-popup.jpg) |
+| ![Track Finder](docs/images/track-finder-2.jpg) | ![CT Layout](docs/images/ct-layout-popup-2.jpg) |
 
 | Cup Organizer | License page |
 | :---: | :---: |
-| ![Cup Organizer](docs/images/cup-organizer-page.jpg) | ![License page](docs/images/luminous-license.jpg) |
+| ![Cup Organizer](docs/images/cup-organizer-page-2.jpg) | ![License page](docs/images/luminous-license-2.jpg) |
 
 | Cup select in Luminous Redux | Cup select in CTGP Classic |
 | :---: | :---: |
-| ![Cup select in Luminous Redux](docs/images/cups-luminous.jpg) | ![Cup select in CTGP Classic](docs/images/cups-classic.jpg) |
+| ![Cup select in Luminous Redux](docs/images/cups-luminous-2.jpg) | ![Cup select in CTGP Classic](docs/images/cups-classic.jpg) |
 
 | Settings in Luminous Redux | Settings in CTGP Classic |
 | :---: | :---: |
-| ![Settings in Luminous Redux](docs/images/settings-menu-race.jpg) | ![Settings in CTGP Classic](docs/images/settings-menu-race-classic.jpg) |
+| ![Settings in Luminous Redux](docs/images/settings-menu-race-2.jpg) | ![Settings in CTGP Classic](docs/images/settings-menu-race-classic.jpg) |
 
 | The HUD & Sound tab | The Other tab, with My Stuff |
 | :---: | :---: |
-| ![The HUD & Sound tab](docs/images/settings-hud-sound.jpg) | ![The Other tab, with My Stuff](docs/images/settings-other-tab.jpg) |
+| ![The HUD & Sound tab](docs/images/settings-hud-sound-2.jpg) | ![The Other tab, with My Stuff](docs/images/settings-other-tab-2.jpg) |
 
 ### Tracks and battles
 
@@ -248,6 +249,8 @@ CTGP Revolution Classic and Luminous Redux
 - Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
 - Korean discs: the title screen getting stuck when left alone, instead of going on to the demo race.
 - Speedometer Decimals going back to 0.
+- PC and Mac version: the Classic Left speedometer standing in the middle of a screen wider than 16:9.
+- Luminous Redux: the cup select's hints running under the left arrow with two to four players.
 - The battle score overlapping with the MKW-SP speedometer.
 - The room table's QR code putting players with similar names into made-up teams.
 - New cups showing gold trophies on older saves.
