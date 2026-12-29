@@ -8,6 +8,8 @@ namespace Debug {
 
 void FatalError(const char* string);
 void LaunchSoftware();
+bool HasLauncherChannel(); //the Luminous Launcher's own channel is installed in the Wii Menu
+void LaunchLauncherChannel(); //comes back only if it isn't there, or can't start
 struct GPR {
     void Set(const OS::Context& context, u32 idx, u32 regValue) {
         gpr = context.gpr[idx];

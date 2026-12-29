@@ -14,6 +14,7 @@
 #include <Settings/Settings.hpp>
 #include <MarioKartWii/UI/Page/Menu/MainMenu.hpp>
 #include <Dolphin/DolphinIOS.hpp>
+#include <UI/LauncherButton.hpp>
 #include <UI/OnlineModePopup.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <Network/OnlineMode.hpp>
@@ -51,21 +52,28 @@ kmBranch(0x80646754, AfterWifiResults);
 
 
 //Credit to Kazuki for making the original ASM code, and Brawlbox for porting it to C++
-static void LaunchRiivolutionButton(SectionMgr* sectionMgr) {
+//In place of the game's Mario Kart Channel: the Luminous Launcher's channel, or the Homebrew Channel (UI/LauncherButton.hpp)
+static void LaunchChannelButton(SectionMgr* sectionMgr) {
     const SectionId id = sectionMgr->nextSectionId;
-    if (id == SECTION_CHANNEL_FROM_MENU || id == SECTION_CHANNEL_FROM_CHECK_RANKINGS || id == SECTION_CHANNEL_FROM_DOWNLOADS) Debug::LaunchSoftware();
+    if (id == SECTION_CHANNEL_FROM_MENU || id == SECTION_CHANNEL_FROM_CHECK_RANKINGS || id == SECTION_CHANNEL_FROM_DOWNLOADS) {
+        Debug::LaunchLauncherChannel();
+        Debug::LaunchSoftware();
+    }
     else sectionMgr->LoadSection();
 }
-kmCall(0x80553a60, LaunchRiivolutionButton);
+kmCall(0x80553a60, LaunchChannelButton);
 
-//On Dolphin, the main menu's Homebrew Channel button (the game's Mario Kart Channel button) would only restart the game (see
-//Debug::LaunchSoftware), so it isn't shown there, and Retro WFC, alone on the bottom row then, moves to its middle; consoles keep the
+//On Dolphin, the main menu's Luminous Launcher button (the game's Mario Kart Channel button) has nothing to start, so it isn't shown
+//there, and Retro WFC, alone on the bottom row then, moves to its middle; consoles keep the
 //game's layout. The Channel frame, which draws the button, is hidden, and the button can't take the cursor: inaccessible for the
 //D-pad, and no player may use it, as the pointer skips only such buttons
 static void MainMenuOnActivate(Pages::MainMenu* page) {
     page->Pages::MainMenu::OnActivate(); //what the page's vtable held
     OnlineModePopup::OnMainMenuActivate(*page); //the Retro WFC buttons ask first: Retro WFC or Direct Join
-    if(!Dolphin::IsEmulator()) return;
+    if(!Dolphin::IsEmulator()) {
+        LauncherButton::OnMainMenuActivate(*page);
+        return;
+    }
     page->buttonTitles[3].isHidden = true; //the Channel frame, the button's parent
     PushButton& channel = *page->topMenuChannel;
     channel.isHidden = true;
@@ -91,6 +99,7 @@ kmWritePointer(0x808da0f4, MainMenuOnResume); //Pages::MainMenu's vtable, OnResu
 //Every frame of the main menu: once per start of the game it asks whether a newer beta is out, and a window tells the player (Update/UpdatePage). The license page's button
 //asks whenever the player wants (Update/LicensePage)
 static void MainMenuAfterControlUpdate(Pages::MainMenu* page) { //the game's own does nothing
+    if(LauncherButton::OnMainMenuUpdate(*page)) return; //the game is about to end
     Update::UpdatePage::OnMainMenuUpdate(*page);
     OnlineModePopup::OnMainMenuUpdate(*page);
 }

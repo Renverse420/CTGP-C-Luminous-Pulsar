@@ -44,7 +44,7 @@ void LaunchSoftware() { //If dolphin, restarts game, else launches Riivo->HBC->O
     result = IO::OpenFix("/title/00010001/52494956/content/title.tmd\0", IOS::MODE_NONE); //Riivo
     if(result >= 0) {
         ISFS::Close(result);
-         OS::__LaunchTitle(0x00010001, 0x57524554);
+         OS::__LaunchTitle(0x00010001, 0x52494956);
         return;
     }
     result = IO::OpenFix("/title/00010001/48424330/content/title.tmd\0", IOS::MODE_NONE); // If HBC can't be found try OHBC
@@ -54,6 +54,19 @@ void LaunchSoftware() { //If dolphin, restarts game, else launches Riivo->HBC->O
         return;
     }
      OS::__LaunchTitle(0x1, 0x2); // Launch Wii Menu if channel isn't found
+}
+
+//ULUM: the title of both of its WADs, for the Wii and the Wii U (wad\LuminousLauncher in the pack's zips). Content 1 is the program that both start
+//with: the title.tmd alone may be what is left of a channel that was deleted in the Wii's settings
+bool HasLauncherChannel() {
+    const s32 result = IO::OpenFix("/title/00010001/554c554d/content/00000001.app\0", IOS::MODE_NONE);
+    if(result < 0) return false;
+    ISFS::Close(result);
+    return true;
+}
+
+void LaunchLauncherChannel() {
+    if(HasLauncherChannel()) OS::__LaunchTitle(0x00010001, 0x554c554d);
 }
 #pragma suppress_warnings reset
 

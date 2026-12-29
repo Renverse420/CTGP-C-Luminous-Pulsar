@@ -25,6 +25,10 @@ The memory patches of Riivolution/LuminousReduxBETA.xml stand in Restart.cpp onc
 Started by the launcher (Launcher.hpp; since Beta 127), none of that would do: the launcher's part of the game's program can't be put back from here. There Prepare reads
 the launcher's own program from the SD card instead, Go leaves a note for it, and Relaunch starts it in the game's place: it starts the game again at once, as it did
 the first time, and tells the game that this start was a restart. Needs a launcher from 0.9.1 on (it says where its program is); with an older one: by hand.
+
+PrepareLauncher (since Beta 167, the main menu's Luminous Launcher button: UI/LauncherButton) is for the launcher itself: Relaunch starts its program without the note
+and the word for a restart, so it stays at its menu, as when the player starts it. That needs nothing of the launcher that runs, so it is there for a pack that
+Riivolution started, too: the program then is read from Riivolution's card.
 */
 namespace Pulsar {
 namespace Update {
@@ -39,6 +43,7 @@ public:
     };
     static void SetHeap(EGG::ExpHeap* heap) { menuHeap = heap; } //a page of the section, while it loads: its heap, which has to have 3 MB left
     static void Prepare(); //the main thread
+    static void PrepareLauncher(); //the same for the launcher's menu, in place of this game
     static State GetState() { return state; }
     static void Release(); //the player doesn't want to, or the menu ends: gives the memory back. Not while it reads
     static void End(); //the menu ends, and the block with it
@@ -48,6 +53,7 @@ public:
 
 private:
     friend struct RestartStarter;
+    static void StartReading(u32 blockSize);
     static void Free();
     static void Read(void*); //on the pack's task thread
     static bool ReadAll();

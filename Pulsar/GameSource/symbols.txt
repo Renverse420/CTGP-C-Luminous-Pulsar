@@ -1838,6 +1838,7 @@ Reset__12OnlineParamsFv = 0x805e3ba8
 ##MENU
 #MainMenu
 OnActivate__Q25Pages8MainMenuFv = 0x80850db0
+ResetSectionParamsAndRacedataScenario1__Q25Pages8MainMenuFUc = 0x808516bc
 
 #Menu
 GetRuntimeTypeInfo__Q25Pages4MenuCFv = 0x805de838

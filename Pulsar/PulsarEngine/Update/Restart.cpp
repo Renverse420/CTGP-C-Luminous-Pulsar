@@ -6,6 +6,7 @@
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <runtimeWrite.hpp>
 #include <PulsarSystem.hpp>
+#include <IO/IO.hpp>
 #include <Network/OnlineMode.hpp>
 #include <Update/UpdateStorage.hpp>
 #include <Update/Restart.hpp>
@@ -50,6 +51,8 @@ static u32 loaderSize = 0;
 //SD card, as the Homebrew Channel starts it), and Relaunch puts that in place and starts it: the launcher finds the note that Go left, and starts the game
 //again at once, as it did the first time, with the update that was just downloaded
 static bool isForLauncher = false;
+static bool isForMenu = false; //PrepareLauncher: the launcher stays at its menu, so there is no note, no word for a restart, and no Attempt (this game doesn't come back)
+static const char launcherProgram[] = "/apps/LuminousLauncher/boot.dol"; //for a launcher that doesn't say where its program is, or none
 static const u32 launcherMax = 0x100000; //its program has 0.7 MB
 static const u32 launcherLowest = 0x80003400; //homebrew programs begin at 80003F00, just below where the game's does
 static bool isEmulator = false; //Dolphin, however the game was started
@@ -79,12 +82,26 @@ void Restart::Prepare() {
     if(state != STATE_NONE && state != STATE_FAILED) return;
     state = STATE_FAILED;
     if(menuHeap == nullptr || HasFailed()) return;
+    isForMenu = false;
     isForLauncher = Launcher::IsThere();
     if(isForLauncher) {
         if(Launcher::GetBlock().launcherDol == nullptr) return; //a launcher from before 0.9.1 doesn't say where its program is: by hand
     }
     else if(*reinterpret_cast<const u8*>(0x80003184) != 0x80) return; //0x80: started as a disc. OS::Restart has another way for channels
-    const u32 blockSize = isForLauncher ? launcherMax : gameBlockSize;
+    StartReading(isForLauncher ? launcherMax : gameBlockSize);
+}
+
+void Restart::PrepareLauncher() {
+    if(state != STATE_NONE && state != STATE_FAILED) return;
+    state = STATE_FAILED;
+    if(menuHeap == nullptr || HasFailed()) return;
+    isForLauncher = true;
+    isForMenu = true;
+    StartReading(launcherMax);
+}
+
+//the block, then Read. It leaves STATE_FAILED if there is no room, or the task thread has too much to do
+void Restart::StartReading(u32 blockSize) {
     const u16 locked = menuHeap->dameFlag; //a menu's heap refuses everybody once the menu is there, only so that nobody does it by mistake
     menuHeap->dameFlag = 0;
     const s32 left = menuHeap->getAllocatableSize(0x20);
@@ -202,16 +219,43 @@ bool Restart::ReadAll() {
     return isRead;
 }
 
+static const char* GetLauncherProgram() {
+    if(Launcher::IsThere() && Launcher::GetBlock().launcherDol != nullptr) return Launcher::GetBlock().launcherDol;
+    return launcherProgram;
+}
+
+//Its size, 0 if it isn't there. Through the launcher's SD card functions, or from Riivolution's card, as the pack's own files there (IO/RiivoIO). Dolphin has neither
+static u32 ReadLauncherFile(u8* block) {
+    if(Launcher::IsThere()) {
+        const Launcher::SDFunctions& sd = Launcher::SD();
+        Launcher::FileStruct file;
+        if(sd.Open(&file, GetLauncherProgram(), Launcher::SD_READ) == -1) return 0;
+        const u32 size = file.size;
+        const bool isRead = size >= sizeof(Dol) && size <= launcherMax && sd.Read(Launcher::GetFd(file), block, size) == static_cast<int>(size);
+        sd.Close(Launcher::GetFd(file));
+        return isRead ? size : 0;
+    }
+    if(IO::sInstance->type != IOType_RIIVO) return 0;
+    char path[0x40];
+    snprintf(path, sizeof(path), "file%s", GetLauncherProgram());
+    const s32 file = IO::OpenFix(path, IOS::MODE_NONE); //Riivolution's "to read"
+    if(file < 0) return 0;
+    const s32 size = IOS::Seek(file, 0, IOS::SEEK_END);
+    bool isRead = size >= static_cast<s32>(sizeof(Dol)) && size <= static_cast<s32>(launcherMax) && IOS::Seek(file, 0, IOS::SEEK_START) == 0;
+    static const s32 pieceMax = 0x20000;
+    for(s32 done = 0; isRead && done < size; done += pieceMax) {
+        const s32 piece = size - done < pieceMax ? size - done : pieceMax;
+        isRead = IOS::Read(file, block + done, piece) == piece;
+    }
+    IOS::Close(file);
+    return isRead ? size : 0;
+}
+
 //The launcher's program, whole, from the SD card. The same care as with the game's: everything of it has to land inside what is the game's program now
 //(Relaunch runs from the pack's code, which lies behind that), and nothing where the starter goes
 static bool ReadLauncher(u8* block) {
-    const Launcher::SDFunctions& sd = Launcher::SD();
-    Launcher::FileStruct file;
-    if(sd.Open(&file, Launcher::GetBlock().launcherDol, Launcher::SD_READ) == -1) return false;
-    const u32 size = file.size;
-    const bool isRead = size >= sizeof(Dol) && size <= launcherMax && sd.Read(Launcher::GetFd(file), block, size) == static_cast<int>(size);
-    sd.Close(Launcher::GetFd(file));
-    if(!isRead) return false;
+    const u32 size = ReadLauncherFile(block);
+    if(size == 0) return false;
     const Dol& dol = *reinterpret_cast<const Dol*>(block);
     const u32 highest = SystemManager::sInstance->dolEnd;
     bool hasEntry = false;
@@ -318,19 +362,19 @@ void Restart::Go() {
     if(state != STATE_READY) return;
     state = STATE_GOING;
     isEmulator = Storage::IsPossible() && (Storage::GetHandoff()->device == DEVICE_DOLPHIN || (isForLauncher && Dolphin::IsEmulator()));
-    NoteAttempt();
+    if(!isForMenu) NoteAttempt();
     if(isForLauncher) {
-        const char* path = Launcher::GetBlock().launcherDol;
-        const u32 length = strlen(path);
+        const char* path = GetLauncherProgram();
+        const u32 length = strlen(path), wordSize = isForMenu ? 0 : sizeof(restartArgument);
         launcherArgumentsSize = 0;
-        if(3 + length + 1 + sizeof(restartArgument) <= sizeof(launcherArguments)) {
+        if(3 + length + 1 + wordSize <= sizeof(launcherArguments)) {
             memcpy(launcherArguments, "sd:", 3);
             memcpy(launcherArguments + 3, path, length + 1);
-            memcpy(launcherArguments + 3 + length + 1, restartArgument, sizeof(restartArgument));
-            launcherArgumentsSize = 3 + length + 1 + sizeof(restartArgument);
+            if(wordSize != 0) memcpy(launcherArguments + 3 + length + 1, restartArgument, wordSize);
+            launcherArgumentsSize = 3 + length + 1 + wordSize;
         }
     }
-    if(isForLauncher && Launcher::GetBlock().restartNote != nullptr) { //its being there is the message; what is in it says that the argument comes too
+    if(isForLauncher && !isForMenu && Launcher::GetBlock().restartNote != nullptr) { //its being there is the message; what is in it says that the argument comes too
         Launcher::FileStruct note;
         if(Launcher::SD().Open(&note, Launcher::GetBlock().restartNote, Launcher::SD_READWRITE | Launcher::SD_CREATE | Launcher::SD_TRUNCATE) != -1) {
             if(launcherArgumentsSize != 0) Launcher::SD().Write(Launcher::GetFd(note), restartArgument, sizeof(restartArgument) - 1);

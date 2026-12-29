@@ -398,6 +398,7 @@ enum BMG {
     BMG_UPDATE_TRACKS_CHECKING = 0x2e2c,
     BMG_UPDATE_TRACKS_ELSEWHERE = 0x2e2e, //as BMG_UPDATE_TRACKS_NEEDED, where the game can't download them itself
     BMG_UPDATE_BUTTON_TRACKS = 0x2e2d, //the license page's round button once more, with this beta's name and the track update's
+    BMG_LAUNCHER_OPEN = 0x2e2f, //Beta 167: "Open", on the main menu's Luminous Launcher button (UI/LauncherButton)
 
     //start ww
     BMG_OPTWW_START_MESSAGE = 0x6920,
