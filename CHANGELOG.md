@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-29: Luminous Redux Beta 163, CTGP Classic v5 Beta 51
+
+### Race HUD
+- **Live Gap** is at the bottom in time trials, under your kart (`UI/CtrlRaceBase/LiveGap.cpp`). While the game shows "Unable to create a ghost." there, it is at the top, as before. In races it stays at the top.
+- **The speed of a ghost replay** is at the bottom too (`Ghost/ReplaySpeed.cpp`). In a replay with more than one ghost it is to the right of Live Gap, if that is on.
+
+### Removed
+- **Photo Mode**, which came with Beta 162 and v5 Beta 50, and its line in the pause menus.
+
+### Builds of your own
+- The new places and the line in a replay's pause menu are pack assets (`PULLiveGap.brctr` and `PULReplayHint.brctr` in `RaceAssets.szs`), not in this repo.
+
+### Tests
+- In Dolphin, both packs on all four discs: the start of a time trial against a ghost, a replay with two ghosts at every speed, and a replay's pause menu. On the American disc also the title demo in both packs, and in Luminous Redux the start of a race of a Grand Prix, and the time trial and the replays in 4:3.
+- The PC version of Luminous Redux: the start of a time trial, and a replay at every speed, on the Korean disc.
+- After the announcement, eight emulated consoles took the new betas from the real server. Both packs logged in to Retro WFC.
+- Not tested on a console.
+
 ## 2026-12-28: Luminous Redux Beta 162, CTGP Classic v5 Beta 50
 
 ### Settings: a new tab, HUD & Sound
