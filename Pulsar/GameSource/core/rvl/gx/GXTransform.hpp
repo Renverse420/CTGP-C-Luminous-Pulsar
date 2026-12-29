@@ -11,6 +11,7 @@ void SetProjectionv(const float* ptr); //80173080
 void GetProjectionv(float* p); //801730cc
 void SetViewport(float xOrigin, float yOrigin, float width, float height, float near, float far); //801733b4
 void SetScissor(u32 left, u32 top, u32 width, u32 height); //80173430
+void GetScissor(u32* left, u32* top, u32* width, u32* height); //80173498
 }//namespace GX
 
 #endif

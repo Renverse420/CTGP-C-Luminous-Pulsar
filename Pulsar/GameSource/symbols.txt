@@ -455,6 +455,8 @@ GXSetViewport = 0x801733b4
 GXSetZScaleOffset = 0x80173400
 GXSetScissor = 0x80173430
 GXGetScissor = 0x80173498
+SetScissor__2GXFUiUiUiUi = 0x80173430
+GetScissor__2GXFPUiPUiPUiPUi = 0x80173498
 GXSetScissorBoxOffset = 0x801734e0
 GXSetClipMode = 0x8017351c
 __GXSetMatrixIndex = 0x80173544
@@ -1182,6 +1184,8 @@ __vt__10BaseLayout = 0x808b950c
 Build__10MainLayoutFPCc = 0x805e889c
 GetTextPaneHandlerByName__10MainLayoutCFPCc = 0x805e9028
 Animate__10MainLayoutFv = 0x805e91a8
+Update__10MainLayoutFb = 0x805e91bc
+Draw__10MainLayoutFv = 0x805e9268
 
 #BMGHolder
 __ct__9BMGHolderFv = 0x805f8b34
@@ -2259,6 +2263,7 @@ IsCPU__16KartAIControllerCFv = 0x8072624c
 Update__Q22AI20EnemyRouteControllerFRC16KartAIController = 0x8073b690
 
 #GlobeMgr
+Update__8GlobeMgrFv = 0x80750344
 DisplayMii__8GlobeMgrFv = 0x807509b4
 ResetGlobeMii__8GlobeMgrFv = 0x807509d0
 sInstance__8GlobeMgr = 0x809c2cb8

@@ -161,7 +161,7 @@ public:
     void CreateResourceAcccessor(const char* folderName); //805e86f4 completely identical to layout's
     void Build(const char* lytName); //805e889c
     void Animate(); //805e91a8
-    void Update(lyt::Pane* pane); //805e91bc updates matrix
+    void Update(bool isPicturePane); //805e91bc works out where the panes are on the screen; isPicturePane: the control shows a picture pane of another layout (its rootPane, 0x170)
     void Draw(); //calls all the holders' draw
     Text::PaneHandler* GetTextPaneHandlerByName(const char* paneName) const; //805e9028
     Text::PaneHandler* GetTextPaneHandlerByPane(lyt::Pane* pane) const; //805e90a0 returns 0 if none are tied to the pane
