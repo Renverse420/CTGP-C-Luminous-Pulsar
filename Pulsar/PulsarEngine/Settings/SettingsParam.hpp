@@ -371,7 +371,7 @@ enum OTTSettings {
 enum HUDSoundSettings {
     SETTINGHUDSOUND_RADIO_GAP = 0, //Live Gap: LiveGap (UI/CtrlRaceBase/LiveGap.cpp)
     SETTINGHUDSOUND_RADIO_DRIFTMETER = 1, //Drift Meter: OnOff (UI/CtrlRaceBase/DriftMeter.cpp)
-    SETTINGHUDSOUND_RADIO_WIDEHUD = 2, //Wide HUD: WideHUD (UI/CtrlRaceBase/WideHUD.cpp), only the native version has a screen wider than 16:9
+    SETTINGHUDSOUND_RADIO_WIDEHUD = 2, //HUD Position: WideHUD (UI/CtrlRaceBase/WideHUD.cpp), only the native version's picture can be wider or taller than the game's own
     SETTINGHUDSOUND_RADIO_HOLDRESTART = 3, //Hold to Restart: OnOff (Race/HoldRestart.cpp)
     SETTINGHUDSOUND_RADIO_PAL60 = 4, //60 Hz: OnOff, for a PAL console set to 50 Hz (IO/PAL60.cpp)
     SETTINGHUDSOUND_SCROLL_MUSIC = 0 + Settings::Params::maxRadioCount, //Music Volume, 0 to 10 (Sound/Volume.cpp)

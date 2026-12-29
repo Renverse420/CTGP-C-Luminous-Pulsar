@@ -77,7 +77,7 @@ bool Params::IsRadioHidden(u32 page, u32 row) {
     return page == SETTINGSTYPE_MENU || page == SETTINGSTYPE_OTT
         || (page == SETTINGSTYPE_RACE && (row == SETTINGRACE_RADIO_OLDSOM || row == SETTINGRACE_RADIO_OLDBRSTM || row == SETTINGRACE_RADIO_OLDDISABLEMUSIC))
         || (page == SETTINGSTYPE_MENU2 && row == SETTINGMENU2_RADIO_OLDBRSAR)
-        || (page == SETTINGSTYPE_HUDSOUND && (row == SETTINGHUDSOUND_RADIO_WIDEHUD && UI::GetScreenWidthFactor() <= 1.0f //only where they do something
+        || (page == SETTINGSTYPE_HUDSOUND && (row == SETTINGHUDSOUND_RADIO_WIDEHUD && UI::GetScreenWidthFactor() <= 1.0f && UI::GetScreenHeightFactor() <= 1.0f //only where they do something
             || row == SETTINGHUDSOUND_RADIO_PAL60 && !IsPAL50Console()));
 }
 

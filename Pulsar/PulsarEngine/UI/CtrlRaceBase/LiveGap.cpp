@@ -9,6 +9,7 @@
 #include <PulsarSystem.hpp>
 #include <Settings/Settings.hpp>
 #include <UI/CtrlRaceBase/CustomCtrlRaceBase.hpp>
+#include <UI/CtrlRaceBase/WideHUD.hpp>
 #include <UI/UI.hpp>
 
 /*Live Gap (2026-12-27), a setting: the time to the ghost during a whole time trial, not only at the end of a lap, and in races the time to the racer ahead
@@ -158,7 +159,8 @@ public:
         if(this->isGhosts) {
             const bool isAtTop = SP::IsGhostMessageUp();
             const float x = isAtTop ? -78.0f : this->bottom.x;
-            const float y = isAtTop ? 200.0f : this->bottom.y;
+            float y = isAtTop ? 200.0f : this->bottom.y;
+            y += GetHUDShiftY(y);
             Vec3& place = this->positionAndscale[0].position;
             if(place.x != x || place.y != y) {
                 place.x = x;

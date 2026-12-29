@@ -8,10 +8,12 @@
 #include <Settings/Settings.hpp>
 #include <UI/CtrlRaceBase/WideHUD.hpp>
 
-/*Wide Screen HUD (2026-12-27), a setting. The native version (WiiCompiled) shows more of the race on a screen wider than 16:9: it makes the game's own two
-screen sizes (EGG::Screen's, 4:3 and 16:9) wider. What the game places by fixed numbers stays in the 16:9 middle then: the race HUD, whose parts at the sides
-this moves out to the screen's edges, the black curtain of a respawn and of the race's start, and the names over the racers, which go away at the 16:9 edges.
-On a console and in Dolphin the sizes are always the game's, and nothing here does anything*/
+/*HUD Position (2026-12-27), a setting. The native version (WiiCompiled) shows more of the race on a screen that isn't 16:9. On a wider one it makes the game's own
+two screen sizes (EGG::Screen's, 4:3 and 16:9) wider; on a taller one, such as 16:10 and a MacBook's (2026-12-29), it draws everything smaller from top to bottom
+(EGG::Screen's global scale), so there is more above and below. What the game places by fixed numbers stays in the 16:9 middle then: the race HUD, whose parts at
+the sides or at the top and bottom this moves out to the screen's edges, the black curtain of a respawn and of the race's start, and the names over the racers,
+which go away at the 16:9 edges on the left and right.
+On a console and in Dolphin the sizes and the scale are always the game's, and nothing here does anything*/
 namespace Pulsar {
 namespace UI {
 
@@ -22,6 +24,8 @@ struct EggScreenSize { //EGG::Screen's 4:3 one, then the 16:9 one
     float scaleY;
 };
 extern "C" const EggScreenSize eggScreenSizes[2];
+extern "C" const float eggScreenGlobalScale[2]; //x and y, 1 each; the native version writes y
+static const float halfScreenHeight = 228.0f;
 
 static bool IsWide() { return SystemManager::sInstance->isWideScreen == 1; }
 
@@ -30,42 +34,52 @@ float GetScreenWidthFactor() {
     return factor > 1.0f ? factor : 1.0f;
 }
 
-//A part's own place, as its layout has it, from the first time it is moved: the race HUD is set up twice, and the player can make the window wider at any time
+float GetScreenHeightFactor() { return eggScreenGlobalScale[1] > 1.0f ? eggScreenGlobalScale[1] : 1.0f; }
+
+//A part's own place, as its layout has it, from the first time it is moved: the race HUD is set up twice, and the player can change the window's shape at any time
 struct Place {
     UIControl* control;
     float x;
+    float y;
+    bool isWithKart; //the drift meter: up and down it stays with its player's kart
 };
 static const u32 maxPlaceCount = 64; //the 4 player HUD has 34 parts
 static Place places[maxPlaceCount];
 static u32 placeCount = 0;
-static float placedFactor = 1.0f;
+static float placedWidthFactor = 1.0f;
+static float placedHeightFactor = 1.0f;
 static float nameEdge = 416.0f; //how far from the middle a name is still shown
 
 static void ResetPlaces() {
     placeCount = 0;
-    placedFactor = 1.0f;
+    placedWidthFactor = 1.0f;
+    placedHeightFactor = 1.0f;
 }
 static RaceLoadHook resetPlacesHook(ResetPlaces);
 
-//how far a part at x goes out: what is at the sides as far as the screen's edge does, what is in the middle not at all. With 3 or 4 players a part can be
-//in the middle of a quarter (GO, the drift meter), which goes out half as far
-static float GetShift(float x, float factor, bool isQuarters) {
-    const float halfWidth = IsWide() ? 416.0f : 304.0f;
-    const float edgeShift = halfWidth * (factor - 1.0f);
-    const float place = (x < 0.0f ? -x : x) / halfWidth; //1: the edge of the 16:9 or 4:3 screen
+//how far a part at x or y goes out: what is near an edge as far as the screen's edge does, what is in the middle not at all. Where the screen is split that way,
+//a part can be in the middle of a player's own picture (GO, the drift meter), which goes out half as far
+static float GetShift(float at, float halfSize, float factor, bool isSplit) {
+    const float edgeShift = halfSize * (factor - 1.0f);
+    const float place = (at < 0.0f ? -at : at) / halfSize; //1: the edge of the 16:9 or 4:3 screen
     float shift = 0.0f;
-    if(place > 0.37f && place < 1.5f) shift = isQuarters && place < 0.67f ? edgeShift / 2.0f : edgeShift; //1.5 and more: kept off the screen
-    return x < 0.0f ? -shift : shift;
+    if(place > 0.37f && place < 1.5f) shift = isSplit && place < 0.67f ? edgeShift / 2.0f : edgeShift; //1.5 and more: kept off the screen
+    return at < 0.0f ? -shift : shift;
 }
+
+static bool IsAtEdges() { return Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HUDSOUND, SETTINGHUDSOUND_RADIO_WIDEHUD) == WIDEHUD_EDGES; }
+
+float GetHUDShiftY(float y) { return IsAtEdges() ? GetShift(y, halfScreenHeight, GetScreenHeightFactor(), false) : 0.0f; }
 
 static void PlaceWideHUD() {
     const float screenFactor = GetScreenWidthFactor();
     const Section* section = SectionMgr::sInstance->curSection;
     nameEdge = section->pointerTranslationBoxSize.x * screenFactor;
-    const bool isAtEdges = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HUDSOUND, SETTINGHUDSOUND_RADIO_WIDEHUD) == WIDEHUD_EDGES;
-    const float factor = isAtEdges ? screenFactor : 1.0f;
+    const bool isAtEdges = IsAtEdges();
+    const float widthFactor = isAtEdges ? screenFactor : 1.0f;
+    const float heightFactor = isAtEdges ? GetScreenHeightFactor() : 1.0f;
     const Pages::RaceHUD* page = Pages::RaceHUD::sInstance;
-    if(factor == placedFactor || page == nullptr) return;
+    if((widthFactor == placedWidthFactor && heightFactor == placedHeightFactor) || page == nullptr) return;
     if(placeCount == 0) {
         const ControlGroup& group = page->controlGroup;
         for(u32 i = 0; i < group.controlCount && placeCount < maxPlaceCount; ++i) {
@@ -73,18 +87,29 @@ static void PlaceWideHUD() {
             if(control == nullptr) continue;
             const char* name = control->GetClassName();
             if(strcmp(name, "CtrlRaceNameBalloon") == 0 || strcmp(name, "CtrlRaceItemBalloon") == 0) continue; //with the karts
-            places[placeCount].control = control;
-            places[placeCount].x = control->positionAndscale[0].position.x;
+            Place& place = places[placeCount];
+            place.control = control;
+            place.x = control->positionAndscale[0].position.x;
+            place.y = control->positionAndscale[0].position.y;
+            place.isWithKart = strcmp(name, "CtrlRaceBase") == 0 && strcmp(static_cast<LayoutUIControl*>(control)->layout.lytName, "PULDriftMeter") == 0;
             ++placeCount;
         }
     }
-    const bool isQuarters = Racedata::sInstance->racesScenario.localPlayerCount > 2;
+    const u32 localPlayerCount = Racedata::sInstance->racesScenario.localPlayerCount; //2: one above the other
     for(u32 i = 0; i < placeCount; ++i) {
         const Place& place = places[i];
-        place.control->positionAndscale[0].position.x = place.x + GetShift(place.x, factor, isQuarters);
+        float shiftY = GetShift(place.y, halfScreenHeight, heightFactor, localPlayerCount > 1);
+        if(place.isWithKart) { //the middle of each picture goes out half as far as the edges, and the kart with it
+            const float middleShift = halfScreenHeight * (heightFactor - 1.0f) / 2.0f;
+            shiftY = localPlayerCount < 2 ? 0.0f : place.y > -halfScreenHeight / 2.0f ? middleShift : -middleShift;
+        }
+        Vec3& position = place.control->positionAndscale[0].position;
+        position.x = place.x + GetShift(place.x, IsWide() ? 416.0f : 304.0f, widthFactor, localPlayerCount > 2);
+        position.y = place.y + shiftY;
         place.control->CalcPositions();
     }
-    placedFactor = factor;
+    placedWidthFactor = widthFactor;
+    placedHeightFactor = heightFactor;
 }
 static RaceFrameHook placeWideHUDHook(PlaceWideHUD);
 
@@ -104,10 +129,13 @@ kmCall(0x807f1b28, GetNameEdge);
 //Pages::Wipe::OnInit, for each player's curtain
 static void LoadCurtain(ControlLoader* loader, const char* folder, const char* ctr, const char* variant, const char** anims) {
     loader->Load(folder, ctr, variant, anims);
-    const float factor = GetScreenWidthFactor();
+    const float widthFactor = GetScreenWidthFactor();
+    const float heightFactor = GetScreenHeightFactor();
     PositionAndScale& place = loader->layoutUIControl->positionAndscale[0];
-    place.position.x *= factor;
-    place.scale.x *= factor;
+    place.position.x *= widthFactor;
+    place.scale.x *= widthFactor;
+    place.position.y *= heightFactor;
+    place.scale.z *= heightFactor;
     loader->layoutUIControl->CalcPositions();
 }
 kmCall(0x806521b8, LoadCurtain);

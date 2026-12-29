@@ -3122,6 +3122,7 @@ Create__Q23EGG7ExpHeapFPviUs = 0x80226a1c
 AXSetMasterVolume = 0x80126608
 SetVolume__Q34nw4r3snd11SoundPlayerFf = 0x800a35e0
 eggScreenSizes = 0x802a3ee8
+eggScreenGlobalScale = 0x80386f20
 SCGetEuRgb60Mode = 0x801b1cac
 VIGetTvFormat = 0x801bacd8
 Load__19CtrlRaceNameBalloonFUcUcP12RaceBalloons = 0x807efd18

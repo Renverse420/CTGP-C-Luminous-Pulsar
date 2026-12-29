@@ -5,8 +5,13 @@
 namespace Pulsar {
 namespace UI {
 
-//how much wider the picture is than the game's own: 1 on a console and in Dolphin, more in the native version (WiiCompiled) on a screen wider than 16:9
+//how much wider or taller the picture is than the game's own: 1 on a console and in Dolphin. In the native version (WiiCompiled) one of them is more on a
+//screen that isn't 16:9
 float GetScreenWidthFactor();
+float GetScreenHeightFactor();
+
+//how far a part of the race HUD of one player goes up or down from the place its layout gives it
+float GetHUDShiftY(float y);
 
 }//namespace UI
 }//namespace Pulsar
