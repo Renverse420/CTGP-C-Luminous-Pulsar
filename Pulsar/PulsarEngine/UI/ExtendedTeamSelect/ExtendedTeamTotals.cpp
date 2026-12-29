@@ -168,7 +168,11 @@ static void GetRowPlace(const RowLayout& layout, RowPlace& place) {
     const float shiftY = GetHUDShiftY(y);
     x += shiftX;
     float maxRowWidth = isWide ? 320.0f : 240.0f; //the timer's width and a little more on each side
-    const float rightEdge = x + maxRowWidth / 2.0f;
+    float rightEdge = x + maxRowWidth / 2.0f;
+    if(shiftX != 0.0f) { //the timer goes closer to the edge than a wide row has room for
+        const float screenEdge = (isWide ? 416.0f : 304.0f) * GetScreenWidthFactor() - 16.0f;
+        if(rightEdge > screenEdge) rightEdge = screenEdge;
+    }
     //6 teams and more (the user, seeing them: "can you increase the texture sizes for 6 teams and up"): with one player the row may go on
     //to the left of the timer, its right end where a timer-wide row's is
     if(localPlayers <= 1 && layout.count >= 6) maxRowWidth = isWide ? 520.0f : 400.0f;

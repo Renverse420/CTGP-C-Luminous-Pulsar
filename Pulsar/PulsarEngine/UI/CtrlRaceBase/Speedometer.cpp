@@ -26,6 +26,8 @@ static u8 GetSpeedoSetting() {
 bool IsSPSpeedometerShown() {
     return GetSpeedoCount() == 1 && GetSpeedoSetting() == RACESETTING_SOM_SP;
 }
+bool IsClassicLeftSpeedometerShown() { return GetSpeedoCount() == 1 && GetSpeedoSetting() == RACESETTING_SOM_CLASSIC_LEFT; }
+bool IsPulsarLeftSpeedometerShown() { return GetSpeedoCount() == 1 && GetSpeedoSetting() == RACESETTING_SOM_LEFT; }
 u32 CtrlRaceSpeedo::Count() {
     const u32 count = GetSpeedoCount();
     return count == 1 && GetSpeedoSetting() == RACESETTING_SOM_KAZUKI ? 0 : count; //Kazuki's is CtrlRaceSpeedoKazuki (end of this file)

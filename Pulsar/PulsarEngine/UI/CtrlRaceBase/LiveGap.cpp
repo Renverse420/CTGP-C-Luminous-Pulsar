@@ -160,7 +160,7 @@ public:
             const bool isAtTop = SP::IsGhostMessageUp();
             const float x = isAtTop ? -78.0f : this->bottom.x;
             float y = isAtTop ? 200.0f : this->bottom.y;
-            y += GetHUDShiftY(y);
+            y += GetHUDShiftY(y, HUDPART_LIVE_GAP);
             Vec3& place = this->positionAndscale[0].position;
             if(place.x != x || place.y != y) {
                 place.x = x;
