@@ -4,7 +4,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
-| ![Luminous Redux](docs/images/main-menu-luminous-3.jpg) | ![CTGP Classic](docs/images/classic-license.jpg) |
+| ![Luminous Redux](docs/images/main-menu-luminous-3.jpg) | ![CTGP Classic](docs/images/classic-license-2.jpg) |
 
 - (AI) = made with AI
 - (Renverse) = made by Renverse
@@ -88,14 +88,18 @@ CTGP Revolution Classic and Luminous Redux
 
 - The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
 - Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar. (AI)
-- Check for Updates button on the license page, which also shows your beta and track update. (AI)
-- Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. (AI)
+- Check for Updates on the license page, which also shows your beta. (AI)
+- Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. The Track Updates button lists the track updates alone. (AI)
 - Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new beta. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks. (AI)
 - Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, updates itself, and the tracks of an earlier update can come back. (AI)
 
 | What changed in each beta you missed | The download |
 | :---: | :---: |
 | ![What changed in each beta you missed](docs/images/update-message-2.jpg) | ![The download](docs/images/update-download-2.jpg) |
+
+| Every track update in one list |
+| :---: |
+| ![Every track update in one list](docs/images/track-updates-list.jpg) |
 
 | A track update in the game (a made-up one) | The Track Tool | One of its tracks |
 | :---: | :---: | :---: |
@@ -188,6 +192,7 @@ CTGP Revolution Classic and Luminous Redux
 - Music Volume and Volume, from 0 to 10. (AI, inspired by mkw-sp)
 - 60 Hz, for PAL consoles that are set to 50 Hz. (AI)
 - Cup select with 5 columns. (AI)
+- License page: all four licenses at a glance, each with its friend code (if it has one), VR, BR and your trophies. Beside them are wide buttons for Settings, Changelog, Check for Updates and Track Updates. (AI)
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
 - Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
 - Korean discs work, along with PAL, NTSC-U and NTSC-J. (AI)
@@ -198,7 +203,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Cup Organizer | License page |
 | :---: | :---: |
-| ![Cup Organizer](docs/images/cup-organizer-page-2.jpg) | ![License page](docs/images/luminous-license-2.jpg) |
+| ![Cup Organizer](docs/images/cup-organizer-page-2.jpg) | ![License page](docs/images/luminous-license-3.jpg) |
 
 | Cup select in Luminous Redux | Cup select in CTGP Classic |
 | :---: | :---: |
