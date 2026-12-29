@@ -42,9 +42,10 @@ struct Place {
     UIControl* control;
     float x;
     float y;
+    float shownX; //where it is seen, which says how it goes out: its own place, but for Classic Left (its layout has it on the right, and the speedometer mirrors what is
+    float shownY; //in it) and the times to the ghosts (controls of their own in one that is at 0, 0)
     HUDPart part;
     bool isWithKart; //the drift meter: up and down it stays with its player's kart
-    bool isMirrored; //Classic Left: its layout has it on the right, and the speedometer mirrors what is in it
 };
 static const u32 maxPlaceCount = 64; //the 4 player HUD has 34 parts
 static Place places[maxPlaceCount];
@@ -77,10 +78,12 @@ static const float closers[HUDPART_COUNT][HUDEDGE_COUNT] = {
     { 0.0f, 0.0f, 0.0f }, //close to the bottom already
     { 32.0f, 0.0f, 8.0f },
     { 20.0f, 14.0f, 8.0f }, //leaves 39 at the side
+    { 16.0f, 14.0f, 8.0f }, //with three digits its blue number ends 22 from the side
     { 20.0f, 14.0f, 8.0f }, //its number is centered over km/h: 54 with 5 characters, less with 7
     { 0.0f, 0.0f, 0.0f }, //in the corner already
     { 0.0f, 14.0f, 8.0f },
-    { 32.0f, 14.0f, 0.0f }
+    { 32.0f, 14.0f, 0.0f },
+    { 0.0f, 14.0f, 0.0f } //its middle stays over the speedometer's
 };
 static const float closers2P[HUDEDGE_COUNT] = { 22.0f, 14.0f, 6.0f }; //at most
 
@@ -124,10 +127,12 @@ u32 GetHUDShiftCount() { return shiftCount; }
 //by its class and its layout
 static HUDPart FindHUDPart(const UIControl& control, const char* className, const char* layoutName, const Pages::RaceHUD& page) {
     if(strncmp(className, "CtrlRace2DMap", 13) == 0) return HUDPART_MAP;
+    const bool isInput = strncmp(layoutName, "PULInputViewer", 14) == 0;
+    if(isInput) return IsPulsarLeftSpeedometerShown() ? HUDPART_INPUT_OVER_SPEEDO : HUDPART_INPUT;
     if(strcmp(className, "CtrlRaceRankNum") == 0) return IsPulsarLeftSpeedometerShown() ? HUDPART_RANK_OVER_SPEEDO : HUDPART_GAME;
+    if(strcmp(className, "CtrlRaceBattleTotalPoint") == 0) return HUDPART_BATTLE_TOTAL;
     if(strcmp(layoutName, "live_message") == 0) return HUDPART_MESSAGE;
-    if(strcmp(layoutName, "digital_font_number") == 0) return control.positionAndscale[0].position.x <= 0.0f ? HUDPART_LIVE_GAP : HUDPART_GAME; //at the right: the time to a ghost
-    if(strncmp(layoutName, "PULInputViewer", 14) == 0) return HUDPART_INPUT;
+    if(strcmp(layoutName, "digital_font_number") == 0) return HUDPART_LIVE_GAP;
     if(strcmp(layoutName, "speedometer_layout") == 0) return HUDPART_SPEEDO_KAZUKI;
     if(strcmp(layoutName, "PULSpeedo2") == 0 || strcmp(layoutName, "PULSpeedo4") == 0) return HUDPART_SPEEDO_PULSAR;
     if(strcmp(layoutName, "PULSpeedo") == 0) {
@@ -164,20 +169,26 @@ static void PlaceWideHUD() {
             const char* layoutName = strncmp(name, "CtrlRace", 8) == 0 ? static_cast<LayoutUIControl*>(control)->layout.lytName : ""; //only these are sure to have one
             place.part = FindHUDPart(*control, name, layoutName, *page);
             place.isWithKart = strcmp(layoutName, "PULDriftMeter") == 0;
-            place.isMirrored = strcmp(layoutName, "PULSpeedo") == 0 && IsClassicLeftSpeedometerShown();
+            place.shownX = strcmp(layoutName, "PULSpeedo") == 0 && IsClassicLeftSpeedometerShown() ? -place.x : place.x;
+            place.shownY = place.y;
+            if(strcmp(name, "MultiGhostDiff") == 0 && control->childrenGroup.controlCount != 0 && control->childrenGroup.controlArray[0] != nullptr) {
+                const Vec3& first = control->childrenGroup.controlArray[0]->positionAndscale[0].position;
+                place.shownX = first.x;
+                place.shownY = first.y;
+            }
             ++placeCount;
         }
     }
     const u32 localPlayerCount = Racedata::sInstance->racesScenario.localPlayerCount;
     for(u32 i = 0; i < placeCount; ++i) {
         const Place& place = places[i];
-        float shiftY = GetHUDShiftY(place.y, place.part);
+        float shiftY = GetHUDShiftY(place.shownY, place.part);
         if(place.isWithKart) { //the middle of each picture goes out half as far as the edges, and the kart with it
             const float middleShift = halfScreenHeight * (heightFactor - 1.0f) / 2.0f;
             shiftY = localPlayerCount < 2 ? 0.0f : place.y > -halfScreenHeight / 2.0f ? middleShift : -middleShift;
         }
         Vec3& position = place.control->positionAndscale[0].position;
-        position.x = place.x + GetHUDShiftX(place.isMirrored ? -place.x : place.x, place.part);
+        position.x = place.x + GetHUDShiftX(place.shownX, place.part);
         position.y = place.y + shiftY;
         place.control->CalcPositions();
     }

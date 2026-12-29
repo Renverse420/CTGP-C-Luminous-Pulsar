@@ -19,6 +19,7 @@ class MultiGhostDiff : public UIControl {
 public:
     MultiGhostDiff();
     ~MultiGhostDiff() override { delete(diffTimes); }
+    const char* GetClassName() const override { return "MultiGhostDiff"; } //for UI/CtrlRaceBase/WideHUD.cpp
     static u32 Count();
     static void Create(Page& page, u32 index, u32 count);
     //void Init() override;

@@ -19,10 +19,12 @@ enum HUDPart {
     HUDPART_MESSAGE, //a line of text at the bottom
     HUDPART_LIVE_GAP, //Live Gap, a replay's speed
     HUDPART_INPUT, //the input display
+    HUDPART_BATTLE_TOTAL, //the red and the blue team's points
     HUDPART_SPEEDO_CLASSIC,
     HUDPART_SPEEDO_PULSAR, //Pulsar Left and Right
     HUDPART_SPEEDO_KAZUKI,
     HUDPART_RANK_OVER_SPEEDO, //the race position with Pulsar Left under it
+    HUDPART_INPUT_OVER_SPEEDO, //the input display with Pulsar Left under it
     HUDPART_COUNT
 };
 //for the parts of the race HUD that place themselves: how far one goes out from the place it would have on a 16:9 screen
