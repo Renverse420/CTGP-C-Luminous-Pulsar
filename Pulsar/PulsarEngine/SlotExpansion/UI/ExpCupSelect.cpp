@@ -25,6 +25,8 @@
 namespace Pulsar {
 namespace UI {
 
+//With more players the hints stay beside the cups, where their lines would run under the left arrow: a little smaller. 4:3 has no room for them there
+static const float hintScaleMulti = 0.8f;
 static const float ctOrderHintWidth = 370.0f; //the CT order hint's text box (the layout's is 250): see CreateControl
 
 ExpCupSelect::ExpCupSelect() {
@@ -122,9 +124,12 @@ void ExpCupSelect::PlaceCTOrderHint() {
         place.position.x = x;
         place.position.y = y;
         this->ctOrderHint.CalcPositions();
-        PositionAndScale& finderPlace = this->finderHint.positionAndscale[0];
+    }
+    PositionAndScale& finderPlace = this->finderHint.positionAndscale[0];
+    const float finderY = y - 29.0f * place.scale.x;
+    if (finderPlace.position.x != x || finderPlace.position.y != finderY) {
         finderPlace.position.x = x;
-        finderPlace.position.y = y - 29.0f * place.scale.x;
+        finderPlace.position.y = finderY;
         this->finderHint.CalcPositions();
     }
 }
@@ -360,6 +365,10 @@ UIControl* ExpCupSelect::CreateControl(u32 controlId) {
         place.position.y -= 42.0f * place.scale.x; //about a line of its text at the variant's scale (0.6 in 4:3, 0.7 in 16:9)
         this->ctOrderHintRandomX = place.position.x;
         this->ctOrderHintRandomY = place.position.y;
+        if (SectionMgr::sInstance->sectionParams->localPlayerCount > 1) {
+            place.scale.x *= hintScaleMulti;
+            place.scale.z *= hintScaleMulti;
+        }
         this->ctOrderHint.CalcPositions();
         this->ctOrderHint.isHidden = true; //AfterControlUpdate shows it, with the text for the controller, and places it
         return &this->ctOrderHint;
@@ -374,6 +383,11 @@ UIControl* ExpCupSelect::CreateControl(u32 controlId) {
             if (pane != nullptr) pane->size.x = ctOrderHintWidth;
         }
         this->finderHint.SetMessage(BMG_FINDER_HINT);
+        if (SectionMgr::sInstance->sectionParams->localPlayerCount > 1) {
+            PositionAndScale& place = this->finderHint.positionAndscale[0]; //PlaceCTOrderHint places it under the other one
+            place.scale.x *= hintScaleMulti;
+            place.scale.z *= hintScaleMulti;
+        }
         this->finderHint.isHidden = true;
         return &this->finderHint;
     }
@@ -499,7 +513,7 @@ void ExpCupSelect::AfterControlUpdate() {
     //The CT order popup's hint, with CTs (not in battles): L+R, or - for a Wii Remote, which has no L and R
     const Input::RealControllerHolder* controller = GetMenuController();
     const bool hasCTs = cupsConfig->GetCtsTrackCount() != 0;
-    this->ctOrderHint.isHidden = !hasCTs || controller == nullptr;
+    this->ctOrderHint.isHidden = !hasCTs || controller == nullptr || (this->extraControlNumber > 1 && SystemManager::sInstance->isWideScreen != 1);
     if (!this->ctOrderHint.isHidden) {
         this->PlaceCTOrderHint();
         const u32 hintBmg = HasLAndR(*controller) ? BMG_CT_ORDER_HINT : BMG_CT_ORDER_HINT_WIIMOTE;
