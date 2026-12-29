@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-12-29: Luminous Redux Beta 166, CTGP Classic v5 Beta 54
+
+### Menus (Luminous Redux)
+- **A new look** for the menus, the title, the globe and the boot screen: moonlit mountains, dark glass and glowing lines, as in the PC launcher and the Wii Menu channel. The multiplayer menus, which were the game's own until now, have it too. CTGP Classic keeps its look.
+- **HUD Colors**: the glowing lines along the bands and around windows, boxes and buttons take your colors, light included, and slowly change between them (`UI/UIColor.cpp`). With HUD Colors off, or both on White, they are blue.
+- With a `Title.szs` or `Title_<language>.szs` of your own (My Stuff), the title and the main menu show your file and Nintendo's other one, no longer the pack's.
+- The Wii launcher has the new look (0.15.0, in [its own repo](https://github.com/Renverse420/Luminous-and-Classic-Wii-Launcher)).
+
+### PC and Mac version (WiiCompiled)
+- **HUD Position** on Edges now also goes for the menus' bands and corners and for the end of a time trial (`UI/MenuEdges.cpp`). The title, the menus' backgrounds and the sky behind the globe fill the screen with either setting.
+- The race HUD goes closer to the edges than before with one and two players (`UI/CtrlRaceBase/WideHUD.cpp`).
+
+### Fixes
+- PC and Mac version, on a screen wider than 16:9: the Classic Left speedometer stood in the middle.
+- Luminous Redux, cup select with two to four players: the two hint lines ran under the left arrow. In 4:3 they are left out there.
+
+### Known
+- PC and Mac version, on Edges: in a time trial against a ghost, the time to the ghost at each lap stays at its 16:9 place. In a battle of red against blue, the third digit of blue's points is partly off the screen.
+- With a disc image whose `Title_<language>.szs` isn't Nintendo's: in Luminous Redux the title and the main menu have Nintendo's look, in CTGP Classic Nintendo's logo is drawn over the pack's title picture.
+- CTGP Classic: with two to four players, the cup select's hint lines still run under the left arrow.
+
+### Builds of your own
+- The look is pack assets, not in this repo: `LumMenus.pul`, which has a new archive in it (MenuMulti), and `UIAssets.szs`. With other menu files the code leaves the lines alone and colors the bands as before.
+
+### Tests
+- In Dolphin, a walk through the menus with pictures: Luminous Redux on all four discs, not every page on each. With a 21:9 screen and a MacBook's shape made up, both packs on the Japanese disc.
+- In those two shapes, the race HUD of both packs with every speedometer, with one to four players and in battles, though not in every combination.
+- Luminous Redux with Nintendo's title, single player and multiplayer files made a little longer, so that the pack takes them for a player's own: on the European disc, the title files on the Japanese and the American one too.
+- The finished files of both packs: the start on all four discs into the title demo's races. Test builds of the same source: a room of two on a local server, with votes and two whole races in Luminous Redux, three in CTGP Classic.
+- The PC version of both packs on the European disc, in windows of both shapes, into a race. After that the distances from the top and of the map with two players were changed once more; those were only looked at in Dolphin.
+- Both packs logged in to Retro WFC before the announcement. After it, eight emulated consoles took the new betas from the real server.
+- Not tested on a console or a Mac.
+
 ## 2026-12-29: Luminous Redux Beta 165, CTGP Classic v5 Beta 53
 
 ### PC and Mac version (WiiCompiled)
