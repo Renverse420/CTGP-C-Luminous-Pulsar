@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-29: Luminous Redux Beta 167, CTGP Classic v5 Beta 55
+
+### Battles and team races
+- Extended Teams battles: a **blue shell** goes after the opponent with the most points. Until now it flew at the player who had thrown it. Red shells no longer go for teammates, and bombs no longer go off near them.
+- The game's own teams: in races, Bloopers, POW Blocks and lightning no longer hit teammates, in battles POW Blocks and lightning. Bananas and shells have their team rings again. The hits were broken since Beta 137, the rings since Beta 145 (CTGP Classic: both since v5 Beta 37).
+- No team rings around items in Extended Teams races or in races without teams. They could show up now and then on the American, Japanese and Korean discs. In Extended Teams races items hit teammates, as before.
+
+### Menus (Luminous Redux)
+- **Main menu**: Retro WFC's box is wide enough for its two buttons.
+- **HUD Colors**: the borders of buttons, options and value boxes take HUD Color (Top) alone. The outlines of boxes and windows go between it and the mix of both colors (`UI/UIColor.cpp`).
+- On a Wii or Wii U, the main menu's last button opens the **Luminous Launcher**, in place of the Homebrew Channel: its channel if it is installed, otherwise the launcher from the SD card, and with neither the Homebrew Channel as before (`UI/LauncherButton.cpp`).
+
+### Fixes
+- PC and Mac version, HUD Position on Edges: the time to a ghost at each lap stayed at its 16:9 place, the input display wasn't centered over the Pulsar Left speedometer, and in battles of red against blue the third digit of blue's points was partly off the screen.
+- With some changed disc images, Luminous Redux showed Nintendo's title, license page and main menu, and CTGP Classic had Nintendo's logo over its title picture.
+
+### Known
+- In a room, somebody with an older beta sees an Extended Teams battle's blue shell go another way than the others, and in the game's own team races is still hit by teammates' Bloopers, POW Blocks and lightning.
+- CTGP Classic: with a `Title_<language>.szs` of your own (My Stuff), its logo is drawn over the pack's title picture.
+- CTGP Classic: with two to four players, the cup select's hint lines still run under the left arrow.
+
+### Builds of your own
+- Pack assets, not in this repo: `LumMenus.pul` (the wider box) and `RaceAssets.szs` (the button's texts 0x7de, 0x7ea and 0x2e2f). Without them the box still says Homebrew Channel and its button is empty; it works all the same.
+
+### Tests
+- In Dolphin, test builds of both packs on all four discs, with made-up points: Team VS with and without Extended Teams, VS and an Extended Teams battle. Every blue shell's target, every pair of players and the rings were right. In the same test, Beta 166 had every blue shell of an Extended Teams battle go for its thrower, and no rings in the game's own Team VS.
+- A blue shell really thrown in an Extended Teams battle, both packs on the Japanese disc, and Luminous Redux in a room of two on a local server.
+- A Blooper, a POW Block and lightning in a Team VS, both packs on the European disc: no teammate was hit. In Beta 166 all five were. Not tried in battles.
+- With HUD Position on Edges and a 21:9 screen or a MacBook's shape made up, both packs on the European disc: the time to a ghost, the input display over Pulsar Left, and 120 points for both teams.
+- Disc images with a title language archive made longer: both packs on the Japanese disc, Luminous Redux on the Korean one. On the European disc, a `Title_E.szs` in My Stuff is still taken in both packs, a `Title.szs` in Luminous Redux.
+- Luminous Redux: a walk through the menus on the Japanese disc with two HUD colors. The main menu and the HUD Colors page also with both on White, the main menu also with HUD Colors off.
+- The Luminous Launcher button, in test builds that show it in Dolphin: three rounds on each of the four discs. On the Japanese disc also with the launcher's channel installed, deleted and broken, with an unusable launcher on the card, and from a pack that was started without the launcher (there a test build read the launcher from the console's memory, as Dolphin has no Riivolution). The way to the Homebrew Channel is untested: in Dolphin the game ends there.
+- The finished files of both packs: the start on all four discs into the title demo's races, and the PC version on the European disc into a race.
+- Both packs logged in to Retro WFC before the announcement. After it, eight emulated consoles took the new betas from the real server.
+- Not tested on a console or a Mac.
+
 ## 2026-12-29: Luminous Redux Beta 166, CTGP Classic v5 Beta 54
 
 ### Menus (Luminous Redux)
