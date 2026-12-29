@@ -24,6 +24,7 @@ namespace SP {
 bool IsActive(); //a time trial the local player drives (not a replay, not online): the pause menu has the buttons, the hooks run
 bool IsSaveStatesOn(); //the pause menu's Save States & Item Wheel switch: save states and the item wheel (off at each game start)
 void SetSaveStates(bool isOn);
+bool IsGhostMessageUp(); //the race HUD's "Unable to create a ghost.", at the bottom; also while a pause menu hides it
 bool IsRunUsed(); //a state was loaded or the item wheel used in this run: no ghost, record or trophy
 bool SaveState(); //false: not now (not racing, out of bounds or respawning)
 bool LoadState(); //false: no state saved in this race yet, or not now

@@ -146,7 +146,8 @@ static RaceLoadHook resetReplaySpeedHook(ResetReplaySpeed);
 
 namespace UI {
 
-class CtrlRaceReplaySpeed : public CtrlRaceBase { //the speed, while it isn't 1x and for a second after it became that
+//the speed, while it isn't 1x and for a second after it became that: at the bottom, under the kart, as the live gap (where the user marked it)
+class CtrlRaceReplaySpeed : public CtrlRaceBase {
 public:
     static u32 Count() { return IsReplay() && HasRaceControl("PULLiveGap") ? 1 : 0; }
     static void Create(Page& page, u32 index, u32) {
@@ -156,6 +157,10 @@ public:
         TextBoxChars chars(16);
         ControlLoader loader(label);
         loader.Load(UI::raceFolder, "PULLiveGap", "ReplaySpeed", nullptr);
+        if(HasLiveGap()) { //a replay with more than one ghost: beside it
+            label->positionAndscale[0].position.x = 95.0f;
+            label->CalcPositions();
+        }
         label->text = label->layout.GetPaneByName("number");
         label->text->alpha = 255;
         label->text->flag &= ~1;

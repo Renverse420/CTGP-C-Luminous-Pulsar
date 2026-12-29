@@ -49,6 +49,8 @@ static u32 GetLineCount() { //what the race HUD shows of it: nothing, the ghost 
     return 2;
 }
 
+bool HasLiveGap() { return GetLineCount() != 0; }
+
 static void ResetPassages() {
     raceFrame = 0.0f;
     if(passages != nullptr) for(u32 i = 0; i < maxRacers; ++i) passages[i].first = passages[i].last = -1;
@@ -126,6 +128,8 @@ static bool IsPauseMenuUp() { //also while it opens
     return false;
 }
 
+//where it is: in time trials at the bottom, under the kart (where the user marked it), and at the top while the game's "Unable to create a ghost." is down
+//there. In races always at the top: at the bottom the game warns of what comes from behind
 class CtrlRaceLiveGap : public CtrlRaceBase {
 public:
     static u32 Count() {
@@ -150,7 +154,19 @@ public:
             this->text->flag = isShown ? this->text->flag | 1 : this->text->flag & ~1;
             this->isShown = isShown;
         }
-        if(!isShown || ms == this->shownMs) return;
+        if(!isShown) return;
+        if(this->isGhosts) {
+            const bool isAtTop = SP::IsGhostMessageUp();
+            const float x = isAtTop ? -78.0f : this->bottom.x;
+            const float y = isAtTop ? 200.0f : this->bottom.y;
+            Vec3& place = this->positionAndscale[0].position;
+            if(place.x != x || place.y != y) {
+                place.x = x;
+                place.y = y;
+                this->CalcPositions();
+            }
+        }
+        if(ms == this->shownMs) return;
         this->shownMs = ms;
         const bool isBehind = this->isGhosts ? ms > 0 : this->line == 0; //to the ghost, or to the racer ahead: that is what is missing
         const u32 size = ms < 0 ? -ms : ms;
@@ -178,6 +194,7 @@ private:
         TextBoxChars chars(16);
         ControlLoader loader(this);
         loader.Load(UI::raceFolder, "PULLiveGap", this->isGhosts ? "LiveGap_TT" : line == 0 ? "LiveGap_0" : "LiveGap_1", nullptr);
+        this->bottom = this->positionAndscale[0].position;
         this->text = this->layout.GetPaneByName("number");
         this->text->alpha = 255; //the layout has 1: the game's time differences are faded in
         this->text->flag &= ~1;
@@ -196,6 +213,7 @@ private:
     }
 
     nw4r::lyt::Pane* text;
+    Vec3 bottom; //the brctr's place of LiveGap_TT
     s32 shownMs;
     u32 line; //0: to the ghost or the racer ahead, 1: to the one behind
     bool isGhosts;

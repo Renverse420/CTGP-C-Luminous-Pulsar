@@ -211,8 +211,12 @@ static bool IsPauseMenuUp() {
 //Pages::RaceHUD::AfterControlUpdate hides or shows the game's ghost message every frame (shown past 6 minutes, stb r4,0x80(r3)): also
 //shown once a state was loaded or the item wheel used in this run, and hidden while the pause menu is up (SaveStatePause.cpp hides it
 //when the menu opens)
+static bool isGhostMessageUp = false;
+bool IsGhostMessageUp() { return isGhostMessageUp; }
+
 static void SetGhostMessageHidden(LayoutUIControl* message, bool isHidden) {
-    message->isHidden = (isHidden && !IsRunUsed()) || IsPauseMenuUp();
+    isGhostMessageUp = !isHidden || IsRunUsed();
+    message->isHidden = !isGhostMessageUp || IsPauseMenuUp();
 }
 kmCall(0x80857aac, SetGhostMessageHidden);
 

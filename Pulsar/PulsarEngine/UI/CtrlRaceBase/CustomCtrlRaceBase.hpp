@@ -27,6 +27,7 @@ private:
 
 //RaceAssets has game_image/ctrl/<name>.brctr: a player's own RaceAssets, or an older one under a newer code file, may not. The game stops at a control without it
 bool HasRaceControl(const char* name);
+bool HasLiveGap(); //is it in this race's HUD (LiveGap.cpp)
 
 }//namespace UI
 }//namespace Pulsar
