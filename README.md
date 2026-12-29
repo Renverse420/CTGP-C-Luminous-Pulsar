@@ -138,23 +138,22 @@ CTGP Revolution Classic and Luminous Redux
 
 | An expert ghost | A ghost replay at half speed |
 | :---: | :---: |
-| ![An expert ghost](docs/images/expert-ghost.jpg) | ![A ghost replay at half speed](docs/images/replay-speed.jpg) |
+| ![An expert ghost](docs/images/expert-ghost.jpg) | ![A ghost replay at half speed](docs/images/replay-speed-2.jpg) |
 
 ### Offline races
 
 - Restart in the pause menu of VS races and battles, with 1 to 4 players. (AI, inspired by mkw-sp)
-- Photo Mode: nothing but the race on the screen, and a camera you fly with the sticks. Press Z on a GameCube controller (ZR on a Classic Controller, - on a Wii Remote) in the pause menu of a race with one player, or in a ghost replay. (AI)
 
-| Restart in the pause menu of a VS race | Photo Mode |
+| Restart in the pause menu of a VS race | Restart in the pause menu of a battle |
 | :---: | :---: |
-| ![Restart in the pause menu of a VS race](docs/images/vs-restart.jpg) | ![Photo Mode](docs/images/photo-mode.jpg) |
+| ![Restart in the pause menu of a VS race](docs/images/vs-restart-2.jpg) | ![Restart in the pause menu of a battle](docs/images/battle-restart.jpg) |
 
 ### Race HUD
 
 - Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
 - Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack; code: AI)
 - Name Tags: 0 to 12 names of other racers at once, where the game shows 3. Time trials keep the game's, and 0 hides them there too. (Ported from mkw-sp)
-- Live Gap: the time to the racers ahead of you and behind you, or to the first ghost in time trials. For one player, not in battles. (AI)
+- Live Gap: the time to the racers ahead of you and behind you, at the top of the screen. In time trials it is the time to the first ghost, at the bottom. For one player, not in battles. (AI)
 - Drift Meter: how far your mini-turbo is charged. (AI)
 - PC version (WiiCompiled): the race display uses the whole width of a screen wider than 16:9. (AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
@@ -164,9 +163,9 @@ CTGP Revolution Classic and Luminous Redux
 | :---: | :---: | :---: |
 | ![Classic Left](docs/images/speedometer-classic-left.jpg) | ![MKW-SP](docs/images/mkw-sp-speedometer.jpg) | ![Kazuki](docs/images/speedometer-kazuki.jpg) |
 
-| Live Gap and Drift Meter | Name Tags |
-| :---: | :---: |
-| ![Live Gap and Drift Meter](docs/images/live-gap-drift-meter.jpg) | ![Name Tags](docs/images/name-tags.jpg) |
+| Live Gap and Drift Meter in a race | Live Gap and Drift Meter in a time trial | Name Tags |
+| :---: | :---: | :---: |
+| ![Live Gap and Drift Meter in a race](docs/images/live-gap-drift-meter.jpg) | ![Live Gap and Drift Meter in a time trial](docs/images/live-gap-time-trial.jpg) | ![Name Tags](docs/images/name-tags.jpg) |
 
 | HUD Colors: the menus take them too | HUD Colors in a race |
 | :---: | :---: |
