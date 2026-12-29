@@ -155,7 +155,7 @@ CTGP Revolution Classic and Luminous Redux
 - Name Tags: 0 to 12 names of other racers at once, where the game shows 3. Time trials keep the game's, and 0 hides them there too. (Ported from mkw-sp)
 - Live Gap: the time to the racers ahead of you and behind you, at the top of the screen. In time trials it is the time to the first ghost, at the bottom. For one player, not in battles. (AI)
 - Drift Meter: how far your mini-turbo is charged. (AI)
-- PC version (WiiCompiled): the race display uses the whole width of a screen wider than 16:9. (AI)
+- HUD Position, only in the PC and Mac version (WiiCompiled), when the picture isn't 16:9: the race display goes to the screen's edges, on wider screens and on taller ones such as 16:10 or a MacBook's, or stays in the middle. (AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
 - HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. (AI)
 
