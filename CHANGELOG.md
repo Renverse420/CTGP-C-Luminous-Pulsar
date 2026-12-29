@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-29: Luminous Redux Beta 169, CTGP Classic v5 Beta 57
+
+### License page
+- **All four licenses are on the left**, one above the other and of the same size (`Update/LicensePage.cpp`). Each shows its Mii, name, friend code (if it has one), VR, BR and your trophies against the expert ghosts, as "won/all". The pack counts trophies for all licenses together, so this number is the same on each. The cups of 50cc to Mirror are still on the big license behind License Settings.
+- **Settings, Changelog, Check for Updates and Track Updates are wide buttons on the right.** Check for Updates also shows your beta, Track Updates the newest track update that you have.
+- **Track Updates** opens a list of only the track updates (`Update/Changelog.cpp`). Changelog still has betas and track updates together.
+- A license whose Mii is no longer on the console shows the name that the save remembers.
+- PC and Mac version, HUD Position on Edges: on screens wider than 16:9 the licenses go to the left edge and the buttons to the right one (`UI/MenuEdges.cpp`).
+- With a `Title.szs` of your own in My Stuff, the page is as it was in Beta 168. In Luminous Redux, a `Title_E.szs` (or another language's) of your own is enough for that.
+
+### Builds of your own
+- The page needs pack assets, which this repo doesn't have: in `Title.szs`, `button/ctrl/PULLicense.brctr`, `PULLicense43.brctr`, `PULLicenseBtn.brctr` and `PULLicenseBtn43.brctr`, with the layouts, animations and pictures that they name. Without `PULLicense.brctr` the page is as it was.
+- `GameSource/symbols.txt` has one more line, `LoadStoreMii__8MiiGroupFUcPQ23RFL8CreateID`.
+
+### Tests
+- In Dolphin, test builds of both packs that press the buttons by themselves. With four made-up licenses, up to a million VR: the European disc in 16:9 and 4:3, the Japanese and the Korean one in 16:9, the American one in 4:3. On the European disc also the D-pad in every row and diagonally, the Wii Remote's pointer, all four buttons, a new license, an erased one, and `Title.szs` and `Title_E.szs` of a player's own.
+- The finished files of both packs: the start on all four discs. Luminous Redux's title, license page and main menu have about 200 KB more memory free than in Beta 167.
+- The finished files as PC versions, one pack on each disc and both on the European one: a new license made on the new page, then a race.
+- The finished files as PC versions, on the European disc: one login to Retro WFC with each pack.
+- Not tested on a console.
+
 ## 2026-12-29: Luminous Redux Beta 168, CTGP Classic v5 Beta 56
 
 ### Menus
