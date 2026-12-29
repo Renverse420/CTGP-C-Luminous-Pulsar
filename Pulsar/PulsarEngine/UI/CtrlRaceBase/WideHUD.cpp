@@ -48,6 +48,7 @@ static Place places[maxPlaceCount];
 static u32 placeCount = 0;
 static float placedWidthFactor = 1.0f;
 static float placedHeightFactor = 1.0f;
+static u32 shiftCount = 0;
 static float nameEdge = 416.0f; //how far from the middle a name is still shown
 
 static void ResetPlaces() {
@@ -69,7 +70,12 @@ static float GetShift(float at, float halfSize, float factor, bool isSplit) {
 
 static bool IsAtEdges() { return Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HUDSOUND, SETTINGHUDSOUND_RADIO_WIDEHUD) == WIDEHUD_EDGES; }
 
-float GetHUDShiftY(float y) { return IsAtEdges() ? GetShift(y, halfScreenHeight, GetScreenHeightFactor(), false) : 0.0f; }
+//3 and 4 players are also side by side, 2 only one above the other
+float GetHUDShiftX(float x) {
+    return IsAtEdges() ? GetShift(x, IsWide() ? 416.0f : 304.0f, GetScreenWidthFactor(), Racedata::sInstance->racesScenario.localPlayerCount > 2) : 0.0f;
+}
+float GetHUDShiftY(float y) { return IsAtEdges() ? GetShift(y, halfScreenHeight, GetScreenHeightFactor(), Racedata::sInstance->racesScenario.localPlayerCount > 1) : 0.0f; }
+u32 GetHUDShiftCount() { return shiftCount; }
 
 static void PlaceWideHUD() {
     const float screenFactor = GetScreenWidthFactor();
@@ -87,6 +93,7 @@ static void PlaceWideHUD() {
             if(control == nullptr) continue;
             const char* name = control->GetClassName();
             if(strcmp(name, "CtrlRaceNameBalloon") == 0 || strcmp(name, "CtrlRaceItemBalloon") == 0) continue; //with the karts
+            if(strcmp(name, "CtrlRaceTeamTotal") == 0 || strcmp(name, "CtrlRaceTeamDash") == 0) continue; //one row, which places itself (ExtendedTeamTotals.cpp)
             Place& place = places[placeCount];
             place.control = control;
             place.x = control->positionAndscale[0].position.x;
@@ -95,21 +102,22 @@ static void PlaceWideHUD() {
             ++placeCount;
         }
     }
-    const u32 localPlayerCount = Racedata::sInstance->racesScenario.localPlayerCount; //2: one above the other
+    const u32 localPlayerCount = Racedata::sInstance->racesScenario.localPlayerCount;
     for(u32 i = 0; i < placeCount; ++i) {
         const Place& place = places[i];
-        float shiftY = GetShift(place.y, halfScreenHeight, heightFactor, localPlayerCount > 1);
+        float shiftY = GetHUDShiftY(place.y);
         if(place.isWithKart) { //the middle of each picture goes out half as far as the edges, and the kart with it
             const float middleShift = halfScreenHeight * (heightFactor - 1.0f) / 2.0f;
             shiftY = localPlayerCount < 2 ? 0.0f : place.y > -halfScreenHeight / 2.0f ? middleShift : -middleShift;
         }
         Vec3& position = place.control->positionAndscale[0].position;
-        position.x = place.x + GetShift(place.x, IsWide() ? 416.0f : 304.0f, widthFactor, localPlayerCount > 2);
+        position.x = place.x + GetHUDShiftX(place.x);
         position.y = place.y + shiftY;
         place.control->CalcPositions();
     }
     placedWidthFactor = widthFactor;
     placedHeightFactor = heightFactor;
+    ++shiftCount;
 }
 static RaceFrameHook placeWideHUDHook(PlaceWideHUD);
 

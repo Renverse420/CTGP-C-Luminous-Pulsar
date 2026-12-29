@@ -10,6 +10,7 @@
 #include <MarioKartWii/UI/Layout/ControlLoader.hpp>
 #include <MarioKartWii/UI/Text/Text.hpp>
 #include <UI/CtrlRaceBase/CustomCtrlRaceBase.hpp>
+#include <UI/CtrlRaceBase/WideHUD.hpp>
 #include <UI/CtrlRaceBase/Speedometer.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
 
@@ -58,6 +59,7 @@ private:
     u8 slotCount;
     u8 popFrames;
     u32 placedKey; //the row's layout it was placed for (RowLayout::key)
+    u32 placedShift; //and the race HUD's shift on a screen that isn't 16:9 (GetHUDShiftCount)
 };
 
 class CtrlRaceTeamDash : public CtrlRaceBase {
@@ -71,6 +73,7 @@ private:
     u8 gap; //between the slots gap and gap + 1
     u8 slotCount;
     u32 placedKey;
+    u32 placedShift;
 };
 
 static u32 TeamTotalsCount();
@@ -161,6 +164,9 @@ static void GetRowPlace(const RowLayout& layout, RowPlace& place) {
     if(localPlayers == 2) { x = isWide ? 280.0f : 190.0f; y = isWide ? 145.0f : 140.0f; size = isWide ? 1.0f : 0.9f; }
     else if(localPlayers == 3) { x = 0.0f; y = 90.0f; }
     else if(localPlayers >= 4) { x = 0.0f; y = isWide ? 140.0f : 125.0f; size = isWide ? 1.0f : 0.9f; }
+    const float shiftX = GetHUDShiftX(x); //with one player as far as the timer, on a screen that isn't 16:9 (WideHUD.cpp)
+    const float shiftY = GetHUDShiftY(y);
+    x += shiftX;
     float maxRowWidth = isWide ? 320.0f : 240.0f; //the timer's width and a little more on each side
     const float rightEdge = x + maxRowWidth / 2.0f;
     //6 teams and more (the user, seeing them: "can you increase the texture sizes for 6 teams and up"): with one player the row may go on
@@ -184,7 +190,7 @@ static void GetRowPlace(const RowLayout& layout, RowPlace& place) {
     //the MKW-SP speedometer's SPEED is on that line (one player): the row's top right under it, as the game's score goes (its glyphs
     //end 125 above the middle in 16:9, 127.5 in 4:3; the game's score is 25 above and below its middle at its full size)
     if(localPlayers <= 1 && IsSPSpeedometerShown()) y = (isWide ? 122.5f : 121.5f) - 25.0f * size;
-    place.y = y;
+    place.y = y + shiftY;
     place.size = size;
 }
 
@@ -254,6 +260,7 @@ void CtrlRaceTeamTotal::Place(const u32* totals) {
     RowLayout layout;
     GetRowLayout(totals, layout);
     this->placedKey = layout.key;
+    this->placedShift = GetHUDShiftCount();
     if(this->slot >= layout.count) return;
     RowPlace place;
     GetRowPlace(layout, place);
@@ -279,7 +286,7 @@ void CtrlRaceTeamTotal::OnUpdate() {
     GetTotals(totals);
     RowLayout layout;
     GetRowLayout(totals, layout);
-    if(layout.key != this->placedKey) this->Place(totals);
+    if(layout.key != this->placedKey || GetHUDShiftCount() != this->placedShift) this->Place(totals);
     if(totals[this->team] != this->shownTotal) this->Show(totals[this->team]);
     if(this->textPane != nullptr) {
         float growth = 0.0f;
@@ -397,6 +404,7 @@ void CtrlRaceTeamDash::Place(const u32* totals) {
     RowLayout layout;
     GetRowLayout(totals, layout);
     this->placedKey = layout.key;
+    this->placedShift = GetHUDShiftCount();
     if(this->gap + 1u >= layout.count) return;
     RowPlace place;
     GetRowPlace(layout, place);
@@ -409,7 +417,7 @@ void CtrlRaceTeamDash::OnUpdate() {
     GetTotals(totals);
     RowLayout layout;
     GetRowLayout(totals, layout);
-    if(layout.key != this->placedKey) this->Place(totals);
+    if(layout.key != this->placedKey || GetHUDShiftCount() != this->placedShift) this->Place(totals);
 }
 
 }//namespace UI

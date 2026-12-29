@@ -10,8 +10,11 @@ namespace UI {
 float GetScreenWidthFactor();
 float GetScreenHeightFactor();
 
-//how far a part of the race HUD of one player goes up or down from the place its layout gives it
+//for the parts of the race HUD that place themselves: how far one goes out from the place it would have on a 16:9 screen
+float GetHUDShiftX(float x);
 float GetHUDShiftY(float y);
+//another number each time that has changed: with another shape of the window, or the setting
+u32 GetHUDShiftCount();
 
 }//namespace UI
 }//namespace Pulsar
