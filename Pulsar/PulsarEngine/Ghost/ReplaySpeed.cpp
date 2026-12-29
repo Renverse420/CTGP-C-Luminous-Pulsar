@@ -1,16 +1,17 @@
 #include <core/rvl/PAD.hpp>
 #include <core/rvl/WPAD.hpp>
+#include <MarioKartWii/3D/Camera/Camera.hpp>
 #include <MarioKartWii/Input/ControllerHolder.hpp>
 #include <MarioKartWii/Input/InputManager.hpp>
 #include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <MarioKartWii/Scene/RaceScene.hpp>
 #include <MarioKartWii/UI/Ctrl/CtrlRace/CtrlRaceBase.hpp>
 #include <MarioKartWii/UI/Layout/ControlLoader.hpp>
+#include <MarioKartWii/UI/Page/RaceMenu/RaceMenu.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <core/nw4r/lyt/Material.hpp>
 #include <Ghost/ReplaySpeed.hpp>
 #include <PulsarSystem.hpp>
-#include <Race/PhotoMode.hpp>
 #include <UI/CtrlRaceBase/CustomCtrlRaceBase.hpp>
 #include <UI/UI.hpp>
 
@@ -43,10 +44,6 @@ static bool IsMenuUp() { //the replay goes on behind it
     return page == nullptr || page->pageId == PAGE_GHOST_REPLAY_PAUSE_MENU;
 }
 
-bool IsReplayRunning() { return IsReplayRacing() && !IsMenuUp(); }
-
-u32 GetReplaySteps() { return steps; }
-
 static bool IsRealController(const Input::Controller* controller) {
     if(controller == nullptr) return false;
     switch(controller->GetType()) {
@@ -77,7 +74,6 @@ static void ReadSpeedButtons() {
     const u16 buttons = controller->uiinputState.rawButtons;
     const u16 pressed = buttons & ~lastButtons;
     lastButtons = buttons;
-    if(Race::IsPhotoMode()) return; //the same buttons fly its camera
     u32 wanted = speed;
     if((pressed & slower) != 0 && speed > SPEED_QUARTER) --wanted;
     else if((pressed & faster) != 0 && speed + 1 < SPEED_COUNT) ++wanted;
@@ -131,6 +127,13 @@ void StepRace() { //RaceScene::UpdateRaceInstances; a skipped step doesn't come 
     RaceScene::UpdateRaceInstances();
 }
 
+static void UpdateCameras() {
+    CameraLink::UpdateAllCameras();
+    if(steps > 1) CameraLink::UpdateAllCameras(); //twice as fast
+}
+kmCall(0x8051b60c, UpdateCameras); //GameScene::calc, two ways
+kmCall(0x8051b5f0, UpdateCameras);
+
 static void ResetReplaySpeed() {
     speed = SPEED_NORMAL;
     frame = 0;
@@ -175,6 +178,24 @@ private:
     u32 shown;
 };
 static CustomCtrlBuilder replaySpeedBuilder(CtrlRaceReplaySpeed::Count, CtrlRaceReplaySpeed::Create);
+
+bool HasReplayHint(const Pages::RaceMenu& page) { return page.pageId == PAGE_GHOST_REPLAY_PAUSE_MENU && HasRaceControl("PULReplayHint"); }
+
+void AddReplayHint(Pages::RaceMenu& page, u32 index) {
+    LayoutUIControl* hint = new LayoutUIControl;
+    page.AddControl(index, *hint, 0);
+    TextBoxChars chars(40);
+    ControlLoader loader(hint);
+    loader.Load(UI::raceFolder, "PULReplayHint", "PULReplayHint", nullptr);
+    u32 controller = 0;
+    const Input::Controller* player = GetPlayersController();
+    if(player != nullptr) switch(player->GetType()) {
+        case CLASSIC: controller = 1; break;
+        case NUNCHUCK: controller = 2; break;
+        case WHEEL: controller = 3; break;
+    }
+    hint->SetMessage(BMG_REPLAY_HINT + controller);
+}
 
 }//namespace UI
 }//namespace Pulsar

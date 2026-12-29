@@ -2,11 +2,11 @@
 #include <MarioKartWii/Race/Racedata.hpp>
 #include <MarioKartWii/UI/Ctrl/CtrlRace/CtrlRaceBase.hpp>
 #include <MarioKartWii/UI/Layout/ControlLoader.hpp>
+#include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <core/nw4r/lyt/Material.hpp>
 #include <Extensions/SP/SaveStateManager.hpp>
 #include <IO/SpareMemory.hpp>
 #include <PulsarSystem.hpp>
-#include <Race/PhotoMode.hpp>
 #include <Settings/Settings.hpp>
 #include <UI/CtrlRaceBase/CustomCtrlRaceBase.hpp>
 #include <UI/UI.hpp>
@@ -112,6 +112,20 @@ static bool GetGhostGap(u32 racer, u32 ghost, s32& ms) {
     return true;
 }
 
+static bool IsPauseMenuUp() { //also while it opens
+    const Page* page = SectionMgr::sInstance->curSection->GetTopLayerPage();
+    if(page != nullptr) switch(page->pageId) {
+        case PAGE_GP_PAUSE_MENU:
+        case PAGE_TT_PAUSE_MENU:
+        case PAGE_VS_RACE_PAUSE_MENU:
+        case PAGE_BATTLE_PAUSE_MENU:
+        case PAGE_GHOST_RACE_PAUSE_MENU: //a ghost from the Mario Kart Channel
+        case PAGE_GHOST_REPLAY_PAUSE_MENU:
+            return true;
+    }
+    return false;
+}
+
 class CtrlRaceLiveGap : public CtrlRaceBase {
 public:
     static u32 Count() {
@@ -131,7 +145,7 @@ public:
     }
     void OnUpdate() override {
         s32 ms;
-        const bool isShown = !Race::IsPauseMenuUp() && this->FindGap(ms); //the game's own displays slide out in a pause (UpdatePausePosition), which this layout can't
+        const bool isShown = !IsPauseMenuUp() && this->FindGap(ms); //the game's own displays slide out in a pause (UpdatePausePosition), which this layout can't
         if(isShown != this->isShown) {
             this->text->flag = isShown ? this->text->flag | 1 : this->text->flag & ~1;
             this->isShown = isShown;
