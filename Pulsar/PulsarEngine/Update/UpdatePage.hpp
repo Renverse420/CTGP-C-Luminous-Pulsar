@@ -39,7 +39,7 @@ public:
     static const UI::PulPageId id = UI::PULPAGE_UPDATE;
     static void OnMainMenuUpdate(Page& mainMenu); //every frame; opens this page when there is something to say
     static void OpenCheck(Page& page); //over the license page: which beta this is, and whether there is a newer one
-    static void OpenChangelog(Page& page); //over the license page, too: the list alone
+    static void OpenChangelog(Page& page, bool isTracksOnly); //over the license page, too: the list alone, of everything or of the track updates (since Beta 169)
     static bool CanOpenMyStuffRestart(); //this section has the page, and the game hasn't been told yet
     static void OpenMyStuffRestart(Page& page); //over the settings: My Stuff needs a new start
     static bool TakeMyStuffAnswer(); //that window ended without a restart (Restart Later, or OK): once
@@ -123,6 +123,7 @@ private:
     bool isMyStuff; //the settings opened it, for My Stuff's restart
     bool isOnline; //the main menu's online buttons opened it
     bool isChangelog; //the license page opened the changelog alone
+    bool isTrackList; //and only its track updates
     bool hasChangelog; //its files are there, and this is the license page's section
     bool isRestartWanted;
     bool isLeaving; //My Stuff's Restart Later: as soon as the reading is over
@@ -136,6 +137,7 @@ private:
     static bool isTracksNoteTold;
     static bool isCheckWanted; //by the one who opens this page now
     static bool isChangelogWanted; //the same
+    static bool isTrackListWanted;
     static bool isMyStuffWanted; //the same, for My Stuff
     static bool isOnlineWanted; //the same, for the online buttons
     static bool isGoingOnline;

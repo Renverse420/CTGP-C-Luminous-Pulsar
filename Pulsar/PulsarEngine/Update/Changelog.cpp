@@ -7,6 +7,7 @@
 #include <MarioKartWii/UI/Text/FontMgr.hpp>
 #include <UI/UI.hpp>
 #include <Update/Changelog.hpp>
+#include <Update/UpdateStorage.hpp>
 #include <Tracks/TrackUpdate.hpp>
 
 extern "C" void* RKNetSOAlloc(u32 id, s32 size); //80658418, 0x20-aligned: the network heap (UpdateClient.cpp)
@@ -17,6 +18,9 @@ namespace Update {
 
 static const char filePath[] = "/Binaries/Changelog.txt";
 static const char notInstalled[] = " (not installed yet)";
+static const wchar_t tracksTitle[] = L"Track Updates";
+static const char noTracks[] = "- There hasn't been a track update yet.\n";
+static const char unreadTracks[] = "- The list couldn't be read.\n";
 static const u32 fileMax = 0x8000; //Line's start has 16 bits; the file has 10 KB for its first 110 betas
 static const u32 tracksMax = 0x4000; //the track updates'; what doesn't fit are the oldest ones' lines
 static const u32 newerMax = 0x3000; //10 betas or track updates of 600 letters at most (Client::maxOlder)
@@ -155,9 +159,15 @@ static u32 Merge(char* to, const char* betas, u32 betasLength, const char* track
     return made;
 }
 
-void Changelog::Open(const Newer* newer, u32 newerCount) {
+void Changelog::Open(const Newer* newer, u32 newerCount, bool isTracksOnly) {
     this->Close();
     this->title.isHidden = false;
+    if(isTracksOnly) {
+        Text::Info info;
+        info.strings[0] = const_cast<wchar_t*>(tracksTitle);
+        this->title.SetTextBoxMessage("text", UI::BMG_TEXT, &info);
+    }
+    else this->title.SetTextBoxMessage("text", UI::BMG_UPDATE_CHANGELOG);
     u32 newerSize = 0;
     for(u32 i = 0; i < newerCount; ++i) {
         const u32 size = strlen(newer[i].name) + strlen(newer[i].text) * 2 + 64; //at most: a "\n- " instead of a "\n"
@@ -167,19 +177,33 @@ void Changelog::Open(const Newer* newer, u32 newerCount) {
     newerSize = (newerSize + 31) & ~31;
 
     u32 length = 0, betasSize = 0, tracksLength = 0, tracksSize = 0;
-    char* betas = ReadTextFile(filePath, fileMax, length, betasSize);
-    if(betas == nullptr) return;
-    char* tracks = ReadTextFile(Tracks::revisionFile, tracksMax, tracksLength, tracksSize);
+    char* betas = nullptr;
+    if(!isTracksOnly) {
+        betas = ReadTextFile(filePath, fileMax, length, betasSize);
+        if(betas == nullptr) return;
+    }
+    char* tracks = ReadTextFile(Tracks::revisionFile, isTracksOnly ? fileMax : tracksMax, tracksLength, tracksSize);
     if(tracks == nullptr) tracksLength = 0;
-    this->textSize = newerSize + ((length + tracksLength + 1 + 31) & ~31);
+    this->textSize = newerSize + ((length + tracksLength + sizeof(noTracks) + 31) & ~31);
     this->text = static_cast<char*>(RKNetSOAlloc(0, this->textSize));
     if(this->text != nullptr) {
         memset(this->text, '\n', this->textSize);
         u32 at = 0;
         for(u32 i = 0; i < newerCount; ++i) at += AddNewer(this->text + at, newer[i]);
-        length = Merge(this->text + newerSize, betas, length, tracks, tracksLength);
+        if(!isTracksOnly) length = Merge(this->text + newerSize, betas, length, tracks, tracksLength);
+        else { //all of them, whatever betas they came with
+            u32 first = 0;
+            while(first < tracksLength && tracks[first] != '#') first += GetLineLength(tracks, tracksLength, first); //the revision's line
+            length = tracksLength - first;
+            if(length != 0) memcpy(this->text, tracks + first, length);
+            else {
+                const char* const line = Storage::GetTrackRevision() == 0 ? noTracks : unreadTracks;
+                length = strlen(line);
+                memcpy(this->text, line, length);
+            }
+        }
     }
-    RKNetSOFree(0, betas, betasSize);
+    if(betas != nullptr) RKNetSOFree(0, betas, betasSize);
     if(tracks != nullptr) RKNetSOFree(0, tracks, tracksSize);
     if(this->text == nullptr) return;
     for(u32 i = 0; i < this->textSize; ++i) { //no letter of the font: an editor's mark at the file's start, tabs, \r

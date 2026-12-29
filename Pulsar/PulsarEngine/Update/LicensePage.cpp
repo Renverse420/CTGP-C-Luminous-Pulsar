@@ -90,7 +90,7 @@ void ExpLicenseSelect::OnUpdateClick(PushButton& button, u32 hudSlotId) {
 
 void ExpLicenseSelect::OnChangelogClick(PushButton& button, u32 hudSlotId) {
     if(this->currentState != STATE_ACTIVE || this->updateState) return;
-    UpdatePage::OpenChangelog(*this);
+    UpdatePage::OpenChangelog(*this, false);
 }
 
 }//namespace Update

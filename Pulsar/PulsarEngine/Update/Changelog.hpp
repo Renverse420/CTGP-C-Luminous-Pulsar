@@ -18,6 +18,7 @@ A line on the screen is a control of its own, UIAssets' control/ctrl/ChangelogLi
 has at most 512 letters.
 Since Beta 159 the track updates are in it too (Tracks/TrackUpdate.hpp), each above the beta that was the newest when it came out. They are in a file of their own,
 Binaries/Tracks.txt: a line "#158 2026-12-26" with that beta, then the same lines as here.
+Since Beta 169 the license page's Track Updates button opens it with those alone.
 */
 class Changelog {
 public:
@@ -32,7 +33,7 @@ public:
     Changelog() : text(nullptr), textSize(0), table(nullptr), tableSize(0), count(0), top(0) {}
     static bool IsAvailable(); //the file, the line's layout and the texts are there: not with a new CodeR.pul alone in an older pack
     void Load(Page& page, u32 firstControl, const LayoutUIControl& window, float depth); //makes them, hidden; depth: more than the window's inside has, which hides them otherwise
-    void Open(const Newer* newer, u32 newerCount); //from the top; the betas that aren't installed yet come first
+    void Open(const Newer* newer, u32 newerCount, bool isTracksOnly); //from the top; the betas that aren't installed yet come first. isTracksOnly: the track updates alone
     void Close(); //hides the lines and gives the memory back
     void Free(); //the memory alone: the lines stay as they are while the window goes
     bool Scroll(s32 lines); //false: it is at that end already

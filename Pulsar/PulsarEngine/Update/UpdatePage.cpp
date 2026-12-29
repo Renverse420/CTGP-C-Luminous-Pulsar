@@ -30,6 +30,7 @@ bool UpdatePage::isOnlineWanted = false;
 bool UpdatePage::isGoingOnline = false;
 bool UpdatePage::isCheckWanted = false;
 bool UpdatePage::isChangelogWanted = false;
+bool UpdatePage::isTrackListWanted = false;
 bool UpdatePage::isMyStuffWanted = false;
 bool UpdatePage::isMyStuffTold = false;
 bool UpdatePage::isMyStuffAnswered = false;
@@ -174,15 +175,16 @@ void UpdatePage::OpenCheck(Page& page) {
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
-void UpdatePage::OpenChangelog(Page& page) {
+void UpdatePage::OpenChangelog(Page& page, bool isTracksOnly) {
     const UpdatePage* window = ExpSection::GetSection()->GetPulPage<UpdatePage>();
     if(window == nullptr || !window->hasChangelog) return;
     isChangelogWanted = true;
+    isTrackListWanted = isTracksOnly;
     page.AddPageLayer(static_cast<PageId>(UpdatePage::id), 0);
 }
 
 UpdatePage::UpdatePage() : view(VIEW_NEWS), changelogFrom(VIEW_NEWS), notePage(0), shownDone(0), viewFrames(0), isClosing(false), isCheck(false), isMyStuff(false), isOnline(false),
-    isChangelog(false), hasChangelog(false), isRestartWanted(false), isLeaving(false), hasQRPane(false), hasBar(false), qrTexture(nullptr), qrTextureSize(0), windowY(0.0f) {
+    isChangelog(false), isTrackList(false), hasChangelog(false), isRestartWanted(false), isLeaving(false), hasQRPane(false), hasBar(false), qrTexture(nullptr), qrTextureSize(0), windowY(0.0f) {
     this->onButtonClickHandler.subject = this;
     this->onButtonClickHandler.ptmf = &UpdatePage::OnButtonClick;
     this->onBackPressHandler.subject = this;
@@ -389,6 +391,8 @@ void UpdatePage::OnActivate() {
     isMyStuffWanted = false;
     this->isChangelog = isChangelogWanted;
     isChangelogWanted = false;
+    this->isTrackList = isTrackListWanted;
+    isTrackListWanted = false;
     this->isOnline = isOnlineWanted;
     isOnlineWanted = false;
     this->manipulatorManager.Activate(1, 1, false);
@@ -650,7 +654,7 @@ void UpdatePage::SetChangelogShown(bool isShown) {
             newer[newerCount++].text = note.text;
         }
     }
-    this->changelog.Open(newer, newerCount);
+    this->changelog.Open(newer, newerCount, this->isTrackList);
 }
 
 //a direction that is held: at once, again after a third of a second, and faster after a second and a half
