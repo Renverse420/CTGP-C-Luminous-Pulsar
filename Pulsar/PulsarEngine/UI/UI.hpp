@@ -113,9 +113,13 @@ enum BMG {
     BMG_SCORE_PTS = 0x521,
     BMG_SCORE_POINTS = 0x523,
     BMG_DISPLAY_TIME = 0x578,
+    BMG_FRIEND_CODE = 0x83e, //2110, three numbers
     BMG_YES = 0x7d2,
     BMG_NO = 0x7d3,
+    BMG_LICENSE_TITLE = 0x838, //2104, the license page's
     BMG_TIME_TRIALS = 0xbb9,
+    BMG_LICENSE_NEW = 0x1781, //6017
+    BMG_LICENSE_SETTINGS = 0x1b58, //7000, its button to the settings
 
     BMG_GP_BOTTOM_TEXT = 0xd20,
     BMG_GP_GOLD_TROPHY = 0xd2a,

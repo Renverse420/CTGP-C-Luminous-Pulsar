@@ -48,6 +48,7 @@ private:
     //The trophies (see TrophyFile), read once at the start of the game
     u8* trophyFlags; //per track place (CupsConfig::ConvertTrack_IdxToPulsarId): bit 1 << TTMode
     u16 trophyCount[4]; //the tracks with one, per TTMode
+    volatile bool areTrophiesCounted; //the task thread sets it
     IO* trophyIO; //its own: the ghosts' files are written on the task thread with IO::sInstance
     PulsarId trophyToSave; //the track AddTrophy gave one, for SaveTrophy
     void LoadTrophies();
@@ -83,7 +84,7 @@ private:
     void SetLastSelectedCup(PulsarCupId id) { this->rawBin->GetSection<MiscParams>().lastSelectedCup = id; }
 
 public:
-    Mgr() : rawBin(nullptr), trophyFlags(nullptr), trophyIO(nullptr), trophyToSave(PULSARID_NONE) {
+    Mgr() : rawBin(nullptr), trophyFlags(nullptr), areTrophiesCounted(false), trophyIO(nullptr), trophyToSave(PULSARID_NONE) {
         for(int i = 0; i < 4; ++i) this->trophyCount[i] = 0;
     }
     static const Mgr& Get() { return *sInstance; }
@@ -92,6 +93,7 @@ public:
     static bool IsLoaded() { return sInstance != nullptr && sInstance->rawBin != nullptr; } //the settings file is read: code that may run before it asks first
 
     bool HasTrophy(PulsarId id, TTMode mode) const;
+    bool HasCountedTrophies() const { return this->areTrophiesCounted; } //false for a moment at the start of the game
     u16 GetTotalTrophyCount(TTMode mode) const { return totalTrophyCount[mode]; }
     int GetTrophyCount(TTMode mode) const { //no more than there are experts, as before
         return this->trophyCount[mode] < this->totalTrophyCount[mode] ? this->trophyCount[mode] : this->totalTrophyCount[mode];

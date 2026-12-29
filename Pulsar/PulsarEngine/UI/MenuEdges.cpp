@@ -26,6 +26,7 @@ enum EdgeWay {
     EDGE_BAND_TOP, //goes on to the sides; its stars and texts keep their proportions
     EDGE_BAND_BOTTOM,
     EDGE_CORNER, //goes out with the corner that it stands in
+    EDGE_SIDE, //goes out to its side, as high as it was
     EDGE_HINT //a line of text: goes out where it stands in a corner (IsHintInCorner)
 };
 struct EdgeLayout {
@@ -41,6 +42,7 @@ static const EdgeLayout edgeLayouts[] = {
     { "obi_top_text", EDGE_CORNER }, { "option_obi_top_text", EDGE_CORNER }, { "present_obi_top_text_driver", EDGE_CORNER }, { "present_obi_top_text_gp", EDGE_CORNER },
     { "common_w008_back", EDGE_CORNER }, { "SettingsRoundWrench", EDGE_CORNER }, { "SettingsBinder", EDGE_CORNER }, { "SettingsUpdate", EDGE_CORNER },
     { "open_icon_option", EDGE_CORNER }, { "open_icon_lisence", EDGE_CORNER }, { "open_icon_rule", EDGE_CORNER }, { "common_w105_close_text", EDGE_HINT }, { "wifi_timer", EDGE_CORNER },
+    { "PULLicense", EDGE_SIDE }, { "PULLicenseBtn", EDGE_SIDE }, { "PULLicense43", EDGE_SIDE }, { "PULLicenseBtn43", EDGE_SIDE }, //the license page's two columns
 };
 
 static const EdgeLayout* FindEdgeLayout(const char* name) {
@@ -130,6 +132,7 @@ static void UpdateAtEdges(MainLayout* layout, bool isPicturePane) {
                 root.scale.x *= x;
                 root.scale.z *= y;
             }
+            else if(edge->way == EDGE_SIDE) root.trans.x += GetSide(own.x, 20.0f) * extraX;
             else if(edge->way == EDGE_CORNER || edge->way == EDGE_HINT) {
                 if(edge->way == EDGE_CORNER || IsHintInCorner(own)) {
                     root.trans.x += GetSide(own.x, 20.0f) * extraX;

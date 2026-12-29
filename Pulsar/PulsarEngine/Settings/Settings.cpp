@@ -395,6 +395,7 @@ void Mgr::CountTrophies() {
     for(u32 idx = 0; idx < count; ++idx) {
         for(int mode = 0; mode < 4; ++mode) if(((this->trophyFlags[idx] >> mode) & 1) != 0) ++this->trophyCount[mode];
     }
+    this->areTrophiesCounted = true;
 }
 
 //The trophies at the start of the game. Since Beta 124 their files are read on the task thread, so that the title screen doesn't wait for a try at each

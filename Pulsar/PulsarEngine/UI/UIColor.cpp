@@ -464,7 +464,8 @@ static void TintRuleRowLine(const MainLayout& layout) {
 //are; no animation sets them (theirs set the material and scroll the pattern). Like the menu bands, with HUD Colors off or both White the
 //buttons keep the pack's dark borders, and so does a Title of the player's own (My Stuff) its own
 static const char* const mainMenuButtonLayouts[] = {
-    "common_w072_title_large_1parts", "common_w071_title_large_2parts", "common_w067_title_large_3parts"
+    "common_w072_title_large_1parts", "common_w071_title_large_2parts", "common_w067_title_large_3parts",
+    "PULLicense", "PULLicenseBtn", "PULLicense43", "PULLicenseBtn43" //the license page's rows (Update/LicensePage), where they have such a border: around CTGP Classic's selected one
 };
 static SavedColors savedButtonBorders[sizeof(mainMenuButtonLayouts) / sizeof(mainMenuButtonLayouts[0])];
 
