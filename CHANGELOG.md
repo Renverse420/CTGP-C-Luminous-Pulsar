@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-29: Luminous Redux Beta 165, CTGP Classic v5 Beta 53
+
+### PC and Mac version (WiiCompiled)
+- **HUD Position**, until now Wide Screen HUD: the race HUD also goes to the edges of screens taller than 16:9, such as 16:10 and a MacBook's. The setting is there wherever the picture is wider or taller than the game's own (`UI/CtrlRaceBase/WideHUD.cpp`).
+- The black curtain of a respawn covers the whole height of such a screen.
+
+### Fixes
+- PC and Mac version, on a screen wider than 16:9: the team scores of Extended Teams battles were torn apart, and the whole row went back to its 16:9 place once a score had another digit (`UI/ExtendedTeamSelect/ExtendedTeamTotals.cpp`).
+
+### Builds of your own
+- The setting's new texts are pack assets, not in this repo: messages 0x7002, 0x7300 and 0x7301 in `message/Config.bmg` of `RaceAssets.szs`.
+
+### Tests
+- In Dolphin, Luminous Redux, with a MacBook's screen shape made up: the start of races with 1, 2 and 4 players and of a time trial on the American and the Japanese disc, a replay and the settings on the American one, Extended Teams battles on the European one (those at 21:9 too).
+- At 16:9 (races, a time trial, a battle) and at 21:9 (races with 1 and 4 players, a time trial), every part of the race HUD is where it was, apart from those team scores.
+- The PC version in a window with a MacBook's shape, the start of a race: Luminous Redux on the Japanese disc (before the fix of the team scores), CTGP Classic on the Korean one.
+- Both packs logged in to Retro WFC before the announcement. After it, eight emulated consoles took the new betas from the real server.
+- Not tested on a console or a Mac.
+
+## 2026-12-29: Luminous Redux Beta 164, CTGP Classic v5 Beta 52
+
+### Menus
+- Cup select on 16:9: the right arrow no longer overlaps the selected cup's button in the last column. That is a pack asset (`CupsArrowR.brctr` in `UIAssets.szs`: x is 250 now, it was 248), nothing in this repo changed. In CTGP Classic the arrow still covers the last letter of Golden Mushroom.
+
+### Tests
+- In Dolphin, the cup select: Luminous Redux on all four discs, CTGP Classic on the American, Japanese and Korean one.
+- Both packs logged in to Retro WFC before the announcement. After it, eight emulated consoles took the new betas from the real server.
+- Not tested on a console.
+
 ## 2026-12-29: Luminous Redux Beta 163, CTGP Classic v5 Beta 51
 
 ### Race HUD
