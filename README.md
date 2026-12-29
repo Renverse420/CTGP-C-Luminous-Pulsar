@@ -4,7 +4,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
-| ![Luminous Redux](docs/images/main-menu-luminous-2.jpg) | ![CTGP Classic](docs/images/classic-license.jpg) |
+| ![Luminous Redux](docs/images/main-menu-luminous-3.jpg) | ![CTGP Classic](docs/images/classic-license.jpg) |
 
 - (AI) = made with AI
 - (Renverse) = made by Renverse
@@ -113,6 +113,7 @@ CTGP Revolution Classic and Luminous Redux
 - A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it. (AI)
 - A screen in the pack's look. (AI)
 - A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu. (AI)
+- On a Wii or Wii U, the main menu of Luminous Redux has a button that opens the launcher. (AI, on code by Kazuki, ported by Brawlbox)
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
@@ -157,7 +158,7 @@ CTGP Revolution Classic and Luminous Redux
 - Drift Meter: how far your mini-turbo is charged. (AI)
 - HUD Position, only in the PC and Mac version (WiiCompiled), when the picture isn't 16:9: the race display, the menus' bands and corners and the end of a time trial go to the screen's edges, on wider screens and on taller ones such as 16:10 or a MacBook's, or stay in the middle. The title and the menus' backgrounds fill the screen either way. (AI)
 - HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
-- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. In Luminous Redux the glowing lines of the menus take them too, light included. (AI)
+- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. In Luminous Redux the glowing lines of the menus take them too, light included, and the borders of buttons and options have the top color alone. (AI)
 
 | Classic Left | MKW-SP | Kazuki |
 | :---: | :---: | :---: |
@@ -169,11 +170,11 @@ CTGP Revolution Classic and Luminous Redux
 
 | HUD Colors: the menus take them too | HUD Colors in a race |
 | :---: | :---: |
-| ![HUD Colors: the menus take them too](docs/images/hud-colors-tab-2.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
+| ![HUD Colors: the menus take them too](docs/images/hud-colors-tab-3.jpg) | ![HUD Colors in a race](docs/images/hud-colors-race.jpg) |
 
 | Custom: a red, green and blue value for each color | The number pad for a value |
 | :---: | :---: |
-| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-custom-2.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad-2.jpg) |
+| ![Custom: a red, green and blue value for each color](docs/images/hud-colors-custom-3.jpg) | ![The number pad for a value](docs/images/hud-colors-number-pad-3.jpg) |
 
 ### Menus and settings
 
@@ -249,7 +250,11 @@ CTGP Revolution Classic and Luminous Redux
 - Korean discs: crash after every worldwide race, crash on the Mario Kart Channel button, and network errors not showing.
 - Korean discs: the title screen getting stuck when left alone, instead of going on to the demo race.
 - Speedometer Decimals going back to 0.
+- Extended Teams battles: a blue shell flying at the player who threw it, red shells going for teammates.
+- With the game's own teams: POW Blocks, lightning and, in races, Bloopers hitting teammates.
+- Team rings around the items of Extended Teams races and of races without teams.
 - PC and Mac version: the Classic Left speedometer standing in the middle of a screen wider than 16:9.
+- Nintendo's title in Luminous Redux, or its logo over CTGP Classic's title picture, with some changed disc images.
 - Luminous Redux: the cup select's hints running under the left arrow with two to four players.
 - The battle score overlapping with the MKW-SP speedometer.
 - The room table's QR code putting players with similar names into made-up teams.
