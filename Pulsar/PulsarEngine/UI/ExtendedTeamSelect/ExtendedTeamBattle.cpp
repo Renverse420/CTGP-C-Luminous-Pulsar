@@ -310,7 +310,8 @@ kmCall(0x80539b80, CoinStealTeammates);
     and blue team battles. Nobody has one of the game's teams there (TEAM_NONE, see the top), so the game's teammate checks never found
     a teammate; and two switches turn them off altogether: the race's team mode (modeFlags 0x2) and the item manager's copy of it.
     Only at the places that decide such a hit (Kart::Collision's three checks, Item::Obj::OnObjCollision, GessoMgr::ApplyBlooper,
-    PowMgr::DeployPow, ObjThunder::ApplyToPlayers and ObjKumo::OnFinishKill), the loads of those switches see them on, and the loads of
+    PowMgr::DeployPow, ObjThunder::ApplyToPlayers and ObjKumo::OnFinishKill) or whom an item goes for (a blue shell's target; the item's
+    own teammate check, which red shells and bombs ask; both since 2026-12-29), the loads of those switches see them on, and the loads of
     a player's team (Racedata's player + 0xcc, "lwz rX, 244(player)") see 3 + their Extended Teams team. Each check then finds teammates
     the game's way: both have a team (not 2) and it's the same one. Everything else, the race's red and blue look included, stays as it was.
     Every console decides the hits on its own karts: a player on an older beta still gets hit by teammates.
@@ -371,6 +372,14 @@ TEAM_LOAD(PowTeam2, 0x807b1e9c, r6, r6, 244, BattleTeamAt)
 TEAM_LOAD(LightningTeamMode, 0x807b7c60, r0, r30, 0, BattleItemTeamModeAt)
 TEAM_LOAD(LightningTeam1, 0x807b7c74, r4, r3, 244, BattleTeamAt)
 TEAM_LOAD(LightningTeam2, 0x807b7c94, r0, r3, 244, BattleTeamAt)
+//Item::ObjKouraTogezo::CalcTargetedPlayerId, a battle's blue shell (2026-12-29, the user: it "targets the player who used it instead of going after the player with the
+//most points"): the player with the most points of all who aren't in its owner's team. Nobody had a team, so everybody was in the owner's, and the owner was left
+TEAM_LOAD(BlueShellTeam1, 0x807ac224, r28, r3, 244, BattleTeamAt)
+TEAM_LOAD(BlueShellTeam2, 0x807ac25c, r0, r3, 244, BattleTeamAt)
+//Item::Obj's own check (807a33e0), is this player a teammate of the item's owner: a red shell doesn't go for one, a bomb doesn't go off near one
+TEAM_LOAD(ItemOwnerTeamMode, 0x807a33e4, r0, r5, 0, BattleItemTeamModeAt)
+TEAM_LOAD(ItemOwnerTeam1, 0x807a3430, r6, r3, 244, BattleTeamAt)
+TEAM_LOAD(ItemOwnerTeam2, 0x807a344c, r0, r3, 244, BattleTeamAt)
 
 /*
     The vehicles in the teams' colors (2026-12-21, the user: "can you make the vehicle colors match extended teams colors in battle").
