@@ -29,5 +29,7 @@ bool IsOwnSoundArchive(); //the sound bank the game opened at its start (revo_ka
 bool NeedsRestart(); //with the setting as it is now, a file the game loaded only at its start would be another one
 
 }//namespace MyStuff
+
+bool IsPlayersTitle(); //the title menu on the screen has the player's and the game's archives, not the pack's (IO/Misc.cpp)
 }//namespace Pulsar
 #endif

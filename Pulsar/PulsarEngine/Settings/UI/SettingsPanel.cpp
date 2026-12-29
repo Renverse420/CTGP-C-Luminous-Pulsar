@@ -198,11 +198,17 @@ static void PlaceCornerFrame(LayoutUIControl& corner) {
     inside->trans.y = cornerFrameHeight / 2.0f - cornerFrameEdge; //its place is its top
     inside->size.x = cornerFrameWidth - 2.0f * cornerFrameEdge;
     inside->size.z = cornerFrameHeight - 2.0f * cornerFrameEdge;
+    nw4r::lyt::Pane* light = corner.layout.GetPaneByName("hud_glow"); //along the inside's edge, in the pack's own menus
+    if(light == nullptr) return;
+    light->trans.x = cornerFrameX;
+    light->trans.y = 0.0f;
+    light->size = inside->size;
 }
 
 static void ShowCornerFrame(LayoutUIControl& corner, bool isShown) {
     corner.SetPaneVisibility("black_base", isShown);
     corner.SetPaneVisibility("fuchi_pattern", isShown);
+    if(corner.layout.GetPaneByName("hud_glow") != nullptr) corner.SetPaneVisibility("hud_glow", isShown);
 }
 
 void SettingsPanel::OnInit() {
@@ -384,9 +390,9 @@ UIControl* SettingsPanel::CreateControl(u32 id) {
         if(text != nullptr) {
             text->alignment = 4; //centered
             for(int i = 0; i < 2; ++i) { //as a row's name the cursor isn't on
-                text->color1[i].r = 150;
-                text->color1[i].g = 140;
-                text->color1[i].b = 128;
+                text->color1[i].r = 160;
+                text->color1[i].g = 182;
+                text->color1[i].b = 214;
             }
         }
         this->tabHint.positionAndscale[0].position.x = tabHintX;

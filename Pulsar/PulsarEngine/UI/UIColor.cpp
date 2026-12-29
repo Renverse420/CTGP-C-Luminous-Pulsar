@@ -171,11 +171,16 @@ static EGG::CpuTexture* CreateMinimapTexture(EGG::CpuTexture* texture, u16 width
 }
 kmCall(0x807dfc54, CreateMinimapTexture);
 
-//Menu bands: the black bands at the top and bottom of the menus (Title, Globe, MenuSingle and Channel) have a white line along their
-//edge and white stars in their corner. They take the HUD colors, each piece fading from HUD Color (Top) at its top to HUD Color
-//(Bottom) at its bottom like a race HUD element; their textures are white where the color goes and black or transparent elsewhere,
-//so tinting whole pieces only colors the line and the stars
+//Menu bands: the bands at the top and bottom of the menus have a glowing line along their edge and glowing stars in their corner. They take
+//the HUD colors, each piece fading from HUD Color (Top) at its top to HUD Color (Bottom) at its bottom like a race HUD element
 static const char* const menuBandLayouts[] = { "obi_top", "obi_bottom", "obi_bottom_message", "option_obi_top" };
+//Since Beta 166 a line is a picture of its own in front of its glass, with its light: the light is where the picture is dark (the material's
+//black color, C0), the line where it is bright (its white color, C1). With HUD colors both are white, so that the vertex colors give the
+//light exactly the line's color, wherever the animation is; otherwise the light is blue and the line ice white
+static const char* const menuBandLines[] = { "obi_line_l", "obi_line_c", "obi_line_r", "check" };
+static const u8 lineLight[3] = { 92, 164, 255 }; //as in the layouts
+static const u8 lineCore[3] = { 238, 246, 255 };
+//A player's own menus (My Stuff) have the game's bands: their textures are white where the color goes and black or transparent elsewhere
 static const char* const menuBandPanes[] = { "obi_base_l", "obi_base_l_00", "obi_base_c", "obi_base_r", "check" };
 
 //Band animation: each point of a band slowly goes from its own HUD color to the mix of HUD Color (Top) and (Bottom) and back, the top
@@ -198,6 +203,58 @@ static void GetPaneEdgesX(const nw4r::lyt::Pane& pane, float& left, float& right
     for (const nw4r::lyt::Pane* cur = &pane; cur != nullptr; cur = cur->parent) {
         left = cur->trans.x + left * cur->scale.x;
         right = cur->trans.x + right * cur->scale.x;
+    }
+}
+
+//how far the change is at x: 0 to 1 and back
+static float GetWave(float x) {
+    const float timeIdx = 256.0f * (OS::TicksToMilliseconds(OS::GetTime()) % BAND_WAVE_PERIOD) / BAND_WAVE_PERIOD; //an nw4r angle index: 256 is a full turn
+    return 0.5f - 0.5f * nw4r::math::CosFIdx(timeIdx - x * (256.0f / BAND_WAVE_LENGTH));
+}
+
+//the mix of the two HUD colors: 0 is HUD Color (Top), 1 (Bottom)
+static void SetMixedHUDColor(nw4r::ut::Color& color, float bottomWeight) { //the alpha stays
+    color.r = MixHUDChannel(hudR, hudRR, bottomWeight);
+    color.g = MixHUDChannel(hudG, hudGG, bottomWeight);
+    color.b = MixHUDChannel(hudB, hudBB, bottomWeight);
+}
+
+//a piece's four corners, each where the animation is at its x (xOffset: where its control is)
+static void SetWaveColors(nw4r::lyt::Picture& piece, float xOffset) {
+    float edgesX[2];
+    GetPaneEdgesX(piece, edgesX[0], edgesX[1]);
+    for (u32 vtx = 0; vtx < 4; ++vtx) { //0 and 1 are the top left and right vertices, 2 and 3 the bottom ones
+        const float towardMix = GetWave(edgesX[vtx & 1] + xOffset) * BAND_WAVE_MIX;
+        SetMixedHUDColor(piece.vertexColours[vtx], vtx < 2 ? towardMix : 1.0f - towardMix); //some unused pieces are hidden with a vertex alpha of 0
+    }
+}
+
+static void SetMaterialRGB(nw4r::lyt::Pane& pane, const u8* light, const u8* line) { //the alphas stay
+    nw4r::lyt::Material* material = pane.GetMaterial();
+    if (material == nullptr) return;
+    for (u32 i = 0; i < 2; ++i) {
+        const u8* color = i == 0 ? light : line;
+        material->tevColours[i].r = color[0];
+        material->tevColours[i].g = color[1];
+        material->tevColours[i].b = color[2];
+    }
+}
+
+static const u8 white[3] = { 255, 255, 255 };
+
+//a line with its light, a picture: the HUD colors, or (isTinted false) its own two colors back
+static void TintLinePicture(nw4r::lyt::Picture& line, bool isTinted, float xOffset) {
+    if (isTinted) {
+        SetMaterialRGB(line, white, white);
+        SetWaveColors(line, xOffset);
+        return;
+    }
+    SetMaterialRGB(line, lineLight, lineCore);
+    for (u32 vtx = 0; vtx < 4; ++vtx) {
+        nw4r::ut::Color& color = line.vertexColours[vtx];
+        color.r = 255;
+        color.g = 255;
+        color.b = 255;
     }
 }
 
@@ -231,7 +288,8 @@ struct PackArchive {
 static PackArchive packArchives[] = {
     { "/Scene/UI/Title", 1721264, 1679455, false, false, 0 },
     { "/Scene/UI/Globe", 685243, 641695, false, false, 0 },
-    { "/Scene/UI/MenuSingle", 1331300, 1131230, false, false, 0 }
+    { "/Scene/UI/MenuSingle", 1331300, 1131230, false, false, 0 },
+    { "/Scene/UI/MenuMulti", 957459, 957459, false, false, 0 }
 };
 
 //true when the current section's controls come from one of the archives above (the UI archive GameScene loads for the section)
@@ -254,7 +312,7 @@ static bool IsCustomSectionArchive() {
             const u32 size = GetDiscFileSize(path);
             pack.isCustom = size != 0 && size != (isKorean ? pack.koreanSize : pack.originalSize);
         }
-        return pack.isCustom;
+        return pack.isCustom || (i == 0 && IsPlayersTitle()); //the title's is the game's too when only its language archive is the player's
     }
     return false;
 }
@@ -264,29 +322,21 @@ static bool IsCustomSectionArchive() {
 static const u8 PANEFLAG_HUD_TINTED = 0x80;
 static bool hasTintedMenuBands = false;
 
-//Gives a band's pieces the current HUD colors, or back their white for White/White: the bands' vertex colors are white in the pack's
-//archives and the game's own, and mixing White with White gives white wherever the animation is
+//Gives a band's pieces the current HUD colors, or back their own for White/White: in a player's own archive and the game's the bands' vertex
+//colors are white, and mixing White with White gives white wherever the animation is
 static void TintMenuBand(const MainLayout& layout) {
     const bool isTinted = IsHUDTinted(); //also updates hudR to hudBB
     if (!isTinted && !hasTintedMenuBands) return; //White/White and nothing colored yet: the menus stay as they are
-    if (IsCustomSectionArchive()) return; //a Title, Globe or MenuSingle of the player's own (My Stuff) keeps its bands' colors
-    //where the animation is, as an nw4r angle index (256 is a full turn)
-    const float timeIdx = 256.0f * (OS::TicksToMilliseconds(OS::GetTime()) % BAND_WAVE_PERIOD) / BAND_WAVE_PERIOD;
-    for (u32 i = 0; i < sizeof(menuBandPanes) / sizeof(menuBandPanes[0]); ++i) {
-        nw4r::lyt::Picture* piece = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName(menuBandPanes[i]));
+    if (IsCustomSectionArchive()) return; //a Title, Globe, MenuSingle or MenuMulti of the player's own (My Stuff) keeps its bands' colors
+    const bool hasLines = layout.GetPaneByName("obi_line_c") != nullptr;
+    const char* const* panes = hasLines ? menuBandLines : menuBandPanes;
+    const u32 count = hasLines ? sizeof(menuBandLines) / sizeof(menuBandLines[0]) : sizeof(menuBandPanes) / sizeof(menuBandPanes[0]);
+    for (u32 i = 0; i < count; ++i) {
+        nw4r::lyt::Picture* piece = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName(panes[i]));
         if (piece == nullptr) continue;
         if (!isTinted && (piece->flag & PANEFLAG_HUD_TINTED) == 0) continue; //never colored: nothing to give back
-        float edgesX[2];
-        GetPaneEdgesX(*piece, edgesX[0], edgesX[1]);
-        for (u32 vtx = 0; vtx < 4; ++vtx) { //0 and 1 are the top left and right vertices, 2 and 3 the bottom ones
-            const float wave = 0.5f - 0.5f * nw4r::math::CosFIdx(timeIdx - edgesX[vtx & 1] * (256.0f / BAND_WAVE_LENGTH)); //0 to 1 and back
-            const float towardMix = wave * BAND_WAVE_MIX;
-            const float bottomWeight = vtx < 2 ? towardMix : 1.0f - towardMix;
-            nw4r::ut::Color& color = piece->vertexColours[vtx]; //only the color changes: some unused pieces are hidden with a vertex alpha of 0
-            color.r = MixHUDChannel(hudR, hudRR, bottomWeight);
-            color.g = MixHUDChannel(hudG, hudGG, bottomWeight);
-            color.b = MixHUDChannel(hudB, hudBB, bottomWeight);
-        }
+        if (hasLines) TintLinePicture(*piece, isTinted, 0.0f);
+        else SetWaveColors(*piece, 0.0f);
         if (isTinted) piece->flag |= PANEFLAG_HUD_TINTED;
         else piece->flag &= ~PANEFLAG_HUD_TINTED;
     }
@@ -536,9 +586,8 @@ static void TintHUDFlashes(const MainLayout& layout) {
 
 //The base under a selected setting: the base of a scroller's value box, and of the option button the cursor is on or that is chosen.
 //It shows the buttons' blurred checker texture in the HUD colors, like the game's buttons: its material maps the texture's dark squares
-//to black (C0) and its bright squares to white (C1), where the settings' layouts map both to white (a plain sheet) and the game's to
-//black and gray, so that the bright squares show its vertex colors as they are; those go from HUD Color (Top) at its top to (Bottom) at
-//its bottom like a race HUD element. The texture is opaque, so the material's alphas (C1's) and the vertex alphas stay as they are
+//to black (C0) and its bright squares to white (C1), where the layouts map them to two blues, so that the bright squares show its vertex
+//colors as they are; those go from HUD Color (Top) at its top to (Bottom) at its bottom like a race HUD element. The texture is opaque, so the material's alphas (C1's) and the vertex alphas stay as they are
 struct HUDBase {
     const char* layout;
     const char* pane;
@@ -557,7 +606,7 @@ static void TintHUDBases(const MainLayout& layout) {
         if (strcmp(layout.lytName, base.layout) != 0) continue;
         nw4r::lyt::Picture* picture = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName(base.pane));
         if (picture == nullptr) continue;
-        if (!IsHUDColorOn()) {
+        if (!IsHUDTinted()) { //both White or HUD Colors off: the layouts' own blue
             RestoreColors(savedBases[i], picture, false, RESTORE_MATERIAL | RESTORE_PANE);
             continue;
         }
@@ -624,24 +673,79 @@ static void TintHUDArrows(const MainLayout& layout) {
     }
 }
 
-//the layouts outside races that take the HUD colors: the menu bands, the line under the settings rows, the main menu buttons' borders, the
-//flashes and the arrows (the selected settings' bases are colored after the animations, see AnimateAndApplyHUDColors)
+//The other lines with a light, by their panes' names (the pack's menus alone have them): "hud_line", around the main menu's boxes and the license
+//windows, a picture like the bands'; "hud_window", around a message window, and "hud_glow", the light along the inside of a button's border,
+//frames of one picture, so that each has one color at a time: with HUD colors it goes from HUD Color (Top) to (Bottom) and back, in step with
+//the bands' change where it is on the screen
+static bool hasTintedLines = false;
+//on a layout's root pane (its flag's other free bit): it has none of these lines, so that they are looked for once and not in every frame of a race's whole HUD
+static const u8 PANEFLAG_NO_LINES = 0x40;
+
+static void TintHUDLines(const MainLayout& layout) {
+    nw4r::lyt::Pane* root = layout.layout.rootPane;
+    if (root == nullptr || (root->flag & PANEFLAG_NO_LINES) != 0) return;
+    const bool isTinted = IsHUDTinted(); //also updates hudR to hudBB
+    if (!isTinted && !hasTintedLines) return;
+    bool hasLines = false;
+    const LayoutUIControl& control = *reinterpret_cast<const LayoutUIControl*>(reinterpret_cast<const u8*>(&layout) - offsetof(LayoutUIControl, layout)); //every layout that comes here is a control's
+    const float x = control.positionAndscale[3].position.x;
+    static const char* const names[] = { "hud_line", "hud_glow", "hud_window", "hud_window_00", "hud_window_01" }; //the last two in the yes and no window
+    for (u32 i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        nw4r::lyt::Pane* pane = layout.GetPaneByName(names[i]);
+        if (pane == nullptr) continue;
+        hasLines = true;
+        if (!isTinted && (pane->flag & PANEFLAG_HUD_TINTED) == 0) continue; //never colored: nothing to give back
+        if (i == 0) TintLinePicture(*static_cast<nw4r::lyt::Picture*>(pane), isTinted, 0.0f); //its place in the root pane, which has the control's
+        else {
+            nw4r::lyt::Material* frame = static_cast<nw4r::lyt::Window*>(pane)->GetFrameMaterial(0);
+            if (frame == nullptr) continue;
+            nw4r::ut::Color color;
+            SetMixedHUDColor(color, GetWave(x + pane->trans.x));
+            const u8 mixed[3] = { color.r, color.g, color.b };
+            const u8* light = isTinted ? mixed : lineLight;
+            const u8* line = isTinted ? mixed : i == 1 ? lineLight : lineCore;
+            GX::ColorS10& dark = frame->tevColours[0]; //the alphas stay
+            GX::ColorS10& bright = frame->tevColours[1];
+            if (i != 1) { //the picture of a button's light is white all over: its black color stays black
+                dark.r = light[0];
+                dark.g = light[1];
+                dark.b = light[2];
+            }
+            bright.r = line[0];
+            bright.g = line[1];
+            bright.b = line[2];
+        }
+        if (isTinted) {
+            pane->flag |= PANEFLAG_HUD_TINTED;
+            hasTintedLines = true;
+        }
+        else pane->flag &= ~PANEFLAG_HUD_TINTED;
+    }
+    if (!hasLines) root->flag |= PANEFLAG_NO_LINES;
+}
+
+//the layouts outside races that take the HUD colors: the menu bands, the line under the settings rows, the main menu buttons' borders, the lines
+//around boxes, windows and buttons with their light, the flashes and the arrows (the selected settings' bases are colored after the animations, see AnimateAndApplyHUDColors)
 static void ApplyHUDColors(const MainLayout& layout) {
     if (IsMenuBandLayout(layout.lytName)) TintMenuBand(layout);
     else {
         if (IsRuleRowLayout(layout.lytName)) TintRuleRowLine(layout);
         TintMainMenuButtonBorder(layout);
+        TintHUDLines(layout);
         TintHUDFlashes(layout);
         TintHUDArrows(layout);
     }
 }
 
-//A row's name turns from gray to pale yellow while the row is selected: the rows' animations set its material's white color (C1, which
-//the glyphs take) every frame, after OnUpdate, when LayoutUIControl::Draw animates the layout. Right after that, this turns the yellow
-//into the HUD colors: how far the white color has gone from gray to yellow, read from its red, is how far its text colors go from white
+//A row's name turns from gray blue to ice blue while the row is selected: the rows' animations set its material's white color (C1, which
+//the glyphs take) every frame, after OnUpdate, when LayoutUIControl::Draw animates the layout. Right after that, this turns the ice blue
+//into the HUD colors: how far the white color has gone from the one to the other, read from its red, is how far its text colors go from white
 //to HUD Color (Top) at the top and (Bottom) at the bottom, while the white color goes from gray to white so that they show as they are
-static const u8 rowNameFree[3] = { 150, 140, 128 }; //common_w023_rule_menu's text, its white color while not selected
-static const u8 rowNameSelectedRed = 255; //and the red of its yellow
+struct RowNameColor {
+    u8 free[3]; //common_w023_rule_menu's text, its white color while not selected
+    u8 selectedRed; //and the red of the one while it is
+};
+static const RowNameColor rowNameColors[2] = { { { 160, 182, 214 }, 196 }, { { 150, 140, 128 }, 255 } }; //the pack's blues, and the yellows of the game's and most players' menus
 
 static SavedColors savedRowName;
 
@@ -658,12 +762,13 @@ static void TintSelectedRowName(const MainLayout& layout) {
     SaveColors(savedRowName, name, true);
     name->flag |= PANEFLAG_HUD_TINTED;
     GX::ColorS10& white = material->tevColours[1];
-    float selected = static_cast<float>(white.r - rowNameFree[0]) / (rowNameSelectedRed - rowNameFree[0]);
+    const RowNameColor& color = rowNameColors[white.b > white.r ? 0 : 1]; //from the one to the other, the blues have more blue and the yellows more red
+    float selected = static_cast<float>(white.r - color.free[0]) / (color.selectedRed - color.free[0]);
     if (selected < 0.0f) selected = 0.0f;
     else if (selected > 1.0f) selected = 1.0f;
-    white.r = MixHUDChannel(rowNameFree[0], 255, selected);
-    white.g = MixHUDChannel(rowNameFree[1], 255, selected);
-    white.b = MixHUDChannel(rowNameFree[2], 255, selected);
+    white.r = MixHUDChannel(color.free[0], 255, selected);
+    white.g = MixHUDChannel(color.free[1], 255, selected);
+    white.b = MixHUDChannel(color.free[2], 255, selected);
     UpdateHUDColor();
     UpdateHUDColor2();
     nw4r::ut::Color top;

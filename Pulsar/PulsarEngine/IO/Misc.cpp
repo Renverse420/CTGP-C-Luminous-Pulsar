@@ -20,8 +20,10 @@ itself (/contents/globe.arc's earth.brres.LZ, which the game streams from the di
 disc's file is the original. The boot screen (Strap) too, since Beta 68: RipFromDiscHook. The 17 menu videos the pack leaves blank:
 RequestMovie. Until 2026-12-14 the XML put the pack's whole archives in the place of the game's, so a player's own archive and the pack's
 could not both be there. The UI holder has 4 archives, the common holder 3:
-  [0] the menu's own, /Scene/UI/<Menu>.szs      for Title, Race, Globe, Channel, MenuSingle, MenuOther the pack's when the disc's is the
-                                                 game's original, otherwise the disc's (the player's own, through My Stuff)
+  [0] the menu's own, /Scene/UI/<Menu>.szs      for Title, Race, Globe, Channel, MenuSingle, MenuOther and, since Beta 166, MenuMulti (the
+                                                 multiplayer menus: MenuSingle's files wherever the game's two archives have the same) the
+                                                 pack's when the disc's is the game's original, otherwise the disc's (the player's own, through
+                                                 My Stuff)
   [1] its language one, <Menu>_<lang>.szs        for Title and Race the pack's when the disc's is an original: since Beta 124 the part of
                                                  Language each of them needs (LangTitle 1.9 MB, LangRace 1.5 MB; Language, all 3 MB, with an
                                                  older LumMenus.pul)
@@ -52,7 +54,7 @@ struct PackMenu {
 static const PackMenu packMenus[] = {
     { "Title", 1721264, true, 1679455, 399685 }, { "Race", 999175, true, 999175, 269565 }, { "Globe", 685243, false, 641695, 94220 },
     { "Channel", 2202957, false, 1753919, 529915 }, { "MenuSingle", 1331300, false, 1131230, 416092 },
-    { "MenuOther", 1922488, false, 1878801, 116923 }
+    { "MenuOther", 1922488, false, 1878801, 116923 }, { "MenuMulti", 957459, false, 957459, 97997 }
 };
 static bool IsKoreanDisc() { return *reinterpret_cast<const char*>(0x80000003) == 'K'; } //the disc's id, RMCK
 //Title_<lang> and Race_<lang>: E F G I S (Europe), U M Q (US), J
@@ -65,6 +67,7 @@ static const char raceAssets[] = "/RaceAssets.szs";
 static const PackMenu* loadingMenu = nullptr; //the pack's menu whose archives the UI holder is loading
 static bool isPlayersBase = false; //its [0] is the player's own
 static bool isPlayersLanguage = false; //its [1] is
+static bool isPlayersTitle = false; //either is, and the menu is Title
 
 //LumMenus.pul (big endian): a header, the archives, the runs (each a Yaz0 stream unpacked at an offset of the archive), then the data
 static const char menusFile[] = "/Binaries/LumMenus.pul"; //Binaries\LumMenus.pul, through the XML's Binaries folder (LumMenus.bin with an XML line of its own in Betas 63-68)
@@ -460,6 +463,20 @@ static bool IsOriginalLanguage(const PackMenu& menu, u32 size) {
     return false;
 }
 
+//The title's layout is in the language archive and the pictures that it names are in the menu's, and only the two of the same maker fit each other: with one of them the
+//player's and the pack's other one, the layout would be without its pictures (the game crashes) or have another one's. So when either is the player's, both are
+//the disc's, the player's file and the game's other one, and [3] brings what the pack adds to the two, as on the Korean disc
+static bool HasPlayersTitle(const PackMenu& menu, const char* path, const char* languageSuffix) { //"/Scene/UI/Title.szs", "_E.szs"
+    if(GetDiscSize(path) != menu.originalSize) return true;
+    char languagePath[0x40];
+    const u32 length = strlen(path) - 4;
+    if(languageSuffix == nullptr || length + strlen(languageSuffix) >= sizeof(languagePath)) return false;
+    strcpy(languagePath, path);
+    strcpy(&languagePath[length], languageSuffix);
+    return !IsOriginalLanguage(menu, GetDiscSize(languagePath));
+}
+bool IsPlayersTitle() { return isPlayersTitle; } //for UI/UIColor.cpp
+
 //The Korean disc's UI holder loads <Menu>_K.szs first ([0]) and <Menu>_R.szs second ([1]): its base is searched before its language
 //archive, the other discs' the other way round. When both are the originals, the pack's archives go in as on the other discs, the base
 //in [0] and Language (Title, Race) or <Menu>Ko (the Korean texts alone) in [1], so that they are searched as they were made to be (the
@@ -505,8 +522,10 @@ void LoadAssetsFile(ArchiveFile* file, const char* path, EGG::Heap* decompressed
         const bool isKorean = IsKoreanDisc();
         if(file == &ui->archives[0]) {
             loadingMenu = isLanguage && !isKorean ? static_cast<const PackMenu*>(nullptr) : menu; //the Korean disc's [0] is its language one
-            isPlayersBase = false;
-            isPlayersLanguage = false;
+            const bool isTitle = loadingMenu != nullptr && loadingMenu->name[0] == 'T';
+            isPlayersTitle = isTitle && !isKorean && HasPlayersTitle(*loadingMenu, path, ui->archiveSuffixes[1]);
+            isPlayersBase = isPlayersTitle;
+            isPlayersLanguage = isPlayersTitle;
         }
         if(menu != nullptr && menu == loadingMenu) {
             if(isKorean) {
@@ -515,11 +534,11 @@ void LoadAssetsFile(ArchiveFile* file, const char* path, EGG::Heap* decompressed
             else {
                 const u32 size = GetDiscSize(path);
                 if(!isLanguage) {
-                    if(size != menu->originalSize) isPlayersBase = true;
+                    if(isPlayersBase || size != menu->originalSize) isPlayersBase = true;
                     else if(LoadFromMenus(file, menu->name, decompressedHeap, allocDirection, archiveHeap)) return;
                 }
                 else if(menu->hasLanguage) {
-                    if(!IsOriginalLanguage(*menu, size)) isPlayersLanguage = true;
+                    if(isPlayersLanguage || !IsOriginalLanguage(*menu, size)) isPlayersLanguage = true;
                     else if(LoadLanguage(file, menu->name, decompressedHeap, allocDirection, archiveHeap)) return;
                 }
             }

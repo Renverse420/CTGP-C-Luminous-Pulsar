@@ -333,24 +333,11 @@ void UpdatePage::HideBar() {
     this->bar[1].isHidden = true;
 }
 
-//The bar's color for how far the download is: from magenta at the start through violet, blue and cyan to green at the end. (One color for the whole
-//filling: between two colors that far apart, a picture's corners would mix grey in the middle)
+//The bar's color by how far it is: from blue to ice blue, as the launcher's (packs/luminous.h of its source: RRC_UI_BAR_START, RRC_UI_BAR_END)
 static void GetBarColor(float part, u8 rgb[3]) {
-    const float hue = (310.0f - 175.0f * part) / 60.0f; //of six sectors: 5.17 (magenta) down to 2.25 (green)
-    const int sector = static_cast<int>(hue);
-    const float f = hue - static_cast<float>(sector);
-    const float v = 0.96f, s = 0.84f;
-    const float p = v * (1.0f - s), q = v * (1.0f - s * f), u = v * (1.0f - s * (1.0f - f));
-    float r, g, b;
-    switch(sector) {
-        case 2: r = p; g = v; b = u; break;
-        case 3: r = p; g = q; b = v; break;
-        case 4: r = u; g = p; b = v; break;
-        default: r = v; g = p; b = q; break; //5
-    }
-    rgb[0] = static_cast<u8>(r * 255.0f);
-    rgb[1] = static_cast<u8>(g * 255.0f);
-    rgb[2] = static_cast<u8>(b * 255.0f);
+    static const float start[3] = { 36.0f, 112.0f, 230.0f };
+    static const float end[3] = { 150.0f, 208.0f, 255.0f };
+    for(int i = 0; i < 3; ++i) rgb[i] = static_cast<u8>(start[i] + (end[i] - start[i]) * part);
 }
 
 void UpdatePage::SetBar(u32 done, u32 total) {

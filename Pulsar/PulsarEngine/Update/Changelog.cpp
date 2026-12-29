@@ -29,7 +29,7 @@ static const float firstLineY = 125.0f;
 static const float lineSpacing = 19.3f;
 static const float lineWidth43 = 490.0f;
 static const float lineWidth169 = 598.0f;
-static const u32 betaColor = 0xFFC832FF;
+static const u32 betaColor = 0x9AD0FFFF;
 static const u32 changeColor = 0xFFFFFFFF;
 
 bool Changelog::IsAvailable() {
