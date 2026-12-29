@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-29: Luminous Redux Beta 168, CTGP Classic v5 Beta 56
+
+### Menus
+- Luminous Redux, **HUD Colors**: the borders in the menus have both HUD colors again, as in Beta 166 (`UI/UIColor.cpp`). In Beta 167 they had HUD Color (Top) alone. Everything else of Beta 167 stays.
+- CTGP Classic: on a Wii or Wii U, the main menu's last button opens the **CTGP Classic Launcher**, in place of the Homebrew Channel, the way Luminous Redux's has opened the Luminous Launcher since Beta 167 (`UI/LauncherButton.cpp`). With neither its channel nor a usable launcher on the SD card, it still opens the Homebrew Channel.
+
+### Builds of your own
+- What CTGP Classic has different for its button isn't in this repo: `/apps/CTGPClassicLauncher/boot.dol` in `Update/Restart.cpp`, the channel UCTC (0x55435443) in `Debug/ExceptionHandler.cpp`, and the texts 0x7de, 0x7ea and 0x2e2f in its `RaceAssets.szs`.
+
+### Tests
+- Luminous Redux, in Dolphin on the Japanese disc: a walk through the menus with two HUD colors, in test builds with Beta 166's and Beta 168's code. The borders look the same in all 41 pairs of pictures.
+- CTGP Classic's button, in test builds that show it in Dolphin: three rounds on each of the four discs. On the Japanese disc also with the launcher's channel installed and with it deleted, from a pack that was started without the launcher (there a test build read the launcher from the console's memory, as Dolphin has no Riivolution), and while the game looked for a newer beta. Without the channel's ticket, or with an unusable launcher on the card, the button goes to the Homebrew Channel; that is untested, as the game ends there in Dolphin.
+- The finished files of both packs: the start on all four discs into the title demo's races.
+- Both packs logged in to Retro WFC before the announcement. After it, eight emulated consoles took the new betas from the real server.
+- Not tested on a console.
+
 ## 2026-12-29: Luminous Redux Beta 167, CTGP Classic v5 Beta 55
 
 ### Battles and team races
