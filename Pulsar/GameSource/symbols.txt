@@ -2348,6 +2348,7 @@ GetRaceinfoRandom__9DriverMgrFv = 0x807bd718
 sInstance__9DriverMgr = 0x809c23f8
 isOnlineRace__9DriverMgr = 0x809c38b9
 isTT__9DriverMgr = 0x809c38bc
+isTeams__9DriverMgr = 0x809c38bd
 ChangeFocusedPlayer__9DriverMgrFUc = 0x8078dde4
 
 

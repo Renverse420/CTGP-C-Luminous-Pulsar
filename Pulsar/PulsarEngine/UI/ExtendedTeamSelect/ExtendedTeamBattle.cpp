@@ -17,6 +17,7 @@
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
 #include <MarioKartWii/Item/Obj/ItemObj.hpp>
+#include <MarioKartWii/Driver/DriverManager.hpp>
 
 class ObjBalloon { //a battle balloon (no header of its own)
 public:
@@ -327,8 +328,10 @@ static u32 BattleTeamModeAt(const u8* address) { //address: the race's modeFlags
     const u32 real = *reinterpret_cast<const u32*>(address);
     return ExtendedTeamManager::IsBattleActivated() ? real | 2 : real;
 }
-static u32 BattleItemTeamModeAt(const u8* address) { //address: the item manager's team mode byte
-    return ExtendedTeamManager::IsBattleActivated() ? 1 : *address;
+//The item code's own copy of the switch (DriverMgr::isTeams, of the race it was made for). Not by the address the load had: until 2026-12-29 that was 32 bytes off (and
+//PAL's), so that every race and battle without Extended Teams took whatever was there for the switch: rings around the items of a race, and none in the game's own teams
+static u32 BattleItemTeamModeAt(const u8*) {
+    return ExtendedTeamManager::IsBattleActivated() || DriverMgr::isTeams;
 }
 
 //In place of "lwz/lbz dst, offset(base)": dst gets function(base + offset). Every other register is kept, the condition register, the count
@@ -349,23 +352,23 @@ TEAM_LOAD(KartFibTeamMode, 0x80573290, r0, r5, 2960, BattleTeamModeAt)
 TEAM_LOAD(KartFibTeam1, 0x805732a4, r4, r4, 244, BattleTeamAt)
 TEAM_LOAD(KartFibTeam2, 0x805732c4, r0, r3, 244, BattleTeamAt)
 //Item::Obj::OnObjCollision: two teammates' items pass each other
-TEAM_LOAD(ItemItemTeamMode, 0x807a1428, r5, r5, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(ItemItemTeamMode, 0x807a1428, r5, r5, 0, BattleItemTeamModeAt)
 TEAM_LOAD(ItemItemTeam1, 0x807a1484, r6, r3, 244, BattleTeamAt)
 TEAM_LOAD(ItemItemTeam2, 0x807a14a0, r3, r3, 244, BattleTeamAt)
 //Item::GessoMgr::ApplyBlooper: its two ways of choosing whom it inks
 TEAM_LOAD(BlooperTeam1, 0x807a97c0, r7, r4, 244, BattleTeamAt)
 TEAM_LOAD(BlooperTeam2, 0x807a97e0, r4, r4, 244, BattleTeamAt)
-TEAM_LOAD(BlooperTeamMode, 0x807a9850, r0, r29, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(BlooperTeamMode, 0x807a9850, r0, r29, 0, BattleItemTeamModeAt)
 TEAM_LOAD(BlooperTeam3, 0x807a987c, r5, r3, 244, BattleTeamAt)
 TEAM_LOAD(BlooperTeam4, 0x807a9898, r0, r3, 244, BattleTeamAt)
 //Item::ObjKumo::OnFinishKill: the thundercloud is passed on to an opponent only
 TEAM_LOAD(CloudTeam1, 0x807b0b9c, r7, r5, 244, BattleTeamAt)
 TEAM_LOAD(CloudTeam2, 0x807b0bb8, r0, r5, 244, BattleTeamAt)
 //Item::PowMgr::DeployPow and Item::ObjThunder::ApplyToPlayers
-TEAM_LOAD(PowTeamMode, 0x807b1e68, r6, r8, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(PowTeamMode, 0x807b1e68, r6, r8, 0, BattleItemTeamModeAt)
 TEAM_LOAD(PowTeam1, 0x807b1e84, r30, r6, 244, BattleTeamAt)
 TEAM_LOAD(PowTeam2, 0x807b1e9c, r6, r6, 244, BattleTeamAt)
-TEAM_LOAD(LightningTeamMode, 0x807b7c60, r0, r30, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(LightningTeamMode, 0x807b7c60, r0, r30, 0, BattleItemTeamModeAt)
 TEAM_LOAD(LightningTeam1, 0x807b7c74, r4, r3, 244, BattleTeamAt)
 TEAM_LOAD(LightningTeam2, 0x807b7c94, r0, r3, 244, BattleTeamAt)
 
@@ -668,9 +671,9 @@ kmCall(0x807a40b4, LoadItemRing);
 kmCall(0x807ab3d0, LoadItemRing);
 kmCall(0x807aeff8, LoadItemRing);
 
-TEAM_LOAD(BananaRingMode, 0x807a4088, r0, r4, 14493, BattleItemTeamModeAt)
-TEAM_LOAD(RedShellRingMode, 0x807ab3a4, r0, r4, 14493, BattleItemTeamModeAt)
-TEAM_LOAD(GreenShellRingMode, 0x807aefcc, r0, r4, 14493, BattleItemTeamModeAt)
+TEAM_LOAD(BananaRingMode, 0x807a4088, r0, r4, 0, BattleItemTeamModeAt)
+TEAM_LOAD(RedShellRingMode, 0x807ab3a4, r0, r4, 0, BattleItemTeamModeAt)
+TEAM_LOAD(GreenShellRingMode, 0x807aefcc, r0, r4, 0, BattleItemTeamModeAt)
 TEAM_LOAD(RingOwnerTeam, 0x8079e3e4, r30, r4, 244, BattleTeamAt) //the ring's color (0 red, else blue) and whose screens show it
 TEAM_LOAD(RingScreenTeam, 0x8079e450, r0, r3, 244, BattleTeamAt) //a screen's player
 
