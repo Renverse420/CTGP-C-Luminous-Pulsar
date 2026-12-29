@@ -24,7 +24,8 @@ could not both be there. The UI holder has 4 archives, the common holder 3:
                                                  multiplayer menus: MenuSingle's files wherever the game's two archives have the same) the
                                                  pack's when the disc's is the game's original, otherwise the disc's (the player's own, through
                                                  My Stuff)
-  [1] its language one, <Menu>_<lang>.szs        for Title and Race the pack's when the disc's is an original: since Beta 124 the part of
+  [1] its language one, <Menu>_<lang>.szs        for Title and Race the pack's unless My Stuff has one (until 2026-12-29: when the disc's
+                                                 is an original, IsFromMyStuff): since Beta 124 the part of
                                                  Language each of them needs (LangTitle 1.9 MB, LangRace 1.5 MB; Language, all 3 MB, with an
                                                  older LumMenus.pul)
   [2] /UIAssets.szs (menus), /RaceAssets.szs (race)
@@ -463,6 +464,10 @@ static bool IsOriginalLanguage(const PackMenu& menu, u32 size) {
     return false;
 }
 
+//A language archive of the player's own comes from My Stuff. One that only isn't Nintendo's is the disc image's (2026-12-29: images made for another online service have texts of
+//their own in it), and that is no choice of the player's: the pack's goes in as with any other image. Its title picture and the image's logo didn't fit each other
+static bool IsFromMyStuff(const char* path) { return DVD::ConvertPathToEntryNum(path) != MyStuff::GetEntryNumWithout(path); }
+
 //The title's layout is in the language archive and the pictures that it names are in the menu's, and only the two of the same maker fit each other: with one of them the
 //player's and the pack's other one, the layout would be without its pictures (the game crashes) or have another one's. So when either is the player's, both are
 //the disc's, the player's file and the game's other one, and [3] brings what the pack adds to the two, as on the Korean disc
@@ -473,7 +478,7 @@ static bool HasPlayersTitle(const PackMenu& menu, const char* path, const char* 
     if(languageSuffix == nullptr || length + strlen(languageSuffix) >= sizeof(languagePath)) return false;
     strcpy(languagePath, path);
     strcpy(&languagePath[length], languageSuffix);
-    return !IsOriginalLanguage(menu, GetDiscSize(languagePath));
+    return IsFromMyStuff(languagePath) && !IsOriginalLanguage(menu, GetDiscSize(languagePath));
 }
 bool IsPlayersTitle() { return isPlayersTitle; } //for UI/UIColor.cpp
 
@@ -493,7 +498,7 @@ static bool LoadKoreanMenu(ArchiveFile* file, const char*& path, const PackMenu&
     char& letter = otherPath[length - 5]; //<Menu>_K.szs or <Menu>_R.szs
     if(isFirst) {
         letter = 'R';
-        isKoreanPackMenu = GetDiscSize(path) == menu.koreanLanguageSize && GetDiscSize(otherPath) == menu.koreanSize;
+        isKoreanPackMenu = (GetDiscSize(path) == menu.koreanLanguageSize || !IsFromMyStuff(path)) && GetDiscSize(otherPath) == menu.koreanSize;
         if(isKoreanPackMenu && LoadFromMenus(file, menu.name, decompressedHeap, allocDirection, archiveHeap)) return true;
         isKoreanPackMenu = false;
         isPlayersBase = true; //[3]: the pack's added files
@@ -538,7 +543,7 @@ void LoadAssetsFile(ArchiveFile* file, const char* path, EGG::Heap* decompressed
                     else if(LoadFromMenus(file, menu->name, decompressedHeap, allocDirection, archiveHeap)) return;
                 }
                 else if(menu->hasLanguage) {
-                    if(isPlayersLanguage || !IsOriginalLanguage(*menu, size)) isPlayersLanguage = true;
+                    if(isPlayersLanguage || (IsFromMyStuff(path) && !IsOriginalLanguage(*menu, size))) isPlayersLanguage = true;
                     else if(LoadLanguage(file, menu->name, decompressedHeap, allocDirection, archiveHeap)) return;
                 }
             }
