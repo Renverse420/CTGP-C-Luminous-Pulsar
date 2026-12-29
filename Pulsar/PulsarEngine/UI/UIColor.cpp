@@ -96,9 +96,31 @@ static asm void GameGetHudSlotIdColorSingle(register const void* manipulator, re
     b GetHudSlotIdColorSingle2nd
 }
 
+//one channel of a color mixed with another's: 0 gives the first, 1 the second
+static u8 MixHUDChannel(u8 top, u8 bottom, float bottomWeight) {
+    return static_cast<u8>(top + (static_cast<float>(bottom) - top) * bottomWeight + 0.5f);
+}
+
+//The border of a menu's button, option, value box or page tab is HUD Color (Top) all around since Beta 167 (the user, whose (Bottom) is a
+//dark blue: "you see all the dark blue parts on the borders can you make that match the hud color 1"): until then the dark places of the
+//pattern that runs along it were (Bottom). They have (Top) itself now and the bright ones a lighter one, so that the pattern still moves
+static const float BORDER_SHINE = 0.3f; //how far the bright places go toward white
+
+static void GetBorderColors(RGBA16* c0, RGBA16* c1) {
+    UpdateHUDColor();
+    c0->red = hudR;
+    c0->green = hudG;
+    c0->blue = hudB;
+    c0->alpha = 0xFD;
+    c1->red = MixHUDChannel(hudR, 255, BORDER_SHINE);
+    c1->green = MixHUDChannel(hudG, 255, BORDER_SHINE);
+    c1->blue = MixHUDChannel(hudB, 255, BORDER_SHINE);
+    c1->alpha = 0xFD;
+}
+
 //ControlManipulator::GetHudColor (a control's frame, every frame) and GetHudSlotIdColor (a player's): the HUD colors, or the game's
 static void GetManipulatorHUDColor(const void* manipulator, RGBA16* c0, RGBA16* c1) {
-    if (IsHUDColorOn()) GetHUDColor(nullptr, c0, c1);
+    if (IsHUDColorOn()) GetBorderColors(c0, c1);
     else GameGetHudColor(manipulator, c0, c1);
 }
 kmBranch(0x805f03dc, GetManipulatorHUDColor);
@@ -108,6 +130,21 @@ static void GetSlotHUDColor(u32 hudSlotId, RGBA16* c0, RGBA16* c1) {
     else GameGetHudSlotIdColor(hudSlotId, c0, c1);
 }
 kmBranch(0x805f0440, GetSlotHUDColor);
+
+//the same question for a border: the chosen cup's, while it goes to the page of its tracks (CtrlMenuCourseSelectCupSub::OnUpdate) or arenas
+//(CtrlMenuBattleStageSelectCupSub::OnUpdate), and TintAnimatedBorder's
+static void GetSlotBorderColors(u32 hudSlotId, RGBA16* c0, RGBA16* c1) {
+    if (IsHUDColorOn()) GetBorderColors(c0, c1);
+    else GameGetHudSlotIdColor(hudSlotId, c0, c1);
+}
+kmCall(0x807e49f0, GetSlotBorderColors);
+kmCall(0x807e4b24, GetSlotBorderColors);
+kmCall(0x807e4d48, GetSlotBorderColors);
+kmCall(0x807e4e80, GetSlotBorderColors);
+kmCall(0x807e17f4, GetSlotBorderColors);
+kmCall(0x807e1928, GetSlotBorderColors);
+kmCall(0x807e1b4c, GetSlotBorderColors);
+kmCall(0x807e1c84, GetSlotBorderColors);
 
 void GetHUDBaseColor(void* self, RGBA16* c) {
     if (!IsHUDColorOn()) {
@@ -189,12 +226,6 @@ static const u32 BAND_WAVE_PERIOD = 3000; //ms for a point to go to the mix and 
 static const float BAND_WAVE_LENGTH = 4000.0f; //layout units: the widest pieces are about 1000 wide, a quarter of a wave
 static const float BAND_WAVE_MIX = 0.5f; //how far toward the other color it goes: 0.5 reaches the even mix, 1 the other color
 
-//one channel of HUD Color (Top) mixed with (Bottom): 0 gives the top channel, 1 the bottom one. Unlike GetHUDRaceColor, the bottom
-//color keeps the channels HUD Color (Top) has at 0
-static u8 MixHUDChannel(u8 top, u8 bottom, float bottomWeight) {
-    return static_cast<u8>(top + (static_cast<float>(bottom) - top) * bottomWeight + 0.5f);
-}
-
 //the x of a pane's left and right edges in the layout: its size and horizontal origin give its rectangle, then its position and
 //scale and those of its parents apply (the bands have no rotation)
 static void GetPaneEdgesX(const nw4r::lyt::Pane& pane, float& left, float& right) {
@@ -219,13 +250,15 @@ static void SetMixedHUDColor(nw4r::ut::Color& color, float bottomWeight) { //the
     color.b = MixHUDChannel(hudB, hudBB, bottomWeight);
 }
 
-//a piece's four corners, each where the animation is at its x (xOffset: where its control is)
-static void SetWaveColors(nw4r::lyt::Picture& piece, float xOffset) {
+//a piece's four corners, each where the animation is at its x (xOffset: where its control is). isBox: the line around a box goes between
+//HUD Color (Top) and the mix only, its bottom from the mix to (Top) while its top goes from (Top) to the mix: with a band's colors its
+//lower half would turn (Bottom) all over, while a band's line, near the middle of its picture, never does
+static void SetWaveColors(nw4r::lyt::Picture& piece, float xOffset, bool isBox) {
     float edgesX[2];
     GetPaneEdgesX(piece, edgesX[0], edgesX[1]);
     for (u32 vtx = 0; vtx < 4; ++vtx) { //0 and 1 are the top left and right vertices, 2 and 3 the bottom ones
         const float towardMix = GetWave(edgesX[vtx & 1] + xOffset) * BAND_WAVE_MIX;
-        SetMixedHUDColor(piece.vertexColours[vtx], vtx < 2 ? towardMix : 1.0f - towardMix); //some unused pieces are hidden with a vertex alpha of 0
+        SetMixedHUDColor(piece.vertexColours[vtx], vtx < 2 ? towardMix : (isBox ? BAND_WAVE_MIX : 1.0f) - towardMix); //some unused pieces are hidden with a vertex alpha of 0
     }
 }
 
@@ -243,10 +276,10 @@ static void SetMaterialRGB(nw4r::lyt::Pane& pane, const u8* light, const u8* lin
 static const u8 white[3] = { 255, 255, 255 };
 
 //a line with its light, a picture: the HUD colors, or (isTinted false) its own two colors back
-static void TintLinePicture(nw4r::lyt::Picture& line, bool isTinted, float xOffset) {
+static void TintLinePicture(nw4r::lyt::Picture& line, bool isTinted, float xOffset, bool isBox) {
     if (isTinted) {
         SetMaterialRGB(line, white, white);
-        SetWaveColors(line, xOffset);
+        SetWaveColors(line, xOffset, isBox);
         return;
     }
     SetMaterialRGB(line, lineLight, lineCore);
@@ -335,8 +368,8 @@ static void TintMenuBand(const MainLayout& layout) {
         nw4r::lyt::Picture* piece = static_cast<nw4r::lyt::Picture*>(layout.GetPaneByName(panes[i]));
         if (piece == nullptr) continue;
         if (!isTinted && (piece->flag & PANEFLAG_HUD_TINTED) == 0) continue; //never colored: nothing to give back
-        if (hasLines) TintLinePicture(*piece, isTinted, 0.0f);
-        else SetWaveColors(*piece, 0.0f);
+        if (hasLines) TintLinePicture(*piece, isTinted, 0.0f, false);
+        else SetWaveColors(*piece, 0.0f, false);
         if (isTinted) piece->flag |= PANEFLAG_HUD_TINTED;
         else piece->flag &= ~PANEFLAG_HUD_TINTED;
     }
@@ -420,9 +453,9 @@ static void RestoreColors(const SavedColors& saved, nw4r::lyt::Pane* pane, bool 
 //Settings rows: the rows of option buttons (RadioButtonControl, in the settings and in the game's VS and battle rules) use
 //common_w023_rule_menu, whose fuchi_pattern is the thin line under the row. The layout's vertex colors tint it (yellow in the game's
 //copy) and nothing changes them, while RadioButtonControl::Update gives the option buttons' frames the HUD colors every frame. The line
-//takes the frames' colors: HUD Color (Bottom) in C0 and HUD Color (Top) in C1, as GetHUDColor gives them to the frames, with white
-//vertex colors so that they show as they are; its alphas stay, as they make its pattern and its fade to the right. The rows' animation
-//groups don't take in the line, so no animation overwrites these colors before it is drawn
+//takes the frames' colors (GetBorderColors), with white vertex colors so that they show as they are; its alphas stay, as they make its
+//pattern and its fade to the right. The rows' animation groups don't take in the line, so no animation overwrites these colors before it
+//is drawn
 static bool IsRuleRowLayout(const char* layoutName) {
     return strcmp(layoutName, "common_w023_rule_menu") == 0;
 }
@@ -440,16 +473,13 @@ static void TintRuleRowLine(const MainLayout& layout) {
     }
     SaveColors(savedRuleRowLine, line, false);
     line->flag |= PANEFLAG_HUD_TINTED;
-    UpdateHUDColor();
-    UpdateHUDColor2();
-    GX::ColorS10& bottom = material->tevColours[0]; //where the pattern is dark
-    bottom.r = hudRR;
-    bottom.g = hudGG;
-    bottom.b = hudBB;
-    GX::ColorS10& top = material->tevColours[1]; //where it is bright
-    top.r = hudR;
-    top.g = hudG;
-    top.b = hudB;
+    RGBA16 colors[2]; //where the pattern is dark, where it is bright
+    GetBorderColors(&colors[0], &colors[1]);
+    for (u32 i = 0; i < 2; ++i) {
+        material->tevColours[i].r = colors[i].red;
+        material->tevColours[i].g = colors[i].green;
+        material->tevColours[i].b = colors[i].blue;
+    }
     for (u32 vtx = 0; vtx < 4; ++vtx) {
         nw4r::ut::Color& color = line->vertexColours[vtx]; //only the color, the alphas fade the line out
         color.r = 255;
@@ -675,8 +705,9 @@ static void TintHUDArrows(const MainLayout& layout) {
 
 //The other lines with a light, by their panes' names (the pack's menus alone have them): "hud_line", around the main menu's boxes and the license
 //windows, a picture like the bands'; "hud_window", around a message window, and "hud_glow", the light along the inside of a button's border,
-//frames of one picture, so that each has one color at a time: with HUD colors it goes from HUD Color (Top) to (Bottom) and back, in step with
-//the bands' change where it is on the screen
+//frames of one picture, so that each has one color at a time: with HUD colors a window's goes from HUD Color (Top) to the mix and back, a
+//button's has its border's color, (Top), and gets weaker and stronger, in step with the bands' change where they are on the screen
+static const float GLOW_WEAKEST = 0.45f;
 static bool hasTintedLines = false;
 //on a layout's root pane (its flag's other free bit): it has none of these lines, so that they are looked for once and not in every frame of a race's whole HUD
 static const u8 PANEFLAG_NO_LINES = 0x40;
@@ -695,18 +726,21 @@ static void TintHUDLines(const MainLayout& layout) {
         if (pane == nullptr) continue;
         hasLines = true;
         if (!isTinted && (pane->flag & PANEFLAG_HUD_TINTED) == 0) continue; //never colored: nothing to give back
-        if (i == 0) TintLinePicture(*static_cast<nw4r::lyt::Picture*>(pane), isTinted, 0.0f); //its place in the root pane, which has the control's
+        if (i == 0) TintLinePicture(*static_cast<nw4r::lyt::Picture*>(pane), isTinted, 0.0f, true); //its place in the root pane, which has the control's
         else {
             nw4r::lyt::Material* frame = static_cast<nw4r::lyt::Window*>(pane)->GetFrameMaterial(0);
             if (frame == nullptr) continue;
+            const bool isButton = i == 1;
+            const float wave = GetWave(x + pane->trans.x);
             nw4r::ut::Color color;
-            SetMixedHUDColor(color, GetWave(x + pane->trans.x));
+            SetMixedHUDColor(color, isButton ? 0.0f : wave * BAND_WAVE_MIX);
             const u8 mixed[3] = { color.r, color.g, color.b };
             const u8* light = isTinted ? mixed : lineLight;
-            const u8* line = isTinted ? mixed : i == 1 ? lineLight : lineCore;
-            GX::ColorS10& dark = frame->tevColours[0]; //the alphas stay
+            const u8* line = isTinted ? mixed : isButton ? lineLight : lineCore;
+            GX::ColorS10& dark = frame->tevColours[0]; //the alphas stay, but for how strong a button's light is
             GX::ColorS10& bright = frame->tevColours[1];
-            if (i != 1) { //the picture of a button's light is white all over: its black color stays black
+            if (isButton) bright.a = isTinted ? static_cast<s16>(255.0f * (1.0f - (1.0f - GLOW_WEAKEST) * wave)) : 255;
+            else { //the picture of a button's light is white all over: its black color stays black
                 dark.r = light[0];
                 dark.g = light[1];
                 dark.b = light[2];
@@ -814,8 +848,8 @@ static void TintPointer(const MainLayout& layout) {
 
 //A scroller's arrows have a gold border. UpDownControl::Update gives it the HUD colors like the option buttons' frames, but the arrows'
 //Loop animation (fuchi_check_loop, which scrolls the border's pattern) also keys its material colors, to white and pale yellow, and it
-//is applied after, when the control is drawn. Right after that, the border takes again what the game gives the frames (GetHUDColor):
-//HUD Color (Bottom) where the pattern is dark (C0) and (Top) where it is bright (C1), alphas included, as the game copies them.
+//is applied after, when the control is drawn. Right after that, the border takes again what the game gives the frames (GetBorderColors),
+//alphas included, as the game copies them.
 //The same goes for the frame of the settings' corner button (SettingsPanel's PlaceCornerFrame), which is the game's Back: its animation
 //keys white and a pale green, the only button with those, so there the frames' colors come back with the HUD colors off too
 static void SetColor(GX::ColorS10& color, const RGBA16& from) {
@@ -836,7 +870,7 @@ static void TintAnimatedBorder(const MainLayout& layout) {
     if (material == nullptr) return;
     RGBA16 dark;
     RGBA16 bright;
-    GetSlotHUDColor(0, &dark, &bright); //the HUD colors, or the game's for its first player
+    GetSlotBorderColors(0, &dark, &bright); //the HUD color, or the game's two for its first player
     SetColor(material->tevColours[0], dark);
     SetColor(material->tevColours[1], bright);
 }
