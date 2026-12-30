@@ -69,6 +69,8 @@ struct RemoteTrack {
     float liveLatency;  // frames, 0 while using the start estimate
     float lastOff;  // the last packet's delay against the average
     u8 farOff;  // packets in a row that were far from it
+    bool isTold;
+    float told;  // frames there and back, by an older beta's number and ours (ReadPacketAge)
     float jump;  // from the one before them to the first of them
 
     // Motion
@@ -108,6 +110,7 @@ static const float MIN_LATENCY = 1.0f;
 static const float MAX_LATENCY = 22.0f;
 static const float USUAL_LATENCY = 6.0f;
 static const float WATCHING_LATENCY = 2.0f;  // no kart of its own to compare with: a little late, but as they really drove
+static const float TOLD_FRAMES = 0.7f;  // too many in what an older beta tells (ReadPacketAge). Measured: with 0 its karts are 10 to 13 ms early at any ping, with 0.5 to 0.9 in place
 static const float WAITING_FRAMES = 0.4f;  // for the next frame, at both ends together. Measured: with 0.4 the karts are neither early nor late, with 1 a sixth further off
 static const float MAX_AGE = 30.0f;
 static const float MAX_TURN = 0.06f;  // per frame, in radians: what changes its way faster than that was hit
@@ -239,26 +242,34 @@ static float GetStartLatency(const RemoteTrack &track, u32 playerId) {
     return ClampFloat(USUAL_LATENCY, low, high);  // median
 }
 
+static float GetPacketRate(const RemoteTrack &track) {
+    return track.rate > 0.97f && track.rate < 1.03f ? 1.0f : track.rate;
+}
+
+// For a console with a beta from before 170, 0 if unknown. One way is in its frames, the other in ours
+static float GetToldLatency(const RemoteTrack &track) {
+    if (!track.isTold)
+        return 0.0f;
+    return ClampFloat(track.told / (GetOwnPace() * (1.0f + GetPacketRate(track))) - TOLD_FRAMES, MIN_LATENCY, MAX_LATENCY);
+}
+
 static float GetLatency(RemoteTrack &track, u32 playerId) {
     if (IsWatching())
         return WATCHING_LATENCY;
     const RKNet::Controller *controller = RKNet::Controller::sInstance;
     const float live = controller ? GetLiveLatency(controller->aidsBelongingToPlayerIds[playerId]) : 0.0f;
+    const float measured = live > 0.0f ? ClampFloat(live * 0.06f + WAITING_FRAMES, MIN_LATENCY, MAX_LATENCY) : GetToldLatency(track);  // 0: unknown
     if (track.liveLatency == 0.0f) {
         const float start = GetStartLatency(track, playerId);
-        if (live == 0.0f)
+        if (measured == 0.0f)
             return start;
         track.liveLatency = start;
     }
 
-    const float target = live > 0.0f ? ClampFloat(live * 0.06f + WAITING_FRAMES, MIN_LATENCY, MAX_LATENCY) : GetStartLatency(track, playerId);
+    const float target = measured > 0.0f ? measured : GetStartLatency(track, playerId);
     const float latency = track.liveLatency + ClampFloat(target - track.liveLatency, -0.25f, 0.25f);
-    track.liveLatency = live == 0.0f && latency == target ? 0.0f : latency;
+    track.liveLatency = measured == 0.0f && latency == target ? 0.0f : latency;
     return latency;
-}
-
-static float GetPacketRate(const RemoteTrack &track) {
-    return track.rate > 0.97f && track.rate < 1.03f ? 1.0f : track.rate;
 }
 
 static void UpdateClock(RemoteTrack &track, const KartNetReceiver &receiver, u32 now) {
@@ -313,6 +324,36 @@ static void UpdateClock(RemoteTrack &track, const KartNetReceiver &receiver, u32
     track.lastFrame = now;
 }
 
+// The 3 spare bytes of the race header, for consoles with a beta from before 170 and from them: the mark, the number mixed with AGE_CHECK, the number.
+// DirectJoin/LateJoin.cpp's pages have the marks 0xB0 to 0xBF
+static const u8 AGE_MARK = 0xD5;  // +1, +2: from a console that asks for fewer packets
+static const u8 AGE_CHECK = 0x5A;
+static const u8 NO_AGE_CHECK = 0xA5;  // instead of it: only what the console asks for
+
+// An older beta says in the header of its packets how far this console's timer is behind its own when our packets get there (its AddPacketAge). We know the
+// same of its packets: in the sum of both the timers cancel out, and what stays is the way there and back. Both have to be of the same moment, as the
+// timer of a console that can't keep up falls back more and more: so only when its number arrives, which isn't with every packet
+static void ReadPacketAge(RemoteTrack &track, const KartNetReceiver &receiver, u32 aid) {
+    const RKNet::Controller *controller = RKNet::Controller::sInstance;
+    if (aid >= 12 || !IsOlderVersion(aid))
+        return;
+    const u32 buffer = controller->lastReceivedBufferUsed[aid][RKNet::PACKET_RACEHEADER1];
+    if (buffer >= 2 || controller->splitReceivedRACEPackets[buffer][aid] == nullptr)
+        return;
+    const RKNet::PacketHolder<RKNet::RACEHEADER1Packet> *holder = controller->splitReceivedRACEPackets[buffer][aid]->GetPacketHolder<RKNet::RACEHEADER1Packet>();
+    if (holder == nullptr || holder->packet == nullptr || holder->packetSize < sizeof(RKNet::RACEHEADER1Packet))
+        return;
+    const u8 *spare = holder->packet->unknown_0x25;
+    if (holder->packet->timer != receiver.packetTimer || spare[0] < AGE_MARK || spare[0] > AGE_MARK + 2 || (spare[1] ^ spare[2]) != AGE_CHECK)
+        return;
+    const s32 whole = static_cast<s32>(track.delay);
+    s32 both = static_cast<u8>(static_cast<u8>(whole) + spare[2]);  // the numbers go around at 256, their sum is small
+    if (both >= 248)
+        both -= 256;  // just below 0: two consoles next to each other
+    track.isTold = both <= 120;
+    track.told = static_cast<float>(both) + (track.delay - static_cast<float>(whole));
+}
+
 // Frames that this console made since the sender wrote the packet. The latency is in 60ths of a second, in which a slow console makes fewer
 static float GetPacketAge(RemoteTrack &track, const KartNetReceiver &receiver, u32 playerId) {
     const float delay = static_cast<float>(static_cast<s32>(track.lastFrame - receiver.packetTimer));
@@ -361,6 +402,7 @@ static void OnPacket(KartNetReceiver *receiver, s32 frames) {
 
     RemoteTrack &track = tracks[playerId];
     UpdateClock(track, *receiver, Raceinfo::sInstance->raceFrames);
+    ReadPacketAge(track, *receiver, RKNet::Controller::sInstance->aidsBelongingToPlayerIds[playerId]);
     if (IsScripted(*receiver)) {
         track.isMoving = false;
         setTarget(receiver, frames);
@@ -521,11 +563,6 @@ static void OnFrame(KartNetReceiver *receiver) {
 kmCall(0x80589eb8, OnFrame);
 
 // ---- for consoles with a beta from before 170 ----
-
-// The 3 spare bytes: the mark, the number mixed with AGE_CHECK, the number. DirectJoin/LateJoin.cpp's pages have the marks 0xB0 to 0xBF
-static const u8 AGE_MARK = 0xD5;  // +1, +2: from a console that asks for fewer packets
-static const u8 AGE_CHECK = 0x5A;
-static const u8 NO_AGE_CHECK = 0xA5;  // instead of it: only what the console asks for
 
 void AddPacketAge(PulRH1 &packet, u8 destAid) {
     static u32 pick = 0x1B873593;
