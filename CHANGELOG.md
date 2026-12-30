@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-12-30: Luminous Redux Beta 170, CTGP Classic v5 Beta 58
+
+### Netcode
+- **Races and battles have a new netcode**, in every room and worldwide, on Retro WFC and Direct Connection. It is [patchzyy's netcode for Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar/commit/536f4016bc7cba3f8591aa963299a04072499486) (GPL v3) with changes of our own. It replaces the one that the packs have had since Luminous Redux Beta 116.
+- **From patchzyy:** the network loop has one pass for every frame of the game, and a packet takes one call to the network chip instead of two. Each race packet carries 12 more bytes. From these, every console learns during the whole race how long packets take to each of the others, and how many get lost. Who is near gets the most packets, and nobody gets more than their connection can take. The other karts are led to where their players are by now, and take over speed and direction at once (`Network/RaceSocket.cpp`, `RaceLink.cpp`, `RacePacer.hpp`, `RacePacing.cpp`, `RemoteKarts.cpp`).
+- **Our changes:**
+  - The karts are led in battles too, and who is near gets more packets there as well. Those who only watch see the karts a little late, but as they really drove.
+  - It makes up for delays of up to 370 ms from one player to the other, which is a ping of about 740 ms (patchzyy's: 230 ms, a ping of about 460 ms).
+  - Thrown items and hits go to everybody early, not only to those who are near.
+  - A kart is moved on with the game's own function, which follows the road and stays out of walls. Karts that were hit or are in a Bullet Bill are led too.
+  - A PC that can't keep up: its Dolphin's clock runs slow as well, so the pack asks Dolphin for the real time (`Dolphin/DolphinLag.cpp`). The others see such a player close to the right place, and that player sees them close to theirs.
+  - A slow connection is found by what even the quickest packets had to wait. The console then sends a little less than the connection can take.
+  - Older betas get no more packets than before, with the numbers that their netcode needs.
+- How far from their real place the others were typically shown (half of the time it was less), in rooms of 12 in Dolphin on one PC with the same simulated ping between all. Everybody drove like an expert ghost. Three consoles had Luminous Redux Beta 169's netcode, three patchzyy's and six the new one. The numbers are how each saw those six:
+
+  | Ping | Beta 169 | Beta 170 |
+  |---|---|---|
+  | 40 ms | 0.44 kart lengths | 0.11 |
+  | 100 ms | 0.50 | 0.14 |
+  | 160 ms | 0.49 | 0.16 |
+  | 250 ms | 0.54 | 0.24 |
+  | 300 ms | 0.54 | 0.27 |
+  | 350 ms | 0.68 | 0.32 |
+  | 500 ms | 0.92 | 0.55 |
+
+  Up to 350 ms, most of this gain is patchzyy's work.
+- It works best when everybody has the new beta. In a Direct Connection room with older ones, those see everybody about as before. The new beta can only guess how long an older one's packets take. With pings of 100 to 350 ms it showed the older ones as close as before or closer, at 500 ms a little further off, and at 40 ms about one kart length too far ahead (before: 0.4 kart lengths off).
+
+### Builds of your own
+- Delete `Network/RaceSendRate.cpp`, `Network/RaceSendRate.hpp` and `Network/ClosedPorts.cpp`: the new files do their work. They also need `Dolphin/DolphinIOS.hpp` and `Dolphin/DolphinLag.cpp`.
+- `GameSource/symbols.txt` has ten more lines at its end, and `TrySendNextRACEPacket2nd` is gone. `OS.hpp` and `VI.hpp` each have one more function.
+- The netcode's files are under the GPL v3 (`LICENSE-GPL3.txt`), like some others here: whoever gives out a build has to offer its source as well.
+- No pack assets are needed.
+
+### Tests
+- Rooms of 2 to 12 test consoles in Dolphin on one PC, on all four discs, with simulated pings: races and battles. Races also with many lost packets, slow connections and slow PCs. Most of these rooms ran three times, on the same track with the same pings: with the old netcode, patchzyy's and the new one.
+- Test builds of both packs: joining during a race. Of Luminous Redux also: Extended Teams, Knockout with two players on a console, and the PC version in rooms of two and three.
+- The finished files of both packs: the start on all four discs, the login to Retro WFC, and a private room of two there. A race ran for two to three minutes without an error, with hardly any driving (Luminous Redux: Japanese and Korean disc, CTGP Classic: European and American).
+- Not tested on a real Wii or Wii U.
+
 ## 2026-12-29: Luminous Redux Beta 169, CTGP Classic v5 Beta 57
 
 ### License page
