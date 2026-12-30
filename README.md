@@ -18,7 +18,7 @@ CTGP Revolution Classic and Luminous Redux
 - Discord bot: shows Direct Connection worldwides, with each player's name, friend code and VR. (AI)
 - Protection on Direct Connection: checks against harmful data from other players (Ported from WiiLink's wfc-patcher-wii), and nobody can take over your room. (AI)
 - Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts. (AI)
-- Less lag in online races: the other players are shown close to where they really are, and items appear sooner, with high pings too. Works on Retro WFC and Direct Connection, and together with players on older betas. (AI)
+- Less lag in races and battles: the other karts are shown close to where they really are, and items and hits arrive a little sooner. It also helps when a PC can't keep up, and on slow connections. Works on Retro WFC and Direct Connection. On Direct Connection you can still play with people on older betas. (Based on patchzyy's netcode for Retro Rewind, changed with AI)
 - Extended VR: VR goes up to 1,000,000. (Ported from Retro Rewind)
 - All online races are 150cc. (AI)
 - No disconnects for being idle. (Code by Bully, turned on with AI)
@@ -31,6 +31,10 @@ CTGP Revolution Classic and Luminous Redux
 | Late join in Luminous Redux: watching until the next battle | Late join in CTGP Classic |
 | :---: | :---: |
 | ![Late join in Luminous Redux: watching until the next battle](docs/images/late-join-luminous.jpg) | ![Late join in CTGP Classic](docs/images/late-join-classic.jpg) |
+
+| The netcode of Luminous Redux Beta 170 and CTGP Classic v5 Beta 58, and the one before it |
+| :---: |
+| ![How far from their real place the other racers are shown, by ping: Beta 169 and Beta 170](docs/images/netcode-pings.png) |
 
 ### Friend rooms
 
@@ -278,6 +282,7 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - [OptPack](https://github.com/Optllizer/OptPack) by Optllizer: this repository started from its version of Pulsar. Direct Connection, the KO options and the room worldwides are ported from Optllizer's work too.
 - [Kamek](https://github.com/Treeki/Kamek) by Treeki: brings the code into the game.
 - [Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar) by ZPL and the Retro Rewind Team: extended VR, HUD colors, team menus, conditional objects and routes, saving on the SD card, the trophy files' format, ghost replay speeds, the Discord status and invites, and the [launcher](https://github.com/Retro-Rewind-Team/rr-launcher) that the Luminous Launcher is a fork of.
+- patchzyy: the [netcode for Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar/commit/536f4016bc7cba3f8591aa963299a04072499486) (GPL v3), which both packs' netcode is based on since Luminous Redux Beta 170 and CTGP Classic v5 Beta 58.
 - [Mario Kart Wii - Service Pack](https://github.com/mkw-sp/mkw-sp) by Pablo Stebler and the MKW-SP team: save states, the item wheel, the MKW-SP speedometer, the input display, name tags, the fix for ghosts and traffic cones, and the ideas for Restart in VS races and battles, the volume settings and two of the memory savings.
 - [wfc-patcher-wii](https://github.com/WiiLink24/wfc-patcher-wii) by WiiLink: the checks against harmful data on Direct Connection. Online communications credit to [WiiLink WFC](https://wfc.wiilink.ca).
 - patchzy and Alex Chadwick (Chadderz): the code that Direct Connection is based on.
