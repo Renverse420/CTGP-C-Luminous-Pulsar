@@ -329,8 +329,8 @@ enum HostSettingWorldwide {
 
 //Smooth Netcode was a host setting from Beta 131 to Beta 142 (2026-12-20, the user: "make that new netcode change you made a host toggle thats in all
 //the modes"). Since 2026-12-21 it is no setting again, as before (the user: "make smooth netcode no longer a toggle just like it was before ... and
-//also make sure it works in worldwides"): Network/RaceSendRate.cpp and RemoteKarts.cpp are always on, in every room and worldwide. Its values stay
-//for the settings file's sake
+//also make sure it works in worldwides"): the netcode (Network/RacePacing.cpp and RemoteKarts.cpp) is always on, in every room and worldwide. Its
+//values stay for the settings file's sake
 enum HostSettingNetcode {
     HOSTNETCODE_SMOOTH = 0, //Enabled
     HOSTNETCODE_GAME = 1 //Disabled

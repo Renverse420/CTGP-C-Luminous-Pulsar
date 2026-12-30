@@ -3088,8 +3088,6 @@ btm_remove_acl = 0x801396c4
 #My Stuff (IO/MyStuff.cpp)
 DVDConvertPathToEntryNum2nd = 0x8015df50
 DVDFastOpen2nd = 0x8015e258
-#The game's own sending of race packets (Network/RaceSendRate.cpp): TrySendNextRACEPacket from its second instruction on
-TrySendNextRACEPacket2nd = 0x80657e34
 #The save file on the SD card (IO/SaveOnSD.cpp): NandMgr's functions from their second instruction on
 NandReadRKSYS2nd = 0x8052c0b4
 NandCheckRKSYSLength2nd = 0x8052c210
@@ -3144,3 +3142,13 @@ KartEndMega = 0x80580cdc
 KartCancelBullet = 0x8059c118
 ActivateStarAnm__Q24Kart4LinkFv = 0x80590f90
 StopStarAnm__Q24Kart4LinkFv = 0x80591038
+GSIRecvFrom = 0x800f1340
+GSISendTo = 0x800f13d4
+GOAGetLastError = 0x800f151c
+CanReceiveOnSocket = 0x800f1c9c
+CanSendOnSocket = 0x800f1ce4
+DWCi_GT2SocketErrorCallback = 0x800d3f84
+CombineSplitSendPackets__Q25RKNet10ControllerFv = 0x80657ab0
+SleepTicks__2OSFUx = 0x801aaca8
+SetReceiveBufferSize = 0x800f1c40
+WaitForRetrace__2VIFv = 0x801b99ec
