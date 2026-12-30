@@ -487,6 +487,45 @@ void Mgr::OnTraversalPacket(u32 srcIp, u16 srcPort, const TraversalPacket& packe
     }
 }
 
+// --- A joining player's TELL_ADDR until the host connects (not in the pack this comes from) ---
+// The host answers a reservation with RESV_OK and waits for TELL_ADDR, the address it has to connect to. In a worldwide room it gives up after
+// 6 s (a friend room's host after 19: DWCi_MatchProcess, SV_OWN_NN), but DWC repeats the message only every 6 s: when both copies of the first
+// one were lost, all the others came too late. So it goes out a few more times before that. A host that has begun to connect ignores it. All of
+// this is on the network thread, as DWC is
+static u8 tellFrame[0x20];  // 0x14 bytes and the address (8)
+static u32 tellSize = 0;  // 0: nothing to repeat
+static u32 tellIp;
+static u16 tellPort;
+static u16 tellRepeats;
+static u32 tellMs;
+
+static void RememberTellAddress(const void* frame, u32 size, u32 ip, u16 port) {
+    if (size > sizeof(tellFrame)) return;
+    memcpy(tellFrame, frame, size);
+    tellSize = size;
+    tellIp = ip;
+    tellPort = port;
+    tellRepeats = 0;
+    tellMs = static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime()));
+}
+
+void RepeatTellAddress() {
+    static const u16 times[] = {400, 900, 1500, 2300, 3300, 4500};  // ms after the first
+    if (tellSize == 0) return;
+    const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    if (!Mgr::IsActive() || mc == nullptr || mc->state != DWC::DWC_MATCH_STATE_CL_GT2 || mc->inMeshMaking != 0 ||
+        mc->commandControl.command != DWC::MATCH_COMMAND_TELL_ADDR || tellRepeats >= sizeof(times) / sizeof(times[0])) {
+        tellSize = 0;  // connected, given up, or said often enough
+        return;
+    }
+    const u32 now = static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime()));
+    const s32 fd = GetRawSocketFd();
+    if (fd < 0 || now - tellMs < times[tellRepeats]) return;
+    ++tellRepeats;
+    OS::Report("DJ: no connection yet, our address once more (%d)\n", tellRepeats);
+    Net::SendToRaw(fd, tellIp, tellPort, tellFrame, tellSize);
+}
+
 // --- Hook 1: the ServerBrowser relay leg inside DWCi_SendMatchCommand -------------------
 // (sb, "a.b.c.d", port, frame, frameLen). The frame is complete; just deliver it directly.
 static int SendMatchFrameDirect(void* sb, const char* addressString, int port, const void* data, int len) {
@@ -508,6 +547,7 @@ static int SendMatchFrameDirect(void* sb, const char* addressString, int port, c
             const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
             if (type <= DWC::MATCH_COMMAND_TELL_ADDR && mc != nullptr && mc->inMeshMaking == 0) {
                 Net::SendToRaw(fd, ip, static_cast<u16>(port), data, static_cast<u32>(len));
+                if (type == DWC::MATCH_COMMAND_TELL_ADDR) RememberTellAddress(data, static_cast<u32>(len), ip, static_cast<u16>(port));
             }
         } else {
             OS::Report("DJ: match cmd send failed (%s)\n", addressString);

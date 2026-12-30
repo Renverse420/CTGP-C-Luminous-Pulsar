@@ -316,7 +316,6 @@ void Mgr::OnWorldwideSearchStarted() {
     wwSaidLeft = false;
     wwLeftUntilMs = 0;
     wwRetries = 0;
-    wwLastState = mc->state;
     wwLastPlayers = -1;
     wwLastFlags = -1;
     wwNextStatusMs = NowMs();
@@ -339,6 +338,7 @@ void Mgr::DropWorldwidePeer(const char* why, u32 avoidMs) {
 // --- Hook: RKNet's network loop (RKNet::Controller::MainLoop's DWC_ProcessFriendsMatch) ---
 static void ProcessFriendsMatchAndWorldwide() {
     DWC_ProcessFriendsMatch();
+    RepeatTellAddress();
     Mgr::sInstance.WorldwideTick();
     LateJoin::NetworkTick();  // a friend room's late join, on Retro WFC as well (LateJoin.cpp)
 }
@@ -390,10 +390,17 @@ void Mgr::WorldwideTick() {
     }
     const s32 state = mc->state;
     const u32 players = CountPlayers();
-    if (state == DWC::DWC_MATCH_STATE_CL_SEARCH_HOST && wwLastState == DWC::DWC_MATCH_STATE_CL_WAIT_RESV && wwPeerPid != 0) {
-        DropWorldwidePeer("no answer, refused or busy", 4000);  // DWC went back to looking by itself
+    if (state == DWC::DWC_MATCH_STATE_CL_SEARCH_HOST && wwPeerPid != 0 && wwPeerSeen) {
+        // our reservation is over, and DWC went back to looking by itself: at any of its steps. (Up to Beta 170 we only saw it when the
+        // first one had failed: after a later one we waited for that console for ever)
+        DropWorldwidePeer("no answer, refused or busy", 4000);
     }
-    wwLastState = state;
+    if (state == DWC::DWC_MATCH_STATE_CL_GT2 && mc->inMeshMaking == 0 && mc->commandControl.command == DWC::MATCH_COMMAND_TELL_ADDR &&
+        mc->commandControl.count < 4) {
+        // the console we join doesn't connect to us. DWC says our address again 5 times, every 6 s, before it looks for another room; by then
+        // that console has long given up (RepeatTellAddress). Once is enough: 12 s
+        mc->commandControl.count = 4;
+    }
 
     if (players < 2) {
         wwLastPlayers = -1;  // a room to come says so at once
@@ -567,7 +574,6 @@ void Mgr::OnWorldwideHelloAck(u32 srcIp, u16 srcPort, const ControlPacket& packe
     mc->newNodeInfo.aid = 0xFF;
     mc->newNodeInfo.hasPrivateAddresses = 0;  // as DirectMatch.cpp's FillHostNodeInfo
     mc->state = DWC::DWC_MATCH_STATE_CL_WAIT_RESV;
-    wwLastState = DWC::DWC_MATCH_STATE_CL_WAIT_RESV;
     OS::Report("DJ: worldwide: pid %u answered from %08x:%d, asking to join (it saw us at %08x:%d)\n", wwPeerPid, srcIp, srcPort,
                packet.ipA, packet.portA);
     DWC::DWCi_SendResvCommand(wwPeerPid, 0);

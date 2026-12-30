@@ -439,11 +439,13 @@ class Mgr {
     u32 wwNextStatusMs;
     u32 wwNextHelloMs;
     u32 wwLeftUntilMs;  // as a guest: "not looking any more" is repeated until then, against a lost one
-    s32 wwLastState;
     s32 wwLastPlayers;
     s32 wwLastFlags;
     u32 wwNextRosterMs;  // looking alone: the next ROSTER
 };
+
+// DirectTransport.cpp: a joining player's address message once more, while the host hasn't connected to it yet. Called on every pass of the network loop
+void RepeatTellAddress();
 
 // DirectMatch.cpp: DWC_RequestSuspendMatchAsync, also for a Direct Join guest that is busy connecting to another guest (LateJoin.cpp calls it too)
 BOOL RequestSuspendMatchWhileBusy(BOOL suspend);

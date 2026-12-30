@@ -124,7 +124,6 @@ void Mgr::Reset() {
     wwNextStatusMs = 0;
     wwNextHelloMs = 0;
     wwLeftUntilMs = 0;
-    wwLastState = 0;
     wwLastPlayers = -1;
     wwLastFlags = -1;
     wwNextRosterMs = 0;
