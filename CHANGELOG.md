@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-30: Luminous Redux Beta 171, CTGP Classic v5 Beta 59
+
+### Direct Connection
+- **Fixed: joining a worldwide room could hang on a bad connection.** A guest who joins tells the room's host its address, and the host then connects to it. In a worldwide room the host waits 6 seconds for that message, but the game repeats it only every 6 seconds: once the first one was lost, all the others came too late. It now goes out again after 0.4, 0.9, 1.5, 2.3, 3.3 and 4.5 seconds (`RepeatTellAddress` in `DirectJoin/DirectTransport.cpp`).
+- After such a failed join the game goes back to looking for a room by itself. Our code only noticed that when the join had failed at its first step. After a later one, the guest waited for the same host for ever (`WorldwideTick` in `DirectJoin/DirectWorldwide.cpp`; since Luminous Redux Beta 35 and CTGP Classic v5 Beta 1).
+- If the host never connects, the game now gives up after 12 seconds, not 36, and the guest looks for a room again.
+- Only the player who joins needs the new beta for this.
+
+### Netcode
+- **Players on older betas are shown closer to where they really are.** Luminous Redux Beta 170 and CTGP Classic v5 Beta 58 could only guess how long the packets of older betas take, and with a ping of 40 ms showed those players almost a kart length too far ahead. Older betas (Luminous Redux 116 to 169, CTGP Classic v5 23 to 57) say it in their packets, and the netcode now reads that (`ReadPacketAge` in `Network/RemoteKarts.cpp`). This only matters on Direct Connection: Retro WFC doesn't let older betas in.
+- How far from their real place players with Luminous Redux Beta 169 were typically shown on the others' screens, in kart lengths (half of the time it was less). Rooms of 12 in Dolphin on one PC, the same simulated ping between all and 1 % of the packets lost, everybody driving like an expert ghost, four consoles with each version, one race for each ping:
+
+  | Ping | Seen on Beta 169 | Seen on Beta 170 | Seen on Beta 171 |
+  |---|---|---|---|
+  | 40 ms | 0.42 | 0.96 | 0.18 |
+  | 100 ms | 0.40 | 0.52 | 0.19 |
+  | 160 ms | 0.45 | 0.27 | 0.17 |
+  | 250 ms | 0.57 | 0.52 | 0.22 |
+  | 300 ms | 0.57 | 0.43 | 0.31 |
+  | 350 ms | 0.65 | 0.50 | 0.37 |
+  | 500 ms | 0.74 | 0.66 | 0.58 |
+
+### Known
+- Very rare, and not new: when the host's game or connection ends at the very moment a guest gets connected, the guest still waits for ever.
+
+### Builds of your own
+- No new files, symbols or pack assets.
+
+### Tests
+- A simulator that runs the game's own matchmaking code: 160 random worldwide rooms of 2 to 8 players with 6 or 12 % of all packets lost. In 8 of them a guest waited for ever with the old code, in none with the new one. Also without a problem: 440 worldwide and 390 friend rooms with up to 3 % loss, and 360 more with race starts, leaving players and late joins.
+- In Dolphin, test builds of both packs: rooms of four in which one guest's address messages were all lost for 20 seconds, and another guest's first two (both copies of the first message). Both get in now. With Luminous Redux Beta 170 neither did.
+- In Dolphin, test builds of Luminous Redux: the rooms of the table; two rooms of 12 with 12 % of all packets lost (everybody got in, with Beta 170 as well); and with Beta 169 in the same room, players whose PC can't keep up, a battle, and joining during a race. The battle and the joining ran just before a last correction in `ReadPacketAge`. The PC version in rooms of two and three.
+- The finished files of both packs: the start on all four discs, and one login to Retro WFC each (Luminous Redux on the Japanese disc, CTGP Classic on the American one).
+- Not tested on a real Wii or Wii U.
+
 ## 2026-12-30: Luminous Redux Beta 170, CTGP Classic v5 Beta 58
 
 ### Netcode
