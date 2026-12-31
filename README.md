@@ -198,7 +198,7 @@ CTGP Revolution Classic and Luminous Redux
 - Cup select with 5 columns.
 - License page: all four licenses at a glance, each with its friend code (if it has one), VR, BR and your trophies. Beside them are wide buttons for Settings, Changelog, Check for Updates and Track Updates.
 - Mii Creator in the License Settings: make a new Mii or change yours, with a picture of every choice. It is saved in the console's own Mii list, so the Mii Channel and other games have it too. The PC version needs the PC launcher 1.13 or newer for it.
-- 93 of the game's own symbols on the keyboard, for the names of Miis and in the room table.
+- All 130 of the game's own symbols on the keyboard, for the names of Miis and in the room table.
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help.
 - Korean discs work, along with PAL, NTSC-U and NTSC-J.
 
@@ -212,7 +212,7 @@ CTGP Revolution Classic and Luminous Redux
 
 | Mii Creator | The game's symbols on the keyboard |
 | :---: | :---: |
-| ![Mii Creator](docs/images/mii-creator.jpg) | ![The game's symbols on the keyboard](docs/images/keyboard-symbols.jpg) |
+| ![Mii Creator](docs/images/mii-creator.jpg) | ![The game's symbols on the keyboard](docs/images/keyboard-symbols-2.jpg) |
 
 | Cup select in Luminous Redux | Cup select in CTGP Classic |
 | :---: | :---: |
@@ -310,7 +310,7 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - Everyone who made the custom tracks, battle arenas and music in the packs, and the players of the expert ghosts.
 - Erin: the picture of CTGP Classic's launcher.
 - Kazuki: the Kazuki speedometer.
-- [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard) (GPL v3): the drawings on the Mii Creator's tabs, by WantToBeeMe and patchzyy, and which of the game's symbols the keyboard has.
+- [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard) (GPL v3): the drawings on the Mii Creator's tabs, by WantToBeeMe and patchzyy, and the list that the keyboard's first 93 symbols came from.
 - [CTGP Revolution](https://wiki.tockdom.com/wiki/CTGP_Revolution): its Cup/Course Organiser is the model for the Cup Organizer.
 - Obliterate MKW: the idea for the Event Table.
 - [Dolphin](https://github.com/dolphin-emu/dolphin) and [Wiimms SZS Tools](https://wiki.tockdom.com/wiki/Wiimms_SZS_Tools): the packs and their tracks are tested with them.
