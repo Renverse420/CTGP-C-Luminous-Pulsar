@@ -18,8 +18,8 @@ static_assert(RoomTable::maxNameLength <= Keyboard::maxLength, "Keyboard: the ta
 static const SoundIDs SOUND_ID_KEYBOARD_LETTER = static_cast<SoundIDs>(0x17);
 static const SoundIDs SOUND_ID_KEYBOARD_DELETE = static_cast<SoundIDs>(0x18);
 
-//Every one of them is in the game's font and in the Korean game's, and gb.hlorenzi.com reads names with it (the table's QR code). GetCharacter
-//makes the capital letters
+//Every one of them is in the game's fonts and in the Korean game's. gb.hlorenzi.com reads names with the first three sets (the table's QR
+//code); for the game's own symbols it gets plain signs (RoomTable's link). GetCharacter makes the capital letters
 const u16 Keyboard::characters[SET_COUNT][characterCount] ={
     {
         '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
@@ -38,12 +38,33 @@ const u16 Keyboard::characters[SET_COUNT][characterCount] ={
         0xEA, 0xEB, 0xEC, 0xED, 0xEE, 0xEF, 0xF1, 0xF2, 0xF3, 0xF4, //e, i, n, o
         0xF5, 0xF6, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFF, 0x153, //o, u, y, oe
         0xDF, 0xA1, 0xBF, 0xAB, 0xBB, 0xBA, 0xAA, 0xB7, 0x2122, 0xA9 //sharp s, the Spanish marks, angle quotes, ordinals, middle dot, (tm), (c)
+    },
+    {
+        0xE000, 0xE001, 0xE002, 0xE003, 0xE004, 0xE005, 0xE006, 0xE010, 0xE011, 0xE06B, //A, B, X, Y, L, R, D-pad, !, ?, item box
+        0xE008, 0xE00B, 0xE00A, 0xE009, 0xE00C, 0xE00D, 0xE00E, 0xE00F, 0xE007, 0xE013, //four faces, sun, cloud, umbrella, snowman, clock, phone
+        0xE017, 0xE016, 0xE015, 0xE018, 0xE01A, 0xE01B, 0xE01C, 0xE019, 0xE028, 0xE014, //heart, diamond, spade, club, four arrows, cross, plus
+        0xF061, 0xF062, 0xF063, 0xF06D, 0xF06A, 0xF06B, 0xF06C, 0xE012, 0xE068, 0xE06A //one to three stars, crown, three trophies, letter, er, e
+    },
+    {
+        0xF064, 0xF065, 0xF066, 0xF067, 0xF074, 0xF075, 0xF076, 0xF077, 0xF068, 0xF069, //wheels without and with stars, twice, balloons
+        0xF030, 0xF031, 0xF034, 0xF035, 0xF038, 0xF039, 0xF041, 0xF043, 0xF044, 0xF047, //the controllers' buttons
+        0xF050, 0xF058, 0xF05E, 0xF05F, 0xF078, 0xF079, 0xF07A, 0xF07B, 0xF07C, 0xF103, //more of them, A to E, the players' lights
+        0xF108, 0xF109, 0xF10A, 0xF10B, 0xF10C, 0xF10D, 0xF10E, 0xF10F, 0x30C4, 0x30B7 //more lights, tsu, shi
+    },
+    {
+        0x2461, 0x2462, 0x2463, 0x2464, 0x2465, 0x2466, 0x2467, 0x2468, 0x2469, 0x2460, //1 to 9, 0
+        0x246E, 0x246D, 0x246A, 0x246B, 0x246C, 0x2190, 0x2191, 0x2193, 0x2192, 0x266D, //plus, minus, colon, comma, slash, arrows, flat
+        0x25CB, 0x25CE, 0x25A1, 0x25A0, 0x25C7, 0x25B3, 0x25BD, 0x25BC, 0x203B, 0x2022, //circles, squares, diamond, triangles, reference mark, dot
+        0x20AC, 0xA3, 0xA5, 0xA2, 0xA7, 0xAE, 0xD7, 0xF7, 0xB1, 0x2026 //euro, pound, yen, cent, section, (r), times, divided by, plus minus, dots
     }
 };
 //what the two switches show: what they lead to
 static const wchar_t* const lettersLabels[2] ={ L"abc", L"ABC" };
 static const wchar_t signsLabel[] = L"#+=";
 static const u16 accentsLabels[2][4] ={ { 0xE0, 0xE9, 0xF1, 0 }, { 0xC0, 0xC9, 0xD1, 0 } }; //a, e and n with their accents, small and capital
+static const u16 symbolsLabel[] ={ 0xE008, 0xE017, 0 }; //a face and a heart
+static const u16 coloredLabel[] ={ 0xF064, 0xF078, 0 }; //a wheel and the A
+static const u16 digitsLabel[] ={ 0x2461, 0x2462, 0x2463, 0 };
 
 //Places and sizes on the screen's own scale (608 wide in 4:3, 832 in 16:9). A key is drawn at 0.9 of its size while the cursor isn't on it,
 //which leaves keyGap between two; its touch pane has that scale always
@@ -322,7 +343,7 @@ void Keyboard::BeforeControlUpdate() {
 
 wchar_t Keyboard::GetCharacter(u32 key) const {
     const u16 character = characters[this->set][key];
-    if(!this->isUpper || this->set == SET_SIGNS) return character;
+    if(!this->isUpper || (this->set != SET_LETTERS && this->set != SET_ACCENTS)) return character;
     if((character >= 'a' && character <= 'z') || (character >= 0xE0 && character <= 0xFE)) return character - 0x20;
     if(character == 0xFF) return 0x178; //y with two dots
     if(character == 0x153) return 0x152; //oe
@@ -348,7 +369,12 @@ void Keyboard::ShowKeys() {
     }
     else if(this->set == SET_ACCENTS) {
         first = accents;
-        second = lettersLabels[0];
+        second = reinterpret_cast<const wchar_t*>(symbolsLabel);
+    }
+    else if(this->set != SET_LETTERS) { //the game's symbols: back to the letters, or on
+        first = lettersLabels[0];
+        second = this->set == SET_SYMBOLS ? reinterpret_cast<const wchar_t*>(coloredLabel)
+            : this->set == SET_COLORED ? reinterpret_cast<const wchar_t*>(digitsLabel) : lettersLabels[0];
     }
     info.strings[0] = const_cast<wchar_t*>(first);
     this->keys[KEY_CASE].SetMessage(BMG_TEXT, &info);
@@ -446,7 +472,7 @@ void Keyboard::OnKeyClick(PushButton& key, u32 hudSlotId) {
     const s32 id = key.buttonId;
     switch(id) {
         case KEY_CASE:
-            if(this->set == SET_SIGNS) this->set = SET_LETTERS;
+            if(this->set != SET_LETTERS && this->set != SET_ACCENTS) this->set = SET_LETTERS;
             else {
                 this->isUpper = !this->isUpper;
                 this->isCaseAutomatic = false;

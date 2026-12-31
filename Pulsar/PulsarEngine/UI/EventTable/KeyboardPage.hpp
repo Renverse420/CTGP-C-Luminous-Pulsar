@@ -13,8 +13,10 @@ namespace UI {
     names and numpad for the scores"). Used as the number pad (Settings/UI/NumberPadPage): Prepare, then the page goes to it; OK hands the
     text to Prepare's handler and goes back there, Back and B go back without it.
 
-    The rows are 1 to 0, QWERTYUIOP, ASDFGHJKL-, ZXCVBNM._' and [abc] [#+=] [Space] [Delete] [OK]. The upper 40 keys have three sets of
-    characters: the letters, signs, and accented letters; the first two wide keys switch between them and between small and capital letters.
+    The rows are 1 to 0, QWERTYUIOP, ASDFGHJKL-, ZXCVBNM._' and [abc] [#+=] [Space] [Delete] [OK]. The upper 40 keys have six sets of
+    characters: the letters, signs, accented letters, and the game's own symbols (since 2026-12-31: "can you add the game symbols on the
+    ingame keyboard, the extra symbols are also in the pc launchers creator"); the first two wide keys switch between them and between small
+    and capital letters.
     With an empty box the letters are capital by themselves. - or X deletes and goes on while it is held, + or START is OK.
 
     The cursor is moved here and not by the game (as in CupOrganizer), because the wide keys lie under several others: up and down come back to
@@ -66,6 +68,9 @@ private:
         SET_LETTERS,
         SET_SIGNS,
         SET_ACCENTS,
+        SET_SYMBOLS, //the game's: buttons, faces, hearts, stars, trophies
+        SET_COLORED, //its wheels, balloons and colored buttons
+        SET_DIGITS, //its silver digits, and more signs
         SET_COUNT
     };
     static const u32 wideKeyCount = KEY_COUNT - characterCount;

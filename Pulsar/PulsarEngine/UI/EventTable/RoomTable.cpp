@@ -198,6 +198,31 @@ static u16 GetNextRevision() {
     return changes->revision;
 }
 
+//A name can have signs that only the game's fonts have (the keyboard's last sets; the PC launcher's Mii creator has them, too). The plain sign that comes nearest: for the table's link, and for its picture, which is
+//drawn with the game's main font alone, from 0xF000 on (those are in other fonts, and here only signs that the main one has). Any other letter stays
+static wchar_t GetPlainSign(wchar_t letter) {
+    struct Range { u16 first; u16 count; const u16* signs; }; //nullptr: a square
+    static const u16 digits[] ={ '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ',', '/', '-', '+' };
+    static const u16 pixels[] ={ 'A', 'B', 'X', 'Y', 'L', 'R', '+', 'o', 0x263A, 0x2639, 0x2639, 0x263A, 0x2600, 0x2601, 0x2602, 0x2603, //clock, faces, sun, cloud, umbrella, snowman
+        '!', '?', 0x2709, 0x260E, '+', 0x2660, 0x2666, 0x2665, 0x2663, 0x2192, 0x2190, 0x2191, 0x2193 }; //letter, phone, the cards' four, arrows
+    static const u16 buttons[] ={ '2', '2', ' ', ' ', 'A', 'A', ' ', ' ', 'a', 'a', ' ', ' ', 'A', 'A', ' ', ' ', ' ', 'B', ' ', '1', '+', ' ', ' ', '+' };
+    static const u16 prizes[] ={ 0x2605, 0x2605, 0x2605, 0x25CE, 0x25CE, 0x25CE, 0x25CE, 0x25CF, '8', 'Y', 'Y', 'Y', 'W' }; //stars, wheels, coin, balloons, trophies, crown
+    static const u16 ranks[] ={ 0x25CE, 0x25CE, 0x25CE, 0x25CE, 'A', 'B', 'C', 'D', 'E' };
+    static const u16 cross[] ={ 0xD7 };
+    static const u16 ends[] ={ 'e', 'r', ' ', 'e', '?' };
+    static const u16 small[] ={ 'b' };
+    static const u16 trigger[] ={ 'B' };
+    static const u16 starts[] ={ 'S', 'S' };
+    static const Range ranges[] ={ { 0x2460, 15, digits }, { 0xE000, 29, pixels }, { 0xE028, 1, cross }, { 0xE067, 5, ends }, { 0xF030, 24, buttons }, { 0xF050, 1, small }, { 0xF058, 1, trigger }, { 0xF05E, 2, starts },
+        { 0xF061, 13, prizes }, { 0xF074, 9, ranks }, { 0xF103, 45, nullptr } };
+    const u32 c = static_cast<u16>(letter);
+    for(u32 i = 0; i < sizeof(ranges) / sizeof(ranges[0]); ++i) {
+        const Range& range = ranges[i];
+        if(c >= range.first && c < static_cast<u32>(range.first + range.count)) return range.signs == nullptr ? 0x25A0 : range.signs[c - range.first];
+    }
+    return letter;
+}
+
 //The player's name from now on, in this room's next tables too. No control characters: a message's escapes are some
 static bool TakeName(Player& player, const wchar_t* name) {
     wchar_t taken[maxNameLength + 1];
@@ -436,7 +461,7 @@ static void FillPicture(Picture::Data& data) {
         if(r == 0 || total != GetPlayerTotal(table->players[order[r - 1]])) rank = r + 1;
         GetRankText(row.rank, 8, rank);
         u32 n = 0;
-        for(; n < maxNameLength && player.name[n] != 0; ++n) row.name[n] = player.name[n];
+        for(; n < maxNameLength && player.name[n] != 0; ++n) row.name[n] = static_cast<u16>(player.name[n]) >= 0xF000 && static_cast<u16>(player.name[n]) < 0xF900 ? GetPlainSign(player.name[n]) : player.name[n];
         row.name[n] = 0;
         if(n == 0) swprintf(row.name, 16, L"Player");
         for(u32 c = 0; c < maxGPs; ++c) PointsText(row.cells[c], 8, player.points[c]);
@@ -631,7 +656,7 @@ struct LinkWriter {
     void Name(const wchar_t* name, u32 max) {
         u32 written = 0;
         for(u32 i = 0; i < max && name[i] != 0; ++i) {
-            u32 c = static_cast<u16>(name[i]);
+            u32 c = static_cast<u16>(GetPlainSign(name[i]));
             if(c < 0x20 || c == 0x1A) continue;
             if(c == '[') c = '(';
             else if(c == ']') c = ')';
