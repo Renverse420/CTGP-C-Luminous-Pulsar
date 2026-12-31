@@ -339,6 +339,7 @@ void Mgr::DropWorldwidePeer(const char* why, u32 avoidMs) {
 static void ProcessFriendsMatchAndWorldwide() {
     DWC_ProcessFriendsMatch();
     RepeatTellAddress();
+    CloseHalfwayJoin();
     Mgr::sInstance.WorldwideTick();
     LateJoin::NetworkTick();  // a friend room's late join, on Retro WFC as well (LateJoin.cpp)
 }

@@ -447,6 +447,9 @@ class Mgr {
 // DirectTransport.cpp: a joining player's address message once more, while the host hasn't connected to it yet. Called on every pass of the network loop
 void RepeatTellAddress();
 
+// DirectMatch.cpp: ends a join whose host vanished right after it connected to us. Called on every pass of the network loop
+void CloseHalfwayJoin();
+
 // DirectMatch.cpp: DWC_RequestSuspendMatchAsync, also for a Direct Join guest that is busy connecting to another guest (LateJoin.cpp calls it too)
 BOOL RequestSuspendMatchWhileBusy(BOOL suspend);
 

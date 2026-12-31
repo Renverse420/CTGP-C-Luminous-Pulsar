@@ -297,6 +297,31 @@ static BOOL StopMeshMakingUnanswered() {
 }
 kmCall(0x800d66b4, StopMeshMakingUnanswered);
 
+// --- Guest: connected, but never let in (not in the pack this comes from) -----------------
+// The host connects to a guest, then takes it into the room with two SYNs. When the host vanished just then (its game crashed, its internet went),
+// the guest waited alone: for ever before the first one (CL_WAITING), as DWC has no time limit there, and 90 s before the second (CL_SYN). Closing
+// the connection ends the join: DWC goes back to looking for a worldwide room, and ends a friend room's join with the game's error
+static const u32 HALFWAY_TIMEOUT_MS = 20000;  // usually it takes half a second, and a host waits 7 s for the others' answers (Race/WiiLinkCodes.cpp)
+
+void CloseHalfwayJoin() {
+    static u32 sinceMs = 0;  // 0: it isn't so
+    const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    const bool isHalfway = (Mgr::IsGuest() || Mgr::IsWorldwide()) && mc != nullptr && mc->nodeCount <= 1 &&
+                           (mc->state == DWC::DWC_MATCH_STATE_CL_WAITING || mc->state == DWC::DWC_MATCH_STATE_CL_SYN);
+    if (!isHalfway) {
+        sinceMs = 0;
+        return;
+    }
+    const u32 now = static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime()));
+    if (sinceMs == 0) {
+        sinceMs = now != 0 ? now : 1;
+    } else if (now - sinceMs > HALFWAY_TIMEOUT_MS) {
+        sinceMs = 0;
+        OS::Report("DJ: pid %u connected to us, but never let us in\n", mc->newNodeInfo.pid);
+        DWC::CloseConnectionHard(mc->newNodeInfo.aid);
+    }
+}
+
 // --- Guest: a newcomer is announced while we are busy (not in the pack this comes from) ---
 // When somebody joins, the host sends everybody a SYN, and closes whoever doesn't answer it within 7 seconds (5 per
 // member in the game: Race/WiiLinkCodes.cpp). DWC only answers while it waits (CL_WAITING): not while it tries to
