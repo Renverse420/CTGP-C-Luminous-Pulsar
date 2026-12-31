@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-30: Luminous Redux Beta 174, CTGP Classic v5 Beta 62
+
+### My Stuff
+- **Fixed: with My Stuff on, a broken file of your own could stop the game at its start.** This is about the files that the game loads only then: the fonts (`Font.szs`, on the Korean disc `Font_K.szs`), the sound bank (`revo_kart.brsar`), the Mii parts (`RFLRes01.arc`) and the HOME Menu's files (`homeBtn_ENG.szs` or your language's, `HomeButtonSe.arc`, `SpeakerSe.arc`, `home.csv`, `config.txt`, `homeBtnIcon.tpl`). Until now they were only checked when the setting was changed in the game. Now each is also checked at the start, right before the game opens it. A broken one is left out, and the game uses its own (`NoteLookup` in `IO/StartFiles.cpp`, the checks in the new `IO/FileCheck.cpp`).
+- Broken means: empty, another kind of file, cut off, or without something that the game needs from it. That is one of the six fonts, a layout or animation of the HOME Menu, a picture that a layout names, or the right number of texts in `home.csv`. A song missing from `HomeButtonSe.arc` is fine: the menu is silent there. A change of the setting in the game uses the same checks now.
+- Damage inside a font, a layout, a picture or a sound isn't noticed, and can still stop the game. Of the sound bank only the start is read: its version, and whether its lists and sounds are all there (up to 64 KB missing at its end isn't noticed).
+- The game doesn't tell the player that a file was left out. At the start, Dolphin's log does (`Pulsar: My Stuff: ... is broken: the game's own instead`).
+- A broken boot screen of your own still stops the game at its start.
+
+### README
+- The picture of the netcode now shows the regular game and the newest betas, at twelve pings. Before, it showed the Betas 169 and 170 at seven. The numbers are how far from their real place the others were typically shown (half of the time it was less), while they were within about 2.5 seconds of driving. For each ping there were two rooms of 12 in Dolphin on one PC, with the same simulated ping between all, a little jitter and 1 % of the packets lost. In one room everybody had the regular game's netcode, in the other everybody had the newest one, and everybody followed an expert ghost's run, at about three quarters of its pace. The regular game's netcode was a build of Luminous Redux without `RaceLink.cpp`, `RacePacing.cpp`, `RaceSocket.cpp` and `RemoteKarts.cpp`: then the game's own code sends and shows the racers.
+
+  | Ping | Regular game | Newest betas |
+  |---|---|---|
+  | 20 ms | 0.83 kart lengths | 0.11 |
+  | 40 ms | 0.99 | 0.11 |
+  | 70 ms | 1.08 | 0.12 |
+  | 100 ms | 1.31 | 0.14 |
+  | 130 ms | 1.51 | 0.15 |
+  | 160 ms | 1.71 | 0.16 |
+  | 200 ms | 2.00 | 0.18 |
+  | 250 ms | 2.43 | 0.22 |
+  | 300 ms | 2.70 | 0.29 |
+  | 350 ms | 3.12 | 0.36 |
+  | 400 ms | 3.43 | 0.40 |
+  | 500 ms | 4.19 | 0.56 |
+
+### Builds of your own
+- Two new source files, `IO/FileCheck.cpp` and `IO/FileCheck.hpp`. No new symbols or pack assets.
+
+### Tests
+- In Dolphin, test builds of both packs, set so that a wrong memory address stops the game as on a console:
+  - 41 broken files, one at a time, with My Stuff on since the start: all of them on the European disc with both packs, 27 of them on the other three discs (Luminous Redux). The game started every time. In Luminous Redux Beta 173, 32 of the 41 stopped it.
+  - The same kinds of files with the setting switched on and off in the menus (40 broken and 5 good ones, both packs, European disc).
+  - The game sets itself up in one of eight orders at its start, picked by the clock. Each order was started with a good set of files and with nine broken ones (Luminous Redux).
+  - Good files that must not be left out: 16 starts with random sizes on all four discs, and walks through the menus, a race and the HOME Menu with files larger than the game's.
+- In Dolphin, a friend room of three with three battles, in which every console switched My Stuff at every menu and battle (Luminous Redux: American, Korean and European disc). This room ran before the last changes to the checks.
+- PC version (WiiCompiled), Luminous Redux: a start with good files and three with several broken ones.
+- In Dolphin, the finished files of both packs on all four discs: the plain start, and the start with a good set of files, with songs taken out of the HOME Menu's sounds, and with six broken files. One login to Retro WFC each (Luminous Redux on the Japanese disc, CTGP Classic on the American one).
+- An in-game update from Luminous Redux Beta 173 on all four discs.
+- Not tested on a real Wii or Wii U.
+
 ## 2026-12-30: Luminous Redux Beta 173, CTGP Classic v5 Beta 61
 
 ### My Stuff
