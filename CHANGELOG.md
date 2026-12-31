@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-31: Luminous Redux Beta 176, CTGP Classic v5 Beta 64
+
+### Time trials
+- **Fixed: with the American disc, a time trial against a ghost on a track with traffic cones could crash the game while the track was loading.** That can also be your own ghost, which comes along when you start again after saving it. Dolphin showed "Invalid read from ..." on a black screen. The European, Japanese and Korean discs never had it. It had been there since Luminous Redux Beta 162 and CTGP Classic v5 Beta 50.
+- The tracks with such cones: Class Fair Chaos, Evening Harbor, Hazy Lazy Desert, Hillside Circuit, Pauline Circuit, Sarasa Kingdom and Suzuka Circuit in Luminous Redux; Dry Coast, GBA Peach Circuit, GCN Daisy Cruiser, Hillside Circuit and Toad Raceway in CTGP Classic.
+- The cause: every ghost has its own cones, and before the game makes them, the pack checks whether the game's list of objects has room for more (`NeedsOwnPylon` in `Gamemodes/OnlineTT/OnlineTT.cpp`). `GameSource/versions.txt`, which turns the European addresses into those of the other discs, had no line for that list on the American one. So the pack read the European address there, where something else is stored: in the tests with a ghost, the player's own kart. In the time trials without a ghost that place was empty, and nothing happened.
+
+### Tests
+- In Dolphin, set so that a wrong memory address stops the game as on a console, with the American disc. Before: Luminous Redux Beta 175 crashed at Race This Ghost on Class Fair Chaos. Test builds of the old code crashed in four of four automatic runs there, and in CTGP Classic on Hillside Circuit and GCN Daisy Cruiser. Now: Luminous Redux Beta 176 on Class Fair Chaos and CTGP Classic v5 Beta 64 on Hillside Circuit race the ghost, also after three restarts each. Test builds of the new code ran to the end on the same tracks and on Evening Harbor.
+- European, Japanese and Korean discs: test builds of the new code, time trials with a ghost on Class Fair Chaos, no crash.
+- Not tested on a real Wii or Wii U.
+
+### Builds of your own
+- It is one new line in section `[E]` of `GameSource/versions.txt`: `809c4330-809c4333: -0x4840`. No other file is needed, and the code of the other three discs stays the same.
+
 ## 2026-12-31: Luminous Redux Beta 175, CTGP Classic v5 Beta 63
 
 ### Mii Creator
