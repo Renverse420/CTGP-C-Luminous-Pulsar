@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-12-31: Luminous Redux Beta 175, CTGP Classic v5 Beta 63
+
+### Mii Creator
+- **New: a Mii Creator in the License Settings.** It asks whether you want a new Mii or to change the one on your license, and then has ten tabs: face, hair, eyebrows, eyes, nose, mouth, mustache and beard, glasses, mole, body. You see each part on your own Mii. Next to the pictures are the colors and what moves, sizes or turns a part. Random picks another face, and the body tab says in which weight class the Mii races. When the Mii is saved, the game asks whether your license should take it.
+- **It is saved in the console's own Mii list**, so the Mii Channel and other games have it too. The game's own Mii library writes the list: into a copy, which takes the old one's place at the very end. Before the first save after a start, the list also goes into the pack's own folder on the console as `Miis.bak`. A list that is damaged or can't be written stays as it is, and the game says so. **It has not been tried on a real Wii or Wii U yet.**
+- The list has room for 100 Miis. When it is full, no new one fits, but a Mii that was made on this console can still be changed.
+- The Mii Creator changes the Mii on your license. For another one, use Change Mii first. On a console, only Miis that were made on it can be changed, as in the Mii Channel: another one is copied as a new Mii. In Dolphin and in the PC version every Mii can be changed.
+- **The PC version needs version 1.13 or newer of the PC launcher for it.** Older ones put Dolphin's Miis over the PC version's at every start, so a Mii made there would be lost. With one of those the game doesn't save Miis and says why.
+- With an older `RaceAssets.szs` of your own in My Stuff, the button isn't there: the Mii Creator's texts are in that file.
+- The page shows only the head: the game's menus have no picture of a Mii's body. The HOME Menu can't be opened while a Mii is being saved.
+- The code is in `UI/MiiCreator`: the page (`MiiCreatorPage`), pictures of any size and part of a Mii with the game's own renderer (`MiiView`), what can be changed (`MiiParts`), the saving (`MiiList`), and the button (`ExpLicenseSettings`).
+
+### Keyboard
+- **New: 93 of the game's own symbols on the keyboard**, for the names of Miis and in the room table: the controllers' buttons, faces, arrows, stars, steering wheels, trophies and more. The key left of the space bar goes from one set to the next. In the room table's QR link, and some in its picture, they become plain signs, because only the game's fonts have them. The Mii Channel and other games may not show them either.
+
+### Save choices in Riivolution
+- **On is the only choice left in both packs' XML.** On+OptSave, On+CTGPCSave and On+LumSave are gone.
+- If you used one of them: in Riivolution and Dolphin, pick On once, or the game starts without the pack. The Luminous Launcher, the CTGP Classic Launcher and the PC launcher (1.13) use On by themselves.
+- **Your old save is still there.** It is the `rksys.dat` in `riivolution/save`, in the folder `optpack/RMCP` (On+OptSave), `ctgprcP` (On+CTGPCSave) or `luminousP` (On+LumSave). To go on with it:
+  1. Start the game once with On and close it.
+  2. Make a copy of the `rksys.dat` in `riivolution/save/RetroWFC_NoVR/RMCP` and keep it somewhere else. It is the save of On, on an SD card for both packs.
+  3. Put your old `rksys.dat` in its place.
+
+  The last letter of these folders is the region of your disc: P for Europe, E for America, J for Japan, K for Korea.
+- After an update inside the game, Riivolution and Dolphin keep the old XML with all four choices, and it works with the new betas. When the Luminous Launcher or the CTGP Classic Launcher started the game, they install the new one.
+- `announce.ps1` has a list of older XMLs that are as good as the new one (`XmlFine`). Any other change of the XML still means that games started with Riivolution or Dolphin can't download the beta: only the Luminous Launcher and the CTGP Classic Launcher can put another XML on the card.
+
+### README
+- The Mii Creator and the symbols, with pictures. Credits for what the Mii Creator is built on. The save choices are no longer in the lists.
+
+### Builds of your own
+- New source files: the ten in `UI/MiiCreator` and `RFL/Internal/RFLDatabase.hpp`. `symbols.txt` has 28 new entries, `versions.txt` has 3.
+- The Mii Creator needs two pack assets that aren't in this repository: `Binaries/MiiCreator.pul` (31 small pictures) and the texts 0x2b24 to 0x2b78 in `RaceAssets.szs`. Without them its button isn't there, and everything else works as before.
+
+### Tests
+- In Dolphin, test builds of both packs, set so that a wrong memory address stops the game as on a console, on discs of all four regions:
+  - Making, changing, copying and saving Miis, with symbols in their names. After each save the list was compared byte by byte: only the Mii's own place and the checksum had changed.
+  - Lists without a Mii, with one, with 100, damaged, or not there yet, and one that can't be opened, written or closed: no Mii was lost.
+  - 157 random changes in a row: no memory was used up, and the game's Mii library took every Mii.
+  - The HOME Menu and its Reset while the page is open.
+- In Dolphin, a Direct Connection room of two: each saw the other's new Mii and its name with symbols, in the room, in the vote and in the race. This room ran before the last changes to the saving.
+- PC version (WiiCompiled), test builds of both packs, European disc: the same kinds of lists, new and changed Miis, the license takes the Mii.
+- The finished betas in Dolphin: each started on discs of all four regions and left alone for 150 seconds, with the title's demo race. Luminous Redux was also played with a controller, up to a saved Mii on the license.
+- Updates inside the game from the real Beta 174 (all four regions) and v5 Beta 62 (European and Japanese disc), from a test server on the same PC. The Mii Creator worked right after them.
+- Both packs' new XML in Dolphin and in the PC version, European disc.
+- Both finished betas logged in to Retro WFC once (Japanese and American disc).
+- Not tested: a real Wii or Wii U, and the Mii Creator of the PC version on a Mac.
+
 ## 2026-12-30: Luminous Redux Beta 174, CTGP Classic v5 Beta 62
 
 ### My Stuff
