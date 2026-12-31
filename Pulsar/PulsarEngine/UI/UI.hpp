@@ -69,8 +69,9 @@ enum PulPageId {
     PULPAGE_UPDATE, //over the main menu or the license page: a newer beta, and its download (Update/UpdatePage)
     PULPAGE_KEYBOARD, //the names of the friend room's table, for its host (UI/EventTable/KeyboardPage)
     PULPAGE_TRACKFINDER, //the tracks by name, over the cup select (SlotExpansion/UI/TrackFinder)
+    PULPAGE_MIICREATOR, //from the License Settings (UI/MiiCreator/MiiCreatorPage)
 
-    PULPAGE_MAX = PULPAGE_TRACKFINDER - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_MIICREATOR - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -321,6 +322,61 @@ enum BMG {
     BMG_ONLINE_MODE_RWFC = 0x2b21,
     BMG_ONLINE_MODE_DIRECTJOIN = 0x2b22,
     BMG_ONLINE_MODE_FAILED = 0x2b23, //the mode picked couldn't be set: the game stays on the main menu
+
+    //the Mii creator (UI/MiiCreator), texts: packconfig\mii_creator_texts.ps1
+    BMG_MIICREATOR_TITLE = 0x2b24, //also its button in the License Settings
+    BMG_MIICREATOR_BUTTON = 0x2b25, //that button's bottom text
+    BMG_MIICREATOR_START = 0x2b26, //its questions, with their answers
+    BMG_MIICREATOR_START_COPY = 0x2b27, //the license's Mii is another console's, or one of the game's own
+    BMG_MIICREATOR_NEW = 0x2b28,
+    BMG_MIICREATOR_EDIT = 0x2b29,
+    BMG_MIICREATOR_EDIT_COPY = 0x2b2a,
+    BMG_MIICREATOR_LEAVE = 0x2b2b,
+    BMG_MIICREATOR_LEAVE_YES = 0x2b2c,
+    BMG_MIICREATOR_LEAVE_NO = 0x2b2d,
+    BMG_MIICREATOR_SAVING = 0x2b2e,
+    BMG_MIICREATOR_USE = 0x2b2f, //the Mii's name (strings[0])
+    BMG_MIICREATOR_YES = 0x2b30,
+    BMG_MIICREATOR_NO = 0x2b31,
+    BMG_MIICREATOR_OK = 0x2b32,
+    BMG_MIICREATOR_SAVED = 0x2b33, //its name
+    BMG_MIICREATOR_FAILED = 0x2b34,
+    BMG_MIICREATOR_FULL = 0x2b35,
+    BMG_MIICREATOR_BROKEN = 0x2b36,
+    BMG_MIICREATOR_NAME = 0x2b37, //the keyboard's title, and the bottom text of the key with the name
+    BMG_MIICREATOR_NONAME = 0x2b38, //that key while the Mii has none
+    BMG_MIICREATOR_RANDOM = 0x2b39,
+    BMG_MIICREATOR_SAVE = 0x2b3a,
+    BMG_MIICREATOR_PAGE = 0x2b3b, //"{0} / {1}"
+    BMG_MIICREATOR_LIGHT = 0x2b3c, //how the Mii races
+    BMG_MIICREATOR_MEDIUM = 0x2b3d,
+    BMG_MIICREATOR_HEAVY = 0x2b3e,
+    BMG_MIICREATOR_TABS = 0x2b40, //+0 to +9, the bottom texts of the tabs and of their pictures
+    BMG_MIICREATOR_FEATURES = 0x2b4a, //the second page of the face
+    BMG_MIICREATOR_COLORS = 0x2b50, //+ the tab
+    BMG_MIICREATOR_HIGHER = 0x2b60, //the bottom texts of what moves, sizes and turns a part
+    BMG_MIICREATOR_LOWER = 0x2b61,
+    BMG_MIICREATOR_CLOSER = 0x2b62,
+    BMG_MIICREATOR_APART = 0x2b63,
+    BMG_MIICREATOR_SMALLER = 0x2b64,
+    BMG_MIICREATOR_BIGGER = 0x2b65,
+    BMG_MIICREATOR_TURN = 0x2b66,
+    BMG_MIICREATOR_FLIP = 0x2b67,
+    BMG_MIICREATOR_LEFT = 0x2b68,
+    BMG_MIICREATOR_RIGHT = 0x2b69,
+    BMG_MIICREATOR_TALLER = 0x2b6a,
+    BMG_MIICREATOR_SHORTER = 0x2b6b,
+    BMG_MIICREATOR_THINNER = 0x2b6c,
+    BMG_MIICREATOR_HEAVIER = 0x2b6d,
+    BMG_MIICREATOR_MALE = 0x2b70,
+    BMG_MIICREATOR_FEMALE = 0x2b71,
+    BMG_MIICREATOR_MORE = 0x2b72, //the grid's arrows
+    BMG_MIICREATOR_RANDOM_HELP = 0x2b73,
+    BMG_MIICREATOR_SAVE_HELP = 0x2b74,
+    BMG_MIICREATOR_TAB_HINT = 0x2b75, //a tab's text (strings[0]) and "L / R"
+    BMG_MIICREATOR_TAB_HINT_WIIMOTE = 0x2b76, //"- / +"
+    BMG_MIICREATOR_FULL_EMULATOR = 0x2b77, //the native version (WiiCompiled) has no Mii Channel, and Dolphin's often isn't there
+    BMG_MIICREATOR_OLD_LAUNCHER = 0x2b78,
 
     //save states and the item wheel in time trials (Extensions/SP): the pause menu's buttons (RaceAssets' PauseMenuTimeAttackSP) and the
     //time trial's end when the run used them

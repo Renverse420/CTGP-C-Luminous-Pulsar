@@ -34,6 +34,8 @@
 #include <UI/EventTable/RoomTable.hpp>
 #include <Update/UpdatePage.hpp>
 #include <Update/LicensePage.hpp>
+#include <UI/MiiCreator/ExpLicenseSettings.hpp>
+#include <UI/MiiCreator/MiiCreatorPage.hpp>
 
 
 namespace Pulsar {
@@ -222,6 +224,10 @@ void ExpSection::CreatePulPages() {
     if(this->pages[PAGE_MAIN_MENU] != nullptr && this->pages[PAGE_VOTERANDOM_MESSAGE_BOX] == nullptr) {
         this->CreateAndInitPage(*this, PAGE_VOTERANDOM_MESSAGE_BOX);
     }
+    if(this->pages[PAGE_LICENSE_SETTINGS] != nullptr && MiiCreator::HasFiles()) { //with the keyboard for the Mii's name
+        this->CreateAndInitPage(*this, MiiCreator::id);
+        this->CreateAndInitPage(*this, Keyboard::id);
+    }
     //a newer beta is out
     if(this->pages[PAGE_MAIN_MENU] != nullptr || this->pages[PAGE_LICENSE_SELECT] != nullptr) this->CreateAndInitPage(*this, Update::UpdatePage::id);
 }
@@ -265,6 +271,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             */
         case PAGE_LICENSE_SELECT:
             page = new Update::ExpLicenseSelect;
+            break;
+        case PAGE_LICENSE_SETTINGS:
+            page = new ExpLicenseSettings;
             break;
         case PAGE_WFC_MAIN:
             page = new ExpWFCMain;
@@ -337,6 +346,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case Keyboard::id:
             page = new Keyboard;
+            break;
+        case MiiCreator::id:
+            page = new MiiCreator;
             break;
         case ExtendedTeamSelect::id:
             page = new ExtendedTeamSelect;
