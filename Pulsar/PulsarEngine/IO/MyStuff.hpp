@@ -26,6 +26,7 @@ void ReadEarly(); //before the settings are read: the boot screen
 bool IsPAL60On(); //the 60 Hz setting (IO/PAL60.cpp), read as early as that
 bool IsPAL60GivenUp(); //it is on, but the last start with it got nowhere: off again
 s32 GetEntryNumFor(const char* path, u32 mode); //what the lookup gives with that setting
+s32 GetOwnEntry(const char* path); //the player's file that the setting gives as it is now, -1 for none
 void Refuse(s32 entry); //a file of the player's that is no good: from now on it isn't there
 bool IsOwnSoundArchive(); //the sound bank that is open (revo_kart.brsar) is the player's
 s32 GetSoundArchiveEntry(); //its file, -1 before the game opens it

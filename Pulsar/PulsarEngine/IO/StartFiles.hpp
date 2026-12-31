@@ -12,7 +12,7 @@ Saving the settings in an offline menu makes that menu once more (SettingsPanel)
 namespace Pulsar {
 namespace StartFiles {
 
-void NoteLookup(const char* path); //every file the game looks up (IO/MyStuff.cpp)
+void NoteLookup(const char* path); //every file the game looks up, before it gets it (IO/MyStuff.cpp): at the start, these files of the player's are looked at first (FileCheck)
 bool NeedsSwitch(); //the setting as it is now gives others than the ones in use
 void Switch(); //a scene's start, before it has its sound heap and its section
 void RedrawMiis(); //a section's start, before its pages are made

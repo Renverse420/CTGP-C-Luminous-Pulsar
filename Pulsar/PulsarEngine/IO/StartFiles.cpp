@@ -4,7 +4,6 @@
 #include <core/rvl/dvd/dvd.hpp>
 #include <core/rvl/arc/arc.hpp>
 #include <core/rvl/MEM/MEMexpHeap.hpp>
-#include <core/rvl/RFL/RFL.hpp>
 #include <core/rvl/HBM/HBM.hpp>
 #include <core/egg/Decomp.hpp>
 #include <core/nw4r/ut/Misc.hpp>
@@ -16,6 +15,7 @@
 #include <MarioKartWii/Audio/FileManager.hpp>
 #include <MarioKartWii/Mii/MiiGroup.hpp>
 #include <MarioKartWii/Scene/GameScene.hpp>
+#include <MarioKartWii/Scene/RootScene.hpp>
 #include <MarioKartWii/System/HomeButton.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <MarioKartWii/UI/Text/FontMgr.hpp>
@@ -24,6 +24,7 @@
 #include <UI/EventTable/RoomTable.hpp>
 #include <IO/MyStuff.hpp>
 #include <IO/FastLoads.hpp>
+#include <IO/FileCheck.hpp>
 #include <IO/StartFiles.hpp>
 
 extern "C" {
@@ -58,94 +59,25 @@ u32 GameHeapSetType(Audio::GameHeap* heap, u32 type); //806fe084
 namespace Pulsar {
 namespace StartFiles {
 
-static const u32 packedMagic = 0x59617A, u8Magic = 0x55AA382D, brfntMagic = 0x52464E54, tplMagic = 0x0020AF30, rsarMagic = 0x52534152, infoMagic = 0x46494E46, lettersMagic = 0x54474C50;
 static const u32 moreRoom = 0x400000; //what a file of the player's may have on top of the game's: a broken one mustn't ask for all there is
 
-//(packedMagic: "Yaz", whatever comes after it, as in EGG::Decomp::getExpandSize)
 //The game's copies stay where they are for good. Their memory is given out once, at the game's start (later there is none to be had): as much as the largest file takes that
 //the setting can bring
-static u32 GetSize(s32 entry, bool isPacked) { //unpacked; 0: it isn't there, or not what it should be
-    DVD::FileInfo info;
-    if(entry < 0 || !DVD::FastOpen(entry, &info)) return 0;
-    u32 size = info.length;
-    if(isPacked) {
-        alignas(0x20) u32 start[8];
-        const bool isRead = size >= sizeof(start) && DVD::ReadPrio(&info, start, sizeof(start), 0, 2) == sizeof(start); //the game stops for good when asked for more than there is
-        size = isRead && start[0] >> 8 == packedMagic ? start[1] : 0;
-    }
-    DVD::Close(&info);
-    return size;
-}
-static u32 GetRoom(const char* path, s32 inUse, bool isPacked, u32 size) { //size: of the one in use
+static u32 GetRoom(const char* path, s32 inUse, bool isPacked, u32 size, u32 end) { //size: of the one in use; end: what has to be behind it
     u32 room = size;
     for(u32 mode = MENUSETTING2_MYSTUFF_DISABLED; mode <= MENUSETTING2_MYSTUFF_CTGP; ++mode) {
         const s32 entry = MyStuff::GetEntryNumFor(path, mode);
         if(entry == inUse) continue;
-        const u32 other = GetSize(entry, isPacked);
+        const u32 other = FileCheck::GetSize(entry, isPacked);
         if(other > room && other <= size + moreRoom) room = other;
     }
-    return nw4r::ut::RoundUp(room, 0x20);
+    return nw4r::ut::RoundUp(room + end, 0x20);
 }
-
-static bool IsWhole(const u8* file, u32 size) { //a packed file, followed to its end: unpacking one that was only copied in part gives anything, and the game stops over it
-    const u32 length = reinterpret_cast<const u32*>(file)[1];
-    u32 from = 0x10, made = 0;
-    while(made < length) {
-        if(from >= size) return false;
-        u32 flags = file[from];
-        ++from;
-        for(u32 i = 0; i < 8 && made < length; ++i, flags <<= 1) {
-            if((flags & 0x80) != 0) {
-                ++from;
-                ++made;
-                continue;
-            }
-            if(from + 2 > size) return false;
-            const u32 distance = ((file[from] & 0xF) << 8 | file[from + 1]) + 1;
-            u32 count = file[from] >> 4;
-            from += 2;
-            if(distance > made) return false;
-            if(count != 0) count += 2;
-            else {
-                if(from >= size) return false;
-                count = file[from] + 0x12;
-                ++from;
-            }
-            made += count;
-        }
-    }
-    return from <= size;
-}
-
-//The whole file in the scene's memory, at its end, unpacked; nullptr: it isn't there, isn't what it should be, doesn't fit or can't be read
-static u8* ReadFile(s32 entry, bool isPacked, u32 room, EGG::Heap* heap, u32& size) {
-    DVD::FileInfo info;
-    if(entry < 0 || !DVD::FastOpen(entry, &info)) return nullptr;
-    size = info.length;
-    const u32 readSize = nw4r::ut::RoundUp(size, 0x20);
-    u8* file = nullptr;
-    if(size != 0) file = EGG::Heap::alloc<u8>(readSize, -0x20, heap);
-    const bool isRead = file != nullptr && DVD::ReadPrio(&info, file, readSize, 0, 2) >= static_cast<s32>(size);
-    DVD::Close(&info);
-    u8* data = nullptr;
-    if(isRead && !isPacked && size <= room) data = file;
-    else if(isRead && isPacked && size > 0x10 && *reinterpret_cast<const u32*>(file) >> 8 == packedMagic && IsWhole(file, size)) {
-        size = EGG::Decomp::getExpandSize(file);
-        if(size <= room) data = EGG::Heap::alloc<u8>(nw4r::ut::RoundUp(size, 0x20), -0x20, heap);
-        if(data != nullptr) EGG::Decomp::decodeSZS(file, data);
-    }
-    if(file != nullptr && file != data) EGG::Heap::free(file, heap);
-    return data;
-}
-
-static u32 GetMagic(const void* data) { return *static_cast<const u32*>(data); }
-static u32 GetHalf(const u8* data) { return *reinterpret_cast<const u16*>(data); }
 
 //--- The fonts
 
-static const u32 fontCount = 6; //Text::FontMgr's
+static const u32 fontCount = FileCheck::fontCount;
 static char fontPath[0x40]; //as the game asks for it: the Korean disc has Font_K.szs
-static char fontNames[fontCount][0x30]; //in the archive: the Korean disc has others
 static s32 fontEntry = -1; //whose are in use
 static u32 fontRoom = 0;
 static u16 textureCount[fontCount]; //the texture objects each font has room for
@@ -156,16 +88,12 @@ change puts them 32 bytes further on, at one of four places*/
 static const u32 placeCount = 4;
 static u32 place = 0;
 
-void NoteLookup(const char* path) {
-    if(isLoadingFonts && fontPath[0] == '\0' && strstr(path, "/UI/Font") != nullptr && strlen(path) < sizeof(fontPath)) strcpy(fontPath, path);
-}
-
 static u32 GetArchiveRoom(u8* packed) { //ArchiveFile::Decompress: how much memory any archive gets
     const u32 size = EGG::Decomp::getExpandSize(packed);
     if(!isLoadingFonts || fontPath[0] == '\0') return size;
     isLoadingFonts = false;
     fontEntry = DVD::ConvertPathToEntryNum(fontPath);
-    fontRoom = GetRoom(fontPath, fontEntry, true, size);
+    fontRoom = GetRoom(fontPath, fontEntry, true, size, 0);
     return fontRoom + (placeCount - 1) * 0x20;
 }
 kmCall(0x80519530, GetArchiveRoom);
@@ -183,59 +111,18 @@ kmCall(0x805d123c, NewTextures);
 
 static u32 GetSheetCount(const Text::GameFont& font) { return font.fontInfo->glyph->imageCount; }
 
-static bool IsFont(const u8* font, u32 size) { //what ResFont::SetResource asks for (IsValidBinaryFile), and its blocks one after the other: a font without them stops the game
-    if(size < 0x20 || GetMagic(font) != brfntMagic || GetHalf(font + 4) != 0xFEFF || (GetHalf(font + 6) != 0x104 && GetHalf(font + 6) != 0x102) || GetMagic(font + 8) < 0x20) return false;
-    bool hasInfo = false, hasLetters = false;
-    u32 at = GetHalf(font + 12);
-    for(u32 i = GetHalf(font + 14); i > 0; --i) {
-        if(at % 4 != 0 || at > size - 8) return false;
-        const u32 kind = GetMagic(font + at), blockSize = GetMagic(font + at + 4);
-        if(blockSize < 8 || blockSize > size) return false;
-        if(kind == infoMagic) hasInfo = at + 0x14 <= size && GetMagic(font + at + 0x10) < size; //where the letters are
-        else if(kind == lettersMagic) hasLetters = true;
-        at += blockSize;
-    }
-    return hasInfo && hasLetters;
-}
-
-static void* FindFont(ARC::Handle& archive, u32 idx, u32 archiveSize) {
-    const s32 entry = ARC::ConvertPathToEntrynum(&archive, fontNames[idx]);
-    ARC::FileInfo info;
-    if(entry < 0 || !ARC::FastOpen(&archive, entry, &info) || info.startOffset >= archiveSize || info.length > archiveSize - info.startOffset) return nullptr;
-    void* font = ARC::GetStartAddrInMem(&info);
-    return IsFont(static_cast<const u8*>(font), info.length) ? font : nullptr;
-}
-
-//Which file of the archive each of the game's fonts is, once: by where it lies
-static bool FindFontNames() {
-    if(fontNames[fontCount - 1][0] != '\0') return true;
-    const ARC::Handle& archive = ArchiveMgr::sInstance->archivesHolders[ARCHIVE_HOLDER_FONT]->archives[0].archive->handle;
-    const u32* nodes = reinterpret_cast<const u32*>(archive.nodes); //of each: a folder (8 bits) and where its name is, where the file is, its size
-    for(u32 i = 0; i < fontCount; ++i) {
-        const Text::GameFont& font = *Text::FontMgr::sInstance->fonts[i];
-        u32 entry = 1;
-        while(entry < archive.entryNum && ((nodes[entry * 3] >> 24) != 0 || reinterpret_cast<const u8*>(archive.header) + nodes[entry * 3 + 1] != font.resource)) ++entry;
-        if(entry >= archive.entryNum) return false;
-        strncpy(fontNames[i], archive.fstStringPtr + (nodes[entry * 3] & 0xFFFFFF), sizeof(fontNames[i]) - 1);
-        textureCount[i] = GetSheetCount(font);
-    }
-    return true;
-}
-
 static bool NeedsFonts() {
     if(UI::RoomTable::GetPictureState() == UI::RoomTable::PICTURE_SAVING) return false; //the table's picture is still drawn with them, on a thread of its own: the next scene then
     return fontRoom != 0 && DVD::ConvertPathToEntryNum(fontPath) != fontEntry;
 }
 
 static bool SwitchFonts(s32 entry, EGG::Heap* heap) {
-    if(!FindFontNames()) return false;
     u32 size;
-    u8* data = ReadFile(entry, true, fontRoom, heap, size);
+    u8* data = FileCheck::Read(entry, true, fontRoom, heap, size);
     if(data == nullptr) return false;
-    ARC::Handle archive;
-    bool isGood = GetMagic(data) == u8Magic && ARC::InitHandle(data, &archive);
-    for(u32 i = 0; isGood && i < fontCount; ++i) isGood = FindFont(archive, i, size) != nullptr;
+    const bool isGood = FileCheck::IsGood(FileCheck::KIND_FONTS, fontPath, entry, data, size, heap);
     if(isGood) {
+        for(u32 i = 0; i < fontCount; ++i) if(textureCount[i] == 0) textureCount[i] = GetSheetCount(*Text::FontMgr::sInstance->fonts[i]); //of the fonts in use: before the new ones lie over them
         ArchiveFile& file = ArchiveMgr::sInstance->archivesHolders[ARCHIVE_HOLDER_FONT]->archives[0];
         place = (place + 1) % placeCount;
         u8* fonts = static_cast<u8*>(file.rawArchive) + place * 0x20;
@@ -248,7 +135,7 @@ static bool SwitchFonts(s32 entry, EGG::Heap* heap) {
             font.fontInfo = nullptr;
             font.lastCharCode = 0;
             font.lastGlyphIndex = 0xFFFF;
-            ResFontSetResource(&font, FindFont(file.archive->handle, i, size));
+            ResFontSetResource(&font, FileCheck::FindFont(file.archive->handle, i, size));
             const u32 sheets = GetSheetCount(font);
             if(sheets > textureCount[i]) {
                 font.fontTexObjs = static_cast<GX::TexObj*>(System::AllocPermanent(sheets * sizeof(GX::TexObj)));
@@ -276,7 +163,7 @@ static void* LoadMiiParts(const ArchiveMgr& mgr, u32 idx, const char* path, EGG:
     const void* parts = mgr.contentArchives[idx].GetFile(path, &partsSize);
     if(parts == nullptr) return nullptr;
     miiEntry = DVD::ConvertPathToEntryNum(miiPath);
-    const u32 room = GetRoom(miiPath, miiEntry, false, partsSize); //an archive is a bit larger than what is in it
+    const u32 room = GetRoom(miiPath, miiEntry, false, partsSize, 0); //an archive is a bit larger than what is in it
     void* copy = EGG::Heap::alloc(room, alignment, heap);
     if(copy == nullptr) return nullptr;
     miiRoom = room;
@@ -291,26 +178,17 @@ static bool NeedsMiiParts() { return miiRoom != 0 && DVD::ConvertPathToEntryNum(
 static bool SwitchMiiParts(s32 entry, EGG::Heap* heap) {
     u8* loader = MiiPartsLoader();
     if(loader == nullptr) return false;
-    u32 size;
-    u8* data = ReadFile(entry, false, miiRoom + 0x1000, heap, size);
+    u32 size, length = 0;
+    u8* data = FileCheck::Read(entry, false, miiRoom + 0x1000, heap, size);
     if(data == nullptr) return false;
-    ARC::Handle archive;
-    ARC::FileInfo info;
-    const s32 idx = GetMagic(data) == u8Magic && ARC::InitHandle(data, &archive) ? ARC::ConvertPathToEntrynum(&archive, RFL::GetArcFilePath()) : -1;
-    bool isGood = idx >= 0 && ARC::FastOpen(&archive, idx, &info) && info.length <= miiRoom && info.startOffset < size && info.length <= size - info.startOffset;
+    const u8* parts = FileCheck::FindMiiParts(data, size, length);
+    const bool isGood = parts != nullptr && length <= miiRoom;
     if(isGood) {
-        static const u32 kindCount = 18;
-        const u8* parts = static_cast<const u8*>(ARC::GetStartAddrInMem(&info));
-        const u32* starts = reinterpret_cast<const u32*>(parts + 4); //after how many kinds there are, and a version
-        isGood = *reinterpret_cast<const u16*>(parts) >= kindCount;
-        for(u32 i = 0; isGood && i < kindCount; ++i) isGood = starts[i] < info.length;
-        if(isGood) {
-            memcpy(*reinterpret_cast<void**>(loader + 0x94), parts, info.length);
-            *reinterpret_cast<u32*>(loader + 0x90) = info.length;
-            MiiPartsReadHeader();
-            miiEntry = entry;
-            areMiisOld = true;
-        }
+        memcpy(*reinterpret_cast<void**>(loader + 0x94), parts, length);
+        *reinterpret_cast<u32*>(loader + 0x90) = length;
+        MiiPartsReadHeader();
+        miiEntry = entry;
+        areMiisOld = true;
     }
     EGG::Heap::free(data, heap);
     return isGood;
@@ -343,6 +221,7 @@ struct HomeFile {
     u8* data;
     u32 room;
     s32 entry;
+    FileCheck::Kind kind;
     bool isPacked;
 };
 enum { HOME_LAYOUT, HOME_SPEAKER, HOME_TEXTS, HOME_CONFIG, HOME_ICON, HOME_SOUND, HOME_COUNT }; //in the order of HomeMenuMgr's constructor
@@ -350,6 +229,7 @@ static HomeFile homeFiles[HOME_COUNT];
 static u32 homeCount = 0;
 
 static u32 GetHomeRoom(u32 size, bool isPacked) { return isPacked ? size : nw4r::ut::RoundUp(size, 0x20); } //what the game asks for: not a byte more may be written there
+static u32 GetHomeEnd(FileCheck::Kind kind) { return kind == FileCheck::KIND_HOMETEXTS || kind == FileCheck::KIND_HOMECONFIG ? 2 : 0; } //the texts end with a zero, which isn't in the file
 
 static void* LoadHomeFile(HomeMenuMgr* home, const char* path, EGG::Heap* heap, bool isPacked, u32* size) { //HomeMenuMgr's constructor
     const bool isKept = homeCount < HOME_COUNT && strlen(path) < sizeof(homeFiles[0].path); //without all of them it stays as it is
@@ -357,8 +237,9 @@ static void* LoadHomeFile(HomeMenuMgr* home, const char* path, EGG::Heap* heap, 
     /*A larger place is made before the game loads the file into one of its own, which is given back: then nothing is left of that but free memory behind the larger one. And it is given
     back empty. At its start the game counts on memory that nobody has used yet: the network's Controller never sets its currentSub, and with the menu's pictures in there Beta 172 crashed
     at the first menu*/
-    const u32 inUse = GetSize(entry, isPacked);
-    const u32 room = isKept && inUse != 0 ? GetRoom(path, entry, isPacked, inUse) : 0;
+    const FileCheck::Kind kind = FileCheck::GetKind(path);
+    const u32 inUse = FileCheck::GetSize(entry, isPacked);
+    const u32 room = isKept && inUse != 0 ? GetRoom(path, entry, isPacked, inUse, GetHomeEnd(kind)) : 0;
     u8* larger = nullptr;
     if(room > GetHomeRoom(inUse, isPacked)) larger = EGG::Heap::alloc<u8>(room, 0x20, heap);
     u32 ownSize = 0;
@@ -372,6 +253,7 @@ static void* LoadHomeFile(HomeMenuMgr* home, const char* path, EGG::Heap* heap, 
     HomeFile& file = homeFiles[homeCount++];
     strcpy(file.path, path);
     file.isPacked = isPacked;
+    file.kind = kind;
     file.entry = entry;
     file.room = GetHomeRoom(ownSize, isPacked);
     if(larger != nullptr) {
@@ -382,6 +264,7 @@ static void* LoadHomeFile(HomeMenuMgr* home, const char* path, EGG::Heap* heap, 
         data = larger;
         file.room = room;
     }
+    else if(GetHomeEnd(kind) != 0) memset(data + ownSize, 0, file.room - ownSize);
     file.data = data;
     return data;
 }
@@ -401,12 +284,12 @@ static bool NeedsHome() {
 
 static bool ReplaceHomeFile(u32 idx, s32 entry, EGG::Heap* heap, u32& size) { //false: it is no good, and the game's copy is as it was
     HomeFile& file = homeFiles[idx];
-    u8* data = ReadFile(entry, file.isPacked, file.room, heap, size);
+    u8* data = FileCheck::Read(entry, file.isPacked, file.room - GetHomeEnd(file.kind), heap, size);
     if(data == nullptr) return false;
-    const bool isGood = idx == HOME_LAYOUT || idx == HOME_SPEAKER || idx == HOME_SOUND ? GetMagic(data) == u8Magic : idx != HOME_ICON || GetMagic(data) == tplMagic;
+    const bool isGood = FileCheck::IsGood(file.kind, file.path, entry, data, size, heap);
     if(isGood) {
         memcpy(file.data, data, size);
-        memset(file.data + size, 0, file.room - size); //the texts end with a zero
+        memset(file.data + size, 0, file.room - size);
         OS::DCStoreRange(file.data, file.room);
         file.entry = entry;
     }
@@ -459,17 +342,6 @@ static bool isSoundOpen = false;
 
 static bool NeedsSound() { return MyStuff::GetSoundArchiveEntry() >= 0 && DVD::ConvertPathToEntryNum(soundPath) != MyStuff::GetSoundArchiveEntry(); }
 
-static bool IsSoundBank(s32 entry) { //what isn't one stops the game when it opens it
-    DVD::FileInfo info;
-    if(entry < 0 || !DVD::FastOpen(entry, &info)) return false;
-    alignas(0x20) u32 start[16]; //its name, version and size, then where its parts begin and how large they are: the names, the lists, the sounds
-    bool isGood = info.length > sizeof(start) && DVD::ReadPrio(&info, start, sizeof(start), 0, 2) == sizeof(start) && start[0] == rsarMagic;
-    for(u32 i = 4; isGood && i < 8; i += 2) isGood = start[i] < info.length && start[i + 1] <= info.length - start[i] && start[i + 1] <= 0x200000; //the game's: 0.5 and 0.6 MB
-    if(isGood) isGood = start[8] < info.length && start[9] <= info.length - start[8] + 0x10000; //the sounds: a file that was only copied in part (a tool may count its last bytes otherwise)
-    DVD::Close(&info);
-    return isGood;
-}
-
 static void OpenSound(void*) { //as Audio::Manager::OpenBRSAR, which doesn't say whether it worked
     EGG::ArcPlayer* player = Audio::Manager::sInstance;
     isSoundOpen = player->OpenArchive(soundPath, nullptr, 1, nullptr) != nullptr;
@@ -504,6 +376,31 @@ static void SwitchSound() {
 
 //--- When
 
+/*The start. With My Stuff on, the game opens the player's files itself then, and one that is no good stopped it (until Beta 173). So the player's is looked at when the game asks for such a
+file for the first time: that is right before it opens it. One that isn't good is refused, and the game gets its own. On the main and the archive thread, one after the other*/
+static bool isStarted = false; //the first scene is there: from then on Switch looks at every file it takes
+
+void NoteLookup(const char* path) {
+    if(isStarted) return;
+    const FileCheck::Kind kind = FileCheck::GetKind(path);
+    if(kind == FileCheck::KIND_NONE) return;
+    if(isLoadingFonts && fontPath[0] == '\0' && kind == FileCheck::KIND_FONTS && strlen(path) < sizeof(fontPath)) strcpy(fontPath, path);
+    static s32 seen[9]; //the fonts, the Mii parts, the sound bank and the HOME menu's six
+    static volatile u32 seenCount = 0;
+    const s32 entry = MyStuff::GetOwnEntry(path);
+    if(entry < 0) return;
+    for(u32 i = 0; i < seenCount; ++i) if(seen[i] == entry) return;
+    const int level = OS::DisableInterrupts();
+    if(seenCount < sizeof(seen) / sizeof(seen[0])) {
+        seen[seenCount] = entry;
+        ++seenCount;
+    }
+    OS::RestoreInterrupts(level);
+    if(FileCheck::IsGoodFile(kind, path, entry, RootScene::sInstance->expHeapGroup.heaps[1])) return;
+    MyStuff::Refuse(entry);
+    OS::Report("Pulsar: My Stuff: %s is broken: the game's own instead\n", path);
+}
+
 bool NeedsSwitch() { return NeedsFonts() || NeedsMiiParts() || NeedsHome() || NeedsSound(); }
 
 static void SwitchFiles(void*) { //the archive thread, where the game reads its archives: a disc that can't be read is told as always
@@ -519,11 +416,12 @@ static void SwitchFiles(void*) { //the archive thread, where the game reads its 
     if(NeedsHome()) SwitchHome(heap);
     if(NeedsSound()) {
         const s32 entry = DVD::ConvertPathToEntryNum(soundPath);
-        if(!IsSoundBank(entry)) MyStuff::Refuse(entry);
+        if(!FileCheck::IsSoundBank(entry)) MyStuff::Refuse(entry);
     }
 }
 
 void Switch() {
+    isStarted = true;
     if(!NeedsSwitch()) return;
     ArchiveMgrExecuteTask(ArchiveMgr::sInstance, &SwitchFiles, nullptr);
     if(NeedsFonts() || NeedsMiiParts()) ArchiveMgrExecuteTask(ArchiveMgr::sInstance, &SwitchFiles, nullptr); //a file of the player's was refused: the game's then

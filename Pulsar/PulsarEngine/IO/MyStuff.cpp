@@ -50,9 +50,12 @@ static bool StartsWith(const char* path, const char* start) { //as the disc's na
 static s32 refused[18]; //of both folders: the fonts, the sound bank, the Mii parts and the HOME menu's six
 static volatile u32 refusedCount = 0;
 void Refuse(s32 entry) {
-    if(entry < 0 || refusedCount == sizeof(refused) / sizeof(refused[0])) return;
-    refused[refusedCount] = entry;
-    ++refusedCount;
+    const int level = OS::DisableInterrupts(); //at the start two threads look at files
+    if(entry >= 0 && refusedCount < sizeof(refused) / sizeof(refused[0])) {
+        refused[refusedCount] = entry;
+        ++refusedCount;
+    }
+    OS::RestoreInterrupts(level);
 }
 
 //The entry of the player's file for this path, -1 for none. Any thread: the game reads music, sounds and archives on several
@@ -89,6 +92,7 @@ static bool IsSoundArchive(const char* path) {
 }
 
 static s32 FindFor(const char* path, u32 mode) { return mode == MENUSETTING2_MYSTUFF_DISABLED ? -1 : FindOwn(path, mode); }
+s32 GetOwnEntry(const char* path) { return FindFor(path, GetMode()); }
 
 s32 GetEntryNumFor(const char* path, u32 mode) {
     const s32 own = FindFor(path, mode);
