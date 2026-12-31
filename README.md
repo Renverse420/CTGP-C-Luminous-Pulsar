@@ -190,7 +190,7 @@ CTGP Revolution Classic and Luminous Redux
 - Cup Organizer: make your own cups in the game, with the tracks you want. (AI, inspired by CTGP Revolution's Cup/Course Organiser)
 - CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
 - Track Finder: every track of your CT Layout by its name, over the cup select and in the online vote. Press X on a GameCube or Classic Controller, or pick Find a Track in CT Layout. (AI)
-- My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures and music change without a restart. (AI)
+- My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures, music, sounds, fonts, Mii parts and the HOME Menu change without a restart. Only the boot screen, the save file's banner and texts in your own `RaceAssets.szs` need one. (AI)
 - Your own menu files win over the pack's. (AI)
 - Settings in 4 tabs: Menu & Race, HUD & Sound, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). (AI)
 - Music Volume and Volume, from 0 to 10. (AI, inspired by mkw-sp)
