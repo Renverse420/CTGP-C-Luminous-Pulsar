@@ -116,8 +116,8 @@ CTGP Revolution Classic and Luminous Redux
 ### Luminous Launcher
 
 - Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack with AI)
-- It opens with its menu and waits until you choose: start the pack, pick the save folder, or install its channel. Every connected Wii Remote and GameCube controller works there. (AI)
-- Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution, and it has the same save file choices. (AI; saving on the SD card ported from Retro Rewind)
+- It opens with its menu and waits until you choose: start the pack or install its channel. Every connected Wii Remote and GameCube controller works there. (AI)
+- Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution. (AI; saving on the SD card ported from Retro Rewind)
 - A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it. (AI)
 - A screen in the pack's look. (AI)
 - A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu. (AI)
@@ -197,8 +197,9 @@ CTGP Revolution Classic and Luminous Redux
 - 60 Hz, for PAL consoles that are set to 50 Hz. (AI)
 - Cup select with 5 columns. (AI)
 - License page: all four licenses at a glance, each with its friend code (if it has one), VR, BR and your trophies. Beside them are wide buttons for Settings, Changelog, Check for Updates and Track Updates. (AI)
+- Mii Creator in the License Settings: make a new Mii or change yours, with a picture of every choice. It is saved in the console's own Mii list, so the Mii Channel and other games have it too. The PC version needs the PC launcher 1.13 or newer for it. (AI)
+- 93 of the game's own symbols on the keyboard, for the names of Miis and in the room table. (AI)
 - New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
-- Save file choices in the Riivolution options: On, On+OptSave, On+CTGPCSave, On+LumSave. (Renverse)
 - Korean discs work, along with PAL, NTSC-U and NTSC-J. (AI)
 
 | Track Finder | CT Layout |
@@ -208,6 +209,10 @@ CTGP Revolution Classic and Luminous Redux
 | Cup Organizer | License page |
 | :---: | :---: |
 | ![Cup Organizer](docs/images/cup-organizer-page-2.jpg) | ![License page](docs/images/luminous-license-3.jpg) |
+
+| Mii Creator | The game's symbols on the keyboard |
+| :---: | :---: |
+| ![Mii Creator](docs/images/mii-creator.jpg) | ![The game's symbols on the keyboard](docs/images/keyboard-symbols.jpg) |
 
 | Cup select in Luminous Redux | Cup select in CTGP Classic |
 | :---: | :---: |
@@ -297,6 +302,7 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - [mkw-structures](https://github.com/SeekyCt/mkw-structures) by SeekyCt (Seeky) and contributors.
 - The community's [Ghidra project](https://drive.google.com/drive/folders/1I1VRfeut3NtPeddePutfAaZhduVdKhhc) of the game, which the MKW-SP team points to: names for its functions and structures.
 - [Star's symbol map](https://mkwii.com/showthread.php?tid=922).
+- For the Mii Creator: the [decompilation of Wii Sports](https://github.com/doldecomp/ogws) (the Wii's Mii library), [WiiBrew](https://wiibrew.org/wiki/Mii_data) (how a Mii is stored) and [MiiJS](https://github.com/Stewared/MiiJS) by Stewared (ISC license; the order in which the Mii Channel shows the parts).
 - The [Custom Mario Kart Wiiki](https://wiki.tockdom.com/wiki/Main_Page): the game's file formats and its network protocol.
 
 ### Tracks, art, ideas and tools
@@ -304,6 +310,7 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - Everyone who made the custom tracks, battle arenas and music in the packs, and the players of the expert ghosts.
 - Erin: the picture of CTGP Classic's launcher.
 - Kazuki: the Kazuki speedometer.
+- [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard) (GPL v3): the drawings on the Mii Creator's tabs, by WantToBeeMe and patchzyy, and which of the game's symbols the keyboard has.
 - [CTGP Revolution](https://wiki.tockdom.com/wiki/CTGP_Revolution): its Cup/Course Organiser is the model for the Cup Organizer.
 - Obliterate MKW: the idea for the Event Table.
 - [Dolphin](https://github.com/dolphin-emu/dolphin) and [Wiimms SZS Tools](https://wiki.tockdom.com/wiki/Wiimms_SZS_Tools): the packs and their tracks are tested with them.
