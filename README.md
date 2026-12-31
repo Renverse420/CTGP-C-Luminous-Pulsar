@@ -6,23 +6,23 @@ CTGP Revolution Classic and Luminous Redux
 | :---: | :---: |
 | ![Luminous Redux](docs/images/main-menu-luminous-3.jpg) | ![CTGP Classic](docs/images/classic-license-2.jpg) |
 
-- (AI) = made with AI
+- Some of the features were made with AI.
 - (Renverse) = made by Renverse
 - (Ported from ...) = brought over from someone else's work, original source credited
 
 ### Online
 
-- Direct Connection: friend rooms without Retro WFC. The host shares a 12-digit room code, and no port forwarding is needed. (Ported from Optllizer's Pulsar pack, based on code by patchzy and Alex Chadwick; room server: AI)
-- Choose Retro WFC or Direct Connection from a popup, and switch between them without restarting. (AI)
-- Worldwides on Direct Connection: VS, Battle and Online TT. (AI)
-- Discord bot: shows Direct Connection worldwides, with each player's name, friend code and VR. (AI)
-- Protection on Direct Connection: checks against harmful data from other players (Ported from WiiLink's wfc-patcher-wii), and nobody can take over your room. (AI)
-- Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts. (AI)
-- Less lag in races and battles: the other karts are shown close to where they really are, and items and hits arrive a little sooner. It also helps when a PC can't keep up, and on slow connections. Works on Retro WFC and Direct Connection. On Direct Connection you can still play with people on older betas. (Based on patchzyy's netcode for Retro Rewind, changed with AI)
+- Direct Connection: friend rooms without Retro WFC. The host shares a 12-digit room code, and no port forwarding is needed. (Ported from Optllizer's Pulsar pack, based on code by patchzy and Alex Chadwick; with its own room server)
+- Choose Retro WFC or Direct Connection from a popup, and switch between them without restarting.
+- Worldwides on Direct Connection: VS, Battle and Online TT.
+- Discord bot: shows Direct Connection worldwides, with each player's name, friend code and VR.
+- Protection on Direct Connection: checks against harmful data from other players (Ported from WiiLink's wfc-patcher-wii), and nobody can take over your room.
+- Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts.
+- Less lag in races and battles: the other karts are shown close to where they really are, and items and hits arrive a little sooner. It also helps when a PC can't keep up, and on slow connections. Works on Retro WFC and Direct Connection. On Direct Connection you can still play with people on older betas. (Based on patchzyy's netcode for Retro Rewind, changed for these packs)
 - Extended VR: VR goes up to 1,000,000. (Ported from Retro Rewind)
-- All online races are 150cc. (AI)
-- No disconnects for being idle. (Code by Bully, turned on with AI)
-- Settings button on the online voting screen. (AI)
+- All online races are 150cc.
+- No disconnects for being idle. (Code by Bully)
+- Settings button on the online voting screen.
 
 | Retro WFC or Direct Connection | Worldwide or a friend room |
 | :---: | :---: |
@@ -38,13 +38,13 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Friend rooms
 
-- Closing the room opens the Host settings, with a Start button. (AI)
-- Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (AI; KO options and room worldwides from Optllizer's OptPack, added by Renverse)
-- "MODE: ..." bubble showing the host's game mode. (AI)
-- PC version (WiiCompiled): friends can join your Direct Connection room from Discord. (AI, with Retro Rewind's Discord calls)
+- Closing the room opens the Host settings, with a Start button.
+- Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (KO options and room worldwides from Optllizer's OptPack, added by Renverse)
+- "MODE: ..." bubble showing the host's game mode.
+- PC version (WiiCompiled): friends can join your Direct Connection room from Discord. (With Retro Rewind's Discord calls)
 - Combo Change After Vote: pick a new character and vehicle once the track is known, in Online TT. (Pulsar's)
-- Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (AI, inspired by Obliterate MKW)
-- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room. (AI; QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
+- Event Table: everyone's points for each set of 4 races, plus totals. Open it from Check Members with - (Wii Remote) or L / Z (GameCube). (Inspired by Obliterate MKW)
+- Room table: after each Grand Prix, a table of up to 3 GPs opens in the room. It is saved as a picture, and a QR code opens it on a phone. The host can change its names and scores, for everyone in the room. (QR code after Project Nayuki's generator; the link opens hlorenzi's table maker)
 
 | Host settings | The room, with its MODE bubble |
 | :---: | :---: |
@@ -64,13 +64,13 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Teams
 
-- Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; 15 colors: AI)
-- Extended Teams with late join: when someone joins during a race, the host can change everyone's team at the next vote, which then lasts 60 seconds instead of 30. (AI)
-- Extended Teams: the host presses A on a player's arrow and picks their color from a list, in the friend room and on the voting screen. (AI)
-- Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (AI, modeled on Retro Rewind's battles without teams)
-- Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors. (AI)
-- Extended Teams battles: fake item boxes, and the explosions of bombs and blue shells, are in their team's color. (AI)
-- Balloons, battle points and team totals in your team's color. (AI)
+- Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; extended to 15 colors for these packs)
+- Extended Teams with late join: when someone joins during a race, the host can change everyone's team at the next vote, which then lasts 60 seconds instead of 30.
+- Extended Teams: the host presses A on a player's arrow and picks their color from a list, in the friend room and on the voting screen.
+- Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (Modeled on Retro Rewind's battles without teams)
+- Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors.
+- Extended Teams battles: fake item boxes, and the explosions of bombs and blue shells, are in their team's color.
+- Balloons, battle points and team totals in your team's color.
 
 | Every team's score under the timer (Luminous Redux) | Six teams in CTGP Classic |
 | :---: | :---: |
@@ -90,12 +90,12 @@ CTGP Revolution Classic and Luminous Redux
 
 ### In-game updater
 
-- The main menu tells you when a new beta is out and what changed, including every beta you missed. (AI)
-- Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar. (AI)
-- Check for Updates on the license page, which also shows your beta. (AI)
-- Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. The Track Updates button lists the track updates alone. (AI)
-- Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new beta. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks. (AI)
-- Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, updates itself, and the tracks of an earlier update can come back. (AI)
+- The main menu tells you when a new beta is out and what changed, including every beta you missed.
+- Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar.
+- Check for Updates on the license page, which also shows your beta.
+- Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. The Track Updates button lists the track updates alone.
+- Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new beta. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks.
+- Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, updates itself, and the tracks of an earlier update can come back.
 
 | What changed in each beta you missed | The download |
 | :---: | :---: |
@@ -115,13 +115,13 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Luminous Launcher
 
-- Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack with AI)
-- It opens with its menu and waits until you choose: start the pack or install its channel. Every connected Wii Remote and GameCube controller works there. (AI)
-- Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution. (AI; saving on the SD card ported from Retro Rewind)
-- A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it. (AI)
-- A screen in the pack's look. (AI)
-- A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu. (AI)
-- On a Wii or Wii U, the main menu of both packs has a button that opens the pack's launcher. (AI, on code by Kazuki, ported by Brawlbox)
+- Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack)
+- It opens with its menu and waits until you choose: start the pack or install its channel. Every connected Wii Remote and GameCube controller works there.
+- Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution. (Saving on the SD card ported from Retro Rewind)
+- A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it.
+- A screen in the pack's look.
+- A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu.
+- On a Wii or Wii U, the main menu of both packs has a button that opens the pack's launcher. (Based on code by Kazuki, ported by Brawlbox)
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
@@ -134,12 +134,12 @@ CTGP Revolution Classic and Luminous Redux
 ### Time Trials
 
 - Save states and item wheel, switched on in the pause menu. Runs that use them don't save a ghost or record. (Ported from mkw-sp)
-- Rewind: with them on, hold Z on a GameCube controller (ZR on a Classic Controller, - on a Wii Remote) to go back up to 20 seconds. Runs that use it don't save a ghost or record either. (AI)
-- Hold to Restart: hold the button that hides the names for half a second to start the run again. Turned on in the settings. (AI)
-- Ghost replays at 0.25x, 0.5x, 1x and 2x, changed with L and R (C and Z on a Nunchuk, the D-Pad on a Wii Wheel). (AI, modeled on Retro Rewind's)
-- Retry after a solo run races your best time's ghost. (AI)
-- Each beaten expert ghost's trophy is saved in its own file. (AI, same file format as Retro Rewind)
-- 295 expert ghosts, tested so they don't go out of sync. (Ghosts by their players; testing: AI)
+- Rewind: with them on, hold Z on a GameCube controller (ZR on a Classic Controller, - on a Wii Remote) to go back up to 20 seconds. Runs that use it don't save a ghost or record either.
+- Hold to Restart: hold the button that hides the names for half a second to start the run again. Turned on in the settings.
+- Ghost replays at 0.25x, 0.5x, 1x and 2x, changed with L and R (C and Z on a Nunchuk, the D-Pad on a Wii Wheel). (Modeled on Retro Rewind's)
+- Retry after a solo run races your best time's ghost.
+- Each beaten expert ghost's trophy is saved in its own file. (Same file format as Retro Rewind)
+- 295 expert ghosts, tested so they don't go out of sync. (Ghosts by their players)
 
 | Save states and item wheel in the pause menu | An item from the wheel |
 | :---: | :---: |
@@ -151,7 +151,7 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Offline races
 
-- Restart in the pause menu of VS races and battles, with 1 to 4 players. (AI, inspired by mkw-sp)
+- Restart in the pause menu of VS races and battles, with 1 to 4 players. (Inspired by mkw-sp)
 
 | Restart in the pause menu of a VS race | Restart in the pause menu of a battle |
 | :---: | :---: |
@@ -159,14 +159,14 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Race HUD
 
-- Two new speedometers: Classic Left (AI) and MKW-SP, under the timer. (Ported from mkw-sp)
-- Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack; code: AI)
+- Two new speedometers: Classic Left and MKW-SP, under the timer. (MKW-SP: ported from mkw-sp)
+- Kazuki speedometer: at the bottom right, in the game's 3D digits. (Kazuki's design, from another pack)
 - Name Tags: 0 to 12 names of other racers at once, where the game shows 3. Time trials keep the game's, and 0 hides them there too. (Ported from mkw-sp)
-- Live Gap: the time to the racers ahead of you and behind you, at the top of the screen. In time trials it is the time to the first ghost, at the bottom. For one player, not in battles. (AI)
-- Drift Meter: how far your mini-turbo is charged. (AI)
-- HUD Position, only in the PC and Mac version (WiiCompiled), when the picture isn't 16:9: the race display, the menus' bands and corners and the end of a time trial go to the screen's edges, on wider screens and on taller ones such as 16:10 or a MacBook's, or stay in the middle. The title and the menus' backgrounds fill the screen either way. (AI)
-- HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off. (AI)
-- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. In Luminous Redux the glowing lines of the menus take them too, light included. (AI)
+- Live Gap: the time to the racers ahead of you and behind you, at the top of the screen. In time trials it is the time to the first ghost, at the bottom. For one player, not in battles.
+- Drift Meter: how far your mini-turbo is charged.
+- HUD Position, only in the PC and Mac version (WiiCompiled), when the picture isn't 16:9: the race display, the menus' bands and corners and the end of a time trial go to the screen's edges, on wider screens and on taller ones such as 16:10 or a MacBook's, or stay in the middle. The title and the menus' backgrounds fill the screen either way.
+- HUD Colors: 16 colors for the top and bottom of the HUD (Ported from Retro Rewind by Renverse), or Custom with red / green / blue values from 0 to 255, typed on a number pad (press A on a value). Can be turned off.
+- HUD Colors also color the minimap, the menu borders and buttons (including the main menu's), and the cursor, and change right away. In Luminous Redux the glowing lines of the menus take them too, light included.
 
 | Classic Left | MKW-SP | Kazuki |
 | :---: | :---: | :---: |
@@ -186,21 +186,21 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Menus and settings
 
-- Luminous Redux: one look for the menus, the title, the globe and the boot screen, with moonlit mountains and glowing lines, as in the PC launcher and the Wii Menu channel. (AI)
-- Cup Organizer: make your own cups in the game, with the tracks you want. (AI, inspired by CTGP Revolution's Cup/Course Organiser)
-- CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select. (Retros Only, CTs Only and Custom: AI)
-- Track Finder: every track of your CT Layout by its name, over the cup select and in the online vote. Press X on a GameCube or Classic Controller, or pick Find a Track in CT Layout. (AI)
-- My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures, music, sounds, fonts, Mii parts and the HOME Menu change without a restart. Only the boot screen, the save file's banner and texts in your own `RaceAssets.szs` need one. If your own font, sound bank, Mii parts or HOME Menu file is empty, cut off or another kind of file, the game uses its own instead. (AI)
-- Your own menu files win over the pack's. (AI)
-- Settings in 4 tabs: Menu & Race, HUD & Sound, Other, HUD Colors, switched with L and R (- and + on the Wii Remote). (AI)
-- Music Volume and Volume, from 0 to 10. (AI, inspired by mkw-sp)
-- 60 Hz, for PAL consoles that are set to 50 Hz. (AI)
-- Cup select with 5 columns. (AI)
-- License page: all four licenses at a glance, each with its friend code (if it has one), VR, BR and your trophies. Beside them are wide buttons for Settings, Changelog, Check for Updates and Track Updates. (AI)
-- Mii Creator in the License Settings: make a new Mii or change yours, with a picture of every choice. It is saved in the console's own Mii list, so the Mii Channel and other games have it too. The PC version needs the PC launcher 1.13 or newer for it. (AI)
-- 93 of the game's own symbols on the keyboard, for the names of Miis and in the room table. (AI)
-- New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help. (AI)
-- Korean discs work, along with PAL, NTSC-U and NTSC-J. (AI)
+- Luminous Redux: one look for the menus, the title, the globe and the boot screen, with moonlit mountains and glowing lines, as in the PC launcher and the Wii Menu channel.
+- Cup Organizer: make your own cups in the game, with the tracks you want. (Inspired by CTGP Revolution's Cup/Course Organiser)
+- CT Layout: Alphabetical, Retros Only, CTs Only, Custom or Random, switched with L+R or - on the cup select.
+- Track Finder: every track of your CT Layout by its name, over the cup select and in the online vote. Press X on a GameCube or Classic Controller, or pick Find a Track in CT Layout.
+- My Stuff is a setting in the game: Disabled, From Pack, CTGP or CTGP Music Only. Textures, music, sounds, fonts, Mii parts and the HOME Menu change without a restart. Only the boot screen, the save file's banner and texts in your own `RaceAssets.szs` need one. If your own font, sound bank, Mii parts or HOME Menu file is empty, cut off or another kind of file, the game uses its own instead.
+- Your own menu files win over the pack's.
+- Settings in 4 tabs: Menu & Race, HUD & Sound, Other, HUD Colors, switched with L and R (- and + on the Wii Remote).
+- Music Volume and Volume, from 0 to 10. (Inspired by mkw-sp)
+- 60 Hz, for PAL consoles that are set to 50 Hz.
+- Cup select with 5 columns.
+- License page: all four licenses at a glance, each with its friend code (if it has one), VR, BR and your trophies. Beside them are wide buttons for Settings, Changelog, Check for Updates and Track Updates.
+- Mii Creator in the License Settings: make a new Mii or change yours, with a picture of every choice. It is saved in the console's own Mii list, so the Mii Channel and other games have it too. The PC version needs the PC launcher 1.13 or newer for it.
+- 93 of the game's own symbols on the keyboard, for the names of Miis and in the room table.
+- New round button look: Settings, License Settings, Teams, Kick, VS/Battle Rules, Help.
+- Korean discs work, along with PAL, NTSC-U and NTSC-J.
 
 | Track Finder | CT Layout |
 | :---: | :---: |
@@ -228,10 +228,10 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Tracks and battles
 
-- Cups with fewer than 4 tracks work. (AI)
-- Up to 16 battle cups, with arenas that track updates can bring. (AI)
+- Cups with fewer than 4 tracks work.
+- Up to 16 battle cups, with arenas that track updates can bring.
 
-### Fixes (all AI)
+### Fixes
 
 - Crash after a Time Trial: on the first solo run, when starting a race right after one, and on Call of The Glassheart.
 - Times not saving on track variants.
