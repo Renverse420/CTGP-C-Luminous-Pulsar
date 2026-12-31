@@ -209,12 +209,13 @@ static wchar_t GetPlainSign(wchar_t letter) {
     static const u16 prizes[] ={ 0x2605, 0x2605, 0x2605, 0x25CE, 0x25CE, 0x25CE, 0x25CE, 0x25CF, '8', 'Y', 'Y', 'Y', 'W' }; //stars, wheels, coin, balloons, trophies, crown
     static const u16 ranks[] ={ 0x25CE, 0x25CE, 0x25CE, 0x25CE, 'A', 'B', 'C', 'D', 'E' };
     static const u16 cross[] ={ 0xD7 };
-    static const u16 ends[] ={ 'e', 'r', ' ', 'e', '?' };
+    static const u16 ends[] ={ 'e', 'r', 'e', 'e', '?' };
     static const u16 small[] ={ 'b' };
     static const u16 trigger[] ={ 'B' };
     static const u16 starts[] ={ 'S', 'S' };
+    static const u16 unknown[] ={ '?' };
     static const Range ranges[] ={ { 0x2460, 15, digits }, { 0xE000, 29, pixels }, { 0xE028, 1, cross }, { 0xE067, 5, ends }, { 0xF030, 24, buttons }, { 0xF050, 1, small }, { 0xF058, 1, trigger }, { 0xF05E, 2, starts },
-        { 0xF061, 13, prizes }, { 0xF074, 9, ranks }, { 0xF103, 45, nullptr } };
+        { 0xF061, 13, prizes }, { 0xF074, 9, ranks }, { 0xF103, 45, nullptr }, { 0xF000, 1, unknown }, { 0xF100, 1, unknown } };
     const u32 c = static_cast<u16>(letter);
     for(u32 i = 0; i < sizeof(ranges) / sizeof(ranges[0]); ++i) {
         const Range& range = ranges[i];

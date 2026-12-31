@@ -18,6 +18,11 @@ static_assert(RoomTable::maxNameLength <= Keyboard::maxLength, "Keyboard: the ta
 static const SoundIDs SOUND_ID_KEYBOARD_LETTER = static_cast<SoundIDs>(0x17);
 static const SoundIDs SOUND_ID_KEYBOARD_DELETE = static_cast<SoundIDs>(0x18);
 
+/*The game draws a letter in the color whose number stands at its place in the text's list (Text::GlyphParams), but it writes that number only for letters of its plain fonts. A symbol of the
+colored ones (0xF000 and up) kept what the letter before it at that place had. Where the caret had just been, blinked out (number 8, clear), the symbol wasn't drawn until something else stood there: "some dont show
+on the ingame keyboard when you press them and only shows once you confirm the name" (2026-12-31). Now every letter gets its number; the colored fonts don't use it for anything but the clear one*/
+kmWrite32(0x805d01c4, 0x60000000); //Text::GlobalHandler::SetCharacter: nop, was a branch around the line that writes it
+
 //Every one of them is in the game's fonts and in the Korean game's. gb.hlorenzi.com reads names with the first three sets (the table's QR
 //code); for the game's own symbols it gets plain signs (RoomTable's link). GetCharacter makes the capital letters
 const u16 Keyboard::characters[SET_COUNT][characterCount] ={
@@ -43,13 +48,19 @@ const u16 Keyboard::characters[SET_COUNT][characterCount] ={
         0xE000, 0xE001, 0xE002, 0xE003, 0xE004, 0xE005, 0xE006, 0xE010, 0xE011, 0xE06B, //A, B, X, Y, L, R, D-pad, !, ?, item box
         0xE008, 0xE00B, 0xE00A, 0xE009, 0xE00C, 0xE00D, 0xE00E, 0xE00F, 0xE007, 0xE013, //four faces, sun, cloud, umbrella, snowman, clock, phone
         0xE017, 0xE016, 0xE015, 0xE018, 0xE01A, 0xE01B, 0xE01C, 0xE019, 0xE028, 0xE014, //heart, diamond, spade, club, four arrows, cross, plus
-        0xF061, 0xF062, 0xF063, 0xF06D, 0xF06A, 0xF06B, 0xF06C, 0xE012, 0xE068, 0xE06A //one to three stars, crown, three trophies, letter, er, e
+        0xF061, 0xF062, 0xF063, 0xF06D, 0xF06A, 0xF06B, 0xF06C, 0xE068, 0xE069, 0xE06A //one to three stars, crown, three trophies, er, re, e
     },
     {
         0xF064, 0xF065, 0xF066, 0xF067, 0xF074, 0xF075, 0xF076, 0xF077, 0xF068, 0xF069, //wheels without and with stars, twice, balloons
-        0xF030, 0xF031, 0xF034, 0xF035, 0xF038, 0xF039, 0xF041, 0xF043, 0xF044, 0xF047, //the controllers' buttons
-        0xF050, 0xF058, 0xF05E, 0xF05F, 0xF078, 0xF079, 0xF07A, 0xF07B, 0xF07C, 0xF103, //more of them, A to E, the players' lights
-        0xF108, 0xF109, 0xF10A, 0xF10B, 0xF10C, 0xF10D, 0xF10E, 0xF10F, 0x30C4, 0x30B7 //more lights, tsu, shi
+        0xF030, 0xF031, 0xF034, 0xF035, 0xF038, 0xF039, 0xF03C, 0xF03D, 0xF041, 0xF043, //the controllers' buttons, large and small
+        0xF044, 0xF047, 0xF050, 0xF058, 0xF05E, 0xF05F, 0xF078, 0xF079, 0xF07A, 0xF07B, //more of them, A to E
+        0xF07C, 0xF000, 0xF100, 0xF103, 0xE012, 0x30C4, 0x30B7, 0x2234, 0x3010, 0x3011 //?, ???, no light, letter, tsu, shi, therefore, black brackets
+    },
+    {
+        0xF108, 0xF10C, 0xF110, 0xF114, 0xF118, 0xF11C, 0xF120, 0xF124, 0xF128, 0xF12C, //player 1: on a Wii Remote and at a GameCube port; orange, blue, pink, green, white
+        0xF109, 0xF10D, 0xF111, 0xF115, 0xF119, 0xF11D, 0xF121, 0xF125, 0xF129, 0xF12D,
+        0xF10A, 0xF10E, 0xF112, 0xF116, 0xF11A, 0xF11E, 0xF122, 0xF126, 0xF12A, 0xF12E,
+        0xF10B, 0xF10F, 0xF113, 0xF117, 0xF11B, 0xF11F, 0xF123, 0xF127, 0xF12B, 0xF12F
     },
     {
         0x2461, 0x2462, 0x2463, 0x2464, 0x2465, 0x2466, 0x2467, 0x2468, 0x2469, 0x2460, //1 to 9, 0
@@ -64,6 +75,7 @@ static const wchar_t signsLabel[] = L"#+=";
 static const u16 accentsLabels[2][4] ={ { 0xE0, 0xE9, 0xF1, 0 }, { 0xC0, 0xC9, 0xD1, 0 } }; //a, e and n with their accents, small and capital
 static const u16 symbolsLabel[] ={ 0xE008, 0xE017, 0 }; //a face and a heart
 static const u16 coloredLabel[] ={ 0xF064, 0xF078, 0 }; //a wheel and the A
+static const u16 lightsLabel[] ={ 0xF108, 0xF114, 0 }; //a player's lights
 static const u16 digitsLabel[] ={ 0x2461, 0x2462, 0x2463, 0 };
 
 //Places and sizes on the screen's own scale (608 wide in 4:3, 832 in 16:9). A key is drawn at 0.9 of its size while the cursor isn't on it,
@@ -135,6 +147,26 @@ static const float textY = 1.11f; //the text's middle, and its shadow's under it
 static const float shadowY = -4.44f;
 static const float textMargin = 6.0f; //left free on each side
 
+//A key's texts for letters of that size. up: moved up by that much
+static void ShapeText(LayoutUIControl& key, float width, float fontX, float fontY, float up) {
+    const float textScale = fontY / layoutFontY;
+    for(u32 i = 0; i < sizeof(keyTexts) / sizeof(keyTexts[0]); ++i) {
+        nw4r::lyt::TextBox* text = static_cast<nw4r::lyt::TextBox*>(key.layout.GetPaneByName(keyTexts[i]));
+        if(text == nullptr) continue;
+        text->trans.y = (i == 0 ? shadowY : textY) * textScale + up;
+        text->size.x = width - textMargin * 2.0f;
+        text->size.z = fontY + 2.0f; //the game squeezes a line that is taller than its box
+        text->fontSizeX = fontX;
+        text->fontSizeY = fontY;
+    }
+}
+
+//The players' lights and ??? are twice as wide as the other letters (the game's indicator font: 89 by 50), and in the lights' picture the upper third is empty. A text squeezes them to the width
+//of a letter, but a key has room for their real shape
+static bool IsWideSign(u16 character) { return character >= 0xF100 && character < 0xF200; }
+static const float wideSignShape = 50.0f / 89.0f;
+static const float lightsUp = 0.17f;
+
 void Keyboard::ShapeKey(LayoutUIControl& key, float width, float height, float touchWidth, float touchHeight, float fontX, float fontY) {
     const float wider = width - layoutWidth;
     const float taller = height - layoutHeight;
@@ -147,16 +179,7 @@ void Keyboard::ShapeKey(LayoutUIControl& key, float width, float height, float t
         pane->size.x = part.width + part.growX * wider;
         pane->size.z = part.height + part.growY * taller; //VEC2's second member is z here
     }
-    const float textScale = fontY / layoutFontY;
-    for(u32 i = 0; i < sizeof(keyTexts) / sizeof(keyTexts[0]); ++i) {
-        nw4r::lyt::TextBox* text = static_cast<nw4r::lyt::TextBox*>(key.layout.GetPaneByName(keyTexts[i]));
-        if(text == nullptr) continue;
-        text->trans.y = (i == 0 ? shadowY : textY) * textScale;
-        text->size.x = width - textMargin * 2.0f;
-        text->size.z = fontY + 2.0f; //the game squeezes a line that is taller than its box
-        text->fontSizeX = fontX;
-        text->fontSizeY = fontY;
-    }
+    ShapeText(key, width, fontX, fontY, 0.0f);
     nw4r::lyt::Pane* touch = key.layout.GetPaneByName("touch");
     if(touch != nullptr) {
         touch->size.x = touchWidth / freeScale;
@@ -352,9 +375,16 @@ wchar_t Keyboard::GetCharacter(u32 key) const {
 
 void Keyboard::ShowKeys() {
     Text::Info info;
+    const float keyWidth = (GetPitch() - keyGap) / freeScale;
     for(u32 i = 0; i < characterCount; ++i) {
         const wchar_t character = this->GetCharacter(i);
         if(this->labels[i][0] == character) continue;
+        const bool isWide = IsWideSign(character);
+        if(isWide || IsWideSign(this->labels[i][0])) {
+            const float fontX = isWide ? keyWidth - textMargin * 2.0f : letterFontX;
+            const float fontY = isWide ? fontX * wideSignShape : letterFontY;
+            ShapeText(this->keys[i], keyWidth, fontX, fontY, isWide && character != 0xF100 ? fontY * lightsUp : 0.0f);
+        }
         this->labels[i][0] = character;
         info.strings[0] = this->labels[i];
         this->keys[i].SetMessage(BMG_TEXT, &info);
@@ -374,11 +404,18 @@ void Keyboard::ShowKeys() {
     else if(this->set != SET_LETTERS) { //the game's symbols: back to the letters, or on
         first = lettersLabels[0];
         second = this->set == SET_SYMBOLS ? reinterpret_cast<const wchar_t*>(coloredLabel)
-            : this->set == SET_COLORED ? reinterpret_cast<const wchar_t*>(digitsLabel) : lettersLabels[0];
+            : this->set == SET_COLORED ? reinterpret_cast<const wchar_t*>(lightsLabel)
+            : this->set == SET_LIGHTS ? reinterpret_cast<const wchar_t*>(digitsLabel) : lettersLabels[0];
     }
     info.strings[0] = const_cast<wchar_t*>(first);
     this->keys[KEY_CASE].SetMessage(BMG_TEXT, &info);
     info.strings[0] = const_cast<wchar_t*>(second);
+    const float setWidth = (wideKeys[KEY_SET - characterCount].width * GetPitch() - keyGap) / freeScale;
+    if(this->set == SET_COLORED) { //two lights
+        const float fontX = (setWidth - textMargin * 2.0f) / 2.0f;
+        ShapeText(this->keys[KEY_SET], setWidth, fontX, fontX * wideSignShape, fontX * wideSignShape * lightsUp);
+    }
+    else ShapeText(this->keys[KEY_SET], setWidth, labelFontX, labelFontY, 0.0f);
     this->keys[KEY_SET].SetMessage(BMG_TEXT, &info);
 }
 

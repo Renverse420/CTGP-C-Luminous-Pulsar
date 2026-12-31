@@ -435,6 +435,7 @@
 805cf2bc-805cf2bf: -0x12038
 805cf7e4-805cf7e7: -0x120ac
 805cf8bc-805d00cf: -0x11e7c
+805d01c4-805d01c7: -0x11e78 # Text::GlobalHandler::SetCharacter: the branch around the color (2026-12-31, by hand: the Korean code has one instruction more before it)
 805d01c8-805d124b: -0x11e78
 805d1260-805eeb67: -0x11e64
 805eeb68-805fa33b: -0x11be0
