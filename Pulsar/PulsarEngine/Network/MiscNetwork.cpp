@@ -51,6 +51,9 @@ static void ResetTrackBlocking_OnGroupIdChange() {
     RKNet::Controller* c = RKNet::Controller::sInstance;
     if (!c) return;
 
+    // The game sets this only when the network starts: until then it is whatever the memory held (Beta 172: a crash at the first menu)
+    if (c->currentSub != 0 && c->currentSub != 1) return;
+
     const RKNet::ControllerSub& sub = c->subs[c->currentSub];
     const u32 curGroupId = sub.groupId;
 

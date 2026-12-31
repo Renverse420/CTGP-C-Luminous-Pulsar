@@ -349,26 +349,38 @@ enum { HOME_LAYOUT, HOME_SPEAKER, HOME_TEXTS, HOME_CONFIG, HOME_ICON, HOME_SOUND
 static HomeFile homeFiles[HOME_COUNT];
 static u32 homeCount = 0;
 
+static u32 GetHomeRoom(u32 size, bool isPacked) { return isPacked ? size : nw4r::ut::RoundUp(size, 0x20); } //what the game asks for: not a byte more may be written there
+
 static void* LoadHomeFile(HomeMenuMgr* home, const char* path, EGG::Heap* heap, bool isPacked, u32* size) { //HomeMenuMgr's constructor
+    const bool isKept = homeCount < HOME_COUNT && strlen(path) < sizeof(homeFiles[0].path); //without all of them it stays as it is
+    const s32 entry = DVD::ConvertPathToEntryNum(path);
+    /*A larger place is made before the game loads the file into one of its own, which is given back: then nothing is left of that but free memory behind the larger one. And it is given
+    back empty. At its start the game counts on memory that nobody has used yet: the network's Controller never sets its currentSub, and with the menu's pictures in there Beta 172 crashed
+    at the first menu*/
+    const u32 inUse = GetSize(entry, isPacked);
+    const u32 room = isKept && inUse != 0 ? GetRoom(path, entry, isPacked, inUse) : 0;
+    u8* larger = nullptr;
+    if(room > GetHomeRoom(inUse, isPacked)) larger = EGG::Heap::alloc<u8>(room, 0x20, heap);
     u32 ownSize = 0;
     u8* data = static_cast<u8*>(HomeMenuLoadFile(home, path, heap, isPacked, &ownSize));
     if(size != nullptr) *size = ownSize;
-    if(data == nullptr || homeCount == HOME_COUNT || strlen(path) >= sizeof(homeFiles[0].path)) return data; //without all of them it stays as it is
+    if(larger != nullptr && (data == nullptr || ownSize > room)) {
+        EGG::Heap::free(larger, heap);
+        larger = nullptr;
+    }
+    if(data == nullptr || !isKept) return data;
     HomeFile& file = homeFiles[homeCount++];
     strcpy(file.path, path);
     file.isPacked = isPacked;
-    file.entry = DVD::ConvertPathToEntryNum(path);
-    file.room = nw4r::ut::RoundUp(ownSize, 0x20);
-    const u32 room = GetRoom(path, file.entry, isPacked, ownSize);
-    if(room > file.room) {
-        u8* larger = EGG::Heap::alloc<u8>(room, 0x20, heap);
-        if(larger != nullptr) {
-            memcpy(larger, data, ownSize);
-            memset(larger + ownSize, 0, room - ownSize);
-            EGG::Heap::free(data, heap);
-            data = larger;
-            file.room = room;
-        }
+    file.entry = entry;
+    file.room = GetHomeRoom(ownSize, isPacked);
+    if(larger != nullptr) {
+        memcpy(larger, data, ownSize);
+        memset(larger + ownSize, 0, room - ownSize);
+        memset(data, 0, file.room);
+        EGG::Heap::free(data, heap);
+        data = larger;
+        file.room = room;
     }
     file.data = data;
     return data;
@@ -453,6 +465,7 @@ static bool IsSoundBank(s32 entry) { //what isn't one stops the game when it ope
     alignas(0x20) u32 start[16]; //its name, version and size, then where its parts begin and how large they are: the names, the lists, the sounds
     bool isGood = info.length > sizeof(start) && DVD::ReadPrio(&info, start, sizeof(start), 0, 2) == sizeof(start) && start[0] == rsarMagic;
     for(u32 i = 4; isGood && i < 8; i += 2) isGood = start[i] < info.length && start[i + 1] <= info.length - start[i] && start[i + 1] <= 0x200000; //the game's: 0.5 and 0.6 MB
+    if(isGood) isGood = start[8] < info.length && start[9] <= info.length - start[8] + 0x10000; //the sounds: a file that was only copied in part (a tool may count its last bytes otherwise)
     DVD::Close(&info);
     return isGood;
 }
