@@ -385,8 +385,7 @@ enum BMG {
     BMG_UPDATE_RESTARTNOW = 0x2e16,
     BMG_UPDATE_BUTTON = 0x2e18, //the license page's round button (Update/LicensePage), with this beta's name
     BMG_UPDATE_NEWS_PAGE = 0x2e19, //the news of a player who missed several betas: as BMG_UPDATE_NEWS, with the beta of the page (strings[4]), its number and how many (intToPass)
-    BMG_UPDATE_MYSTUFF_NOTE = 0x2e1a, //My Stuff changed what the game loads only at its start: what a change does at once, and that the font and the brsar need a restart
-    BMG_UPDATE_RESTARTLATER = 0x2e1b, //that window's second button
+    //0x2e1a and 0x2e1b were My Stuff's restart window (until 2026-12-30, IO/StartFiles.cpp)
     //Beta 112: the QR code of a beta's link (strings[5]) where it can't be downloaded in the game
     BMG_UPDATE_QR_BUTTON = 0x2e21,
     BMG_UPDATE_QR = 0x2e22, //above and under the code

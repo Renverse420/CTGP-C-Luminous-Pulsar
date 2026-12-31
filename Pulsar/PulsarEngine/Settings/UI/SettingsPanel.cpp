@@ -4,7 +4,7 @@
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <Settings/UI/NumberPadPage.hpp>
-#include <IO/MyStuff.hpp>
+#include <IO/StartFiles.hpp>
 #include <Update/UpdatePage.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpCupSelect.hpp>
@@ -546,14 +546,14 @@ ManipulatorManager& SettingsPanel::GetManipulatorManager() {
 }
 
 void SettingsPanel::LoadPrevMenuAndSaveSettings(PushButton& button) {
-    //My Stuff changed what the game loads only at its start (the sound bank, the fonts): saved first (the task thread does that before it reads for the
-    //restart), then the countdown to a new start over the settings. If that can't be, the window says so, and the next B leaves as always
-    if(Update::UpdatePage::CanOpenMyStuffRestart()) {
+    //My Stuff changed what is exchanged when a menu or a race begins (IO/StartFiles.cpp): this menu once more, from the page the settings were opened from. Online it comes with
+    //the next one: a room or a login would end here
+    const bool isOptions = this->prevPageId == PAGE_OPTIONS;
+    if((isOptions || this->prevPageId == PAGE_SINGLE_PLAYER_MENU) && StartFiles::NeedsSwitch()) {
         this->SaveSettings(true);
-        if(MyStuff::NeedsRestart()) {
-            Update::UpdatePage::OpenMyStuffRestart(*this);
-            return;
-        }
+        this->nextPageId = PAGE_NONE; //or this page would come back while the screen gets dark
+        this->ChangeSectionBySceneChange(isOptions ? SECTION_OPTIONS : SECTION_SINGLE_P_FROM_MENU, 0, button.GetAnimationFrameSize());
+        return;
     }
     this->LoadPrevPage(button);
     const Section* section = SectionMgr::sInstance->curSection;
@@ -1290,9 +1290,6 @@ void SettingsPanel::OnUpDownSelect(UpDownControl& upDownControl, u32 hudSlotId) 
 
 //every frame
 void SettingsPanel::BeforeControlUpdate() {
-    //My Stuff's window (Update/UpdatePage) ended with Restart Later, or with OK where the game can't start again by itself: the settings leave as the
-    //player wanted, once the window is gone
-    if(this->currentState == STATE_ACTIVE && ExpSection::IsTopLayer(*this) && Update::UpdatePage::TakeMyStuffAnswer()) this->LoadPrevMenuAndSaveSettings(this->backButton);
     this->HandleTabButtons();
     this->UpdateTabHint();
     ShowCornerFrame(this->backButton, this->backButton.IsSelected());

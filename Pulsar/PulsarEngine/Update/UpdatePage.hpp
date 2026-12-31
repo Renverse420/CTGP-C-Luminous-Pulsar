@@ -19,9 +19,6 @@ menu opens it when there is something to say, the license page's button (License
     the progress    Cancel
     how it ended    a countdown to the restart (Restart) with Restart Now, which only skips the wait: no Later (2026-12-17, the user's wish), B does nothing;
                     only OK where the game can't restart itself; Try Again and Close if it didn't work
-Since 2026-12-18 also over the settings of the offline menus: My Stuff was changed so that a file the game loads only at its start (the sound bank, the
-fonts) would be another one (IO/MyStuff's NeedsRestart, SettingsPanel). That window says so in the user's words and has no countdown: Restart Now, or
-Restart Later (also B), after which the settings leave as the player wanted; only OK where the game can't start again by itself. Once a game.
 It also says when an update didn't start, so that the pack itself is running again (Status in UpdateState.hpp).
 Since Beta 112:
     the news        a beta's notes can have several pages of 5 lines (Client::pageLines), turned with the same arrows as the betas'; Download says how much and about how long
@@ -40,9 +37,6 @@ public:
     static void OnMainMenuUpdate(Page& mainMenu); //every frame; opens this page when there is something to say
     static void OpenCheck(Page& page); //over the license page: which beta this is, and whether there is a newer one
     static void OpenChangelog(Page& page, bool isTracksOnly); //over the license page, too: the list alone, of everything or of the track updates (since Beta 169)
-    static bool CanOpenMyStuffRestart(); //this section has the page, and the game hasn't been told yet
-    static void OpenMyStuffRestart(Page& page); //over the settings: My Stuff needs a new start
-    static bool TakeMyStuffAnswer(); //that window ended without a restart (Restart Later, or OK): once
     static bool OpenBeforeOnline(Page& mainMenu); //false: nothing to say, the player can go online
     static bool TakeOnlineAnswer(); //that window ended because there was nothing to download: the player can go online. Once
 
@@ -120,13 +114,11 @@ private:
     u32 viewFrames; //since the view came up
     bool isClosing;
     bool isCheck; //the license page opened it
-    bool isMyStuff; //the settings opened it, for My Stuff's restart
     bool isOnline; //the main menu's online buttons opened it
     bool isChangelog; //the license page opened the changelog alone
     bool isTrackList; //and only its track updates
     bool hasChangelog; //its files are there, and this is the license page's section
     bool isRestartWanted;
-    bool isLeaving; //My Stuff's Restart Later: as soon as the reading is over
     bool hasQRPane;
     bool hasBar;
     u8* qrTexture; //from the network heap, while the QR view is up
@@ -138,11 +130,8 @@ private:
     static bool isCheckWanted; //by the one who opens this page now
     static bool isChangelogWanted; //the same
     static bool isTrackListWanted;
-    static bool isMyStuffWanted; //the same, for My Stuff
     static bool isOnlineWanted; //the same, for the online buttons
     static bool isGoingOnline;
-    static bool isMyStuffTold;
-    static bool isMyStuffAnswered;
 };
 
 }//namespace Update

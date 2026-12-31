@@ -1,0 +1,22 @@
+#ifndef _PUL_STARTFILES_
+#define _PUL_STARTFILES_
+#include <kamek.hpp>
+
+/*
+What the game loads only once, at its start, and My Stuff can have another of: the fonts (Font.szs), the sound bank (revo_kart.brsar), the parts all Miis are made of (RFLRes01.arc)
+and the HOME menu (homeBtn_ENG.szs or the language's, homeBtnIcon.tpl, home.csv, config.txt, HomeButtonSe.arc, SpeakerSe.arc). Until 2026-12-30 a change of these needed a new start of
+the game. Now every scene (a menu, a race, the globe) begins with a look at them: when the setting gives others than the ones in use, they are exchanged. Nothing of the last scene is
+there any more at that moment: no text, no sound, no Mii.
+Saving the settings in an offline menu makes that menu once more (SettingsPanel), so that a change is there at once. Online it comes with the next menu or race.
+*/
+namespace Pulsar {
+namespace StartFiles {
+
+void NoteLookup(const char* path); //every file the game looks up (IO/MyStuff.cpp)
+bool NeedsSwitch(); //the setting as it is now gives others than the ones in use
+void Switch(); //a scene's start, before it has its sound heap and its section
+void RedrawMiis(); //a section's start, before its pages are made
+
+}//namespace StartFiles
+}//namespace Pulsar
+#endif

@@ -6,6 +6,7 @@
 #include <Update/UpdateState.hpp>
 #include <Update/UpdateStorage.hpp>
 #include <IO/MyStuff.hpp>
+#include <IO/StartFiles.hpp>
 #include <Launcher.hpp>
 
 extern "C" s32 DVDConvertPathToEntryNum2nd(const char* path); //8015df50, DVD::ConvertPathToEntryNum's second instruction
@@ -46,6 +47,14 @@ static bool StartsWith(const char* path, const char* start) { //as the disc's na
     return true;
 }
 
+static s32 refused[18]; //of both folders: the fonts, the sound bank, the Mii parts and the HOME menu's six
+static volatile u32 refusedCount = 0;
+void Refuse(s32 entry) {
+    if(entry < 0 || refusedCount == sizeof(refused) / sizeof(refused[0])) return;
+    refused[refusedCount] = entry;
+    ++refusedCount;
+}
+
 //The entry of the player's file for this path, -1 for none. Any thread: the game reads music, sounds and archives on several
 static s32 FindOwn(const char* path, u32 mode) {
     while(*path == '/') ++path;
@@ -61,57 +70,49 @@ static s32 FindOwn(const char* path, u32 mode) {
     while(name[length] != '\0') if(++length >= sizeof(own) - folderLength) return -1;
     memcpy(own, folder, folderLength);
     memcpy(own + folderLength, name, length + 1);
-    return Lookup(own);
+    const s32 entry = Lookup(own);
+    for(u32 i = 0; i < refusedCount; ++i) if(entry == refused[i]) return -1;
+    return entry;
 }
 
-//The game opens its sound bank once, at its start, after the settings are read: whose it is stays so for the whole game
+//The game opens its sound bank at its start, after the settings are read, and again when StartFiles exchanges it
 static volatile bool isSoundArchiveNoted = false;
 static volatile bool isOwnSoundArchive = false;
-static volatile u32 startMode = MENUSETTING2_MYSTUFF_DISABLED; //the setting then: the files the game loads only at its start came with it
+static volatile s32 soundArchiveEntry = -1;
 bool IsOwnSoundArchive() { return isOwnSoundArchive; }
+s32 GetSoundArchiveEntry() { return soundArchiveEntry; }
+void NoteSoundArchiveAgain() { isSoundArchiveNoted = false; }
 
 static bool IsSoundArchive(const char* path) {
     while(*path == '/') ++path;
     return StartsWith(path, "sound/revo_kart.brsar") && path[sizeof("sound/revo_kart.brsar") - 1] == '\0';
 }
 
-//DVD::ConvertPathToEntryNum: every file the game opens by its path comes here first (DVD::Open, EGG's DvdFile and DvdRipper, the sound archive)
-static s32 ConvertPathToEntryNum(const char* path) {
-    const u32 mode = GetMode();
-    s32 own = -1;
-    if(mode != MENUSETTING2_MYSTUFF_DISABLED && path != nullptr) own = FindOwn(path, mode);
-    if(!isSoundArchiveNoted && path != nullptr && IsSoundArchive(path)) {
-        isSoundArchiveNoted = true;
-        isOwnSoundArchive = own >= 0;
-        startMode = mode;
-        if(own >= 0) OS::Report("Pulsar: My Stuff's sound archive: no BRSAR patch\n");
-    }
+static s32 FindFor(const char* path, u32 mode) { return mode == MENUSETTING2_MYSTUFF_DISABLED ? -1 : FindOwn(path, mode); }
+
+s32 GetEntryNumFor(const char* path, u32 mode) {
+    const s32 own = FindFor(path, mode);
     if(own >= 0) return own;
     s32 updated;
     if(Update::Storage::FindPath(path, updated)) return updated; //a file the update in use has new, or has taken away (Update/UpdateStorage.cpp)
     return Lookup(path);
 }
-kmBranch(0x8015df4c, ConvertPathToEntryNum);
 
-//What the game loads only once, right after the sound bank (its lookups, 2026-12-18): the fonts, the HOME menu, the Mii parts. The boot screen is
-//only seen at a start anyway, and menus, tracks, karts, songs and items are looked up again each time
-static const char* const startFiles[] = { "/sound/revo_kart.brsar", "/Scene/UI/Font.szs", "/hbm/homeBtn.szs", "/hbm/HomeButtonSe.arc", "/hbm/SpeakerSe.arc",
-    "/contents/RFLRes01.arc" };
-
-static s32 FindFor(const char* path, u32 mode) { return mode == MENUSETTING2_MYSTUFF_DISABLED ? -1 : FindOwn(path, mode); }
-
-bool NeedsRestart() {
-    if(!isSoundArchiveNoted) return false;
+//DVD::ConvertPathToEntryNum: every file the game opens by its path comes here first (DVD::Open, EGG's DvdFile and DvdRipper, the sound archive)
+static s32 ConvertPathToEntryNum(const char* path) {
+    if(path == nullptr) return Lookup(path);
+    StartFiles::NoteLookup(path);
     const u32 mode = GetMode();
-    if(mode == startMode) return false;
-    for(u32 i = 0; i < sizeof(startFiles) / sizeof(startFiles[0]); ++i) {
-        if(FindFor(startFiles[i], startMode) != FindFor(startFiles[i], mode)) {
-            OS::Report("Pulsar: My Stuff %d -> %d gives %s another file: a new start\n", startMode, mode, startFiles[i]);
-            return true;
-        }
+    const s32 entry = GetEntryNumFor(path, mode);
+    if(!isSoundArchiveNoted && IsSoundArchive(path)) {
+        isSoundArchiveNoted = true;
+        isOwnSoundArchive = FindFor(path, mode) >= 0;
+        soundArchiveEntry = entry;
+        if(isOwnSoundArchive) OS::Report("Pulsar: My Stuff's sound archive: no BRSAR patch\n");
     }
-    return false;
+    return entry;
 }
+kmBranch(0x8015df4c, ConvertPathToEntryNum);
 
 //IOS_Open without its first instruction, which is done here: some launchers hook it (as in Update/UpdateStorage.cpp)
 static asm s32 OpenFix(register const char* path, register u32 mode) {

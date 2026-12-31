@@ -11,9 +11,9 @@ picks one:
     CTGP Music Only  the same folder, but only for the music (/sound/strm) and the sound bank (/sound/revo_kart.brsar)
 A folder the player doesn't have is simply not there. Every path the game or the pack looks up on the disc goes through DVD::ConvertPathToEntryNum,
 so that is where a file of the player's takes the place of the one asked for. The pack's own files (/Binaries) and the game's code (/rel) never do.
-A change in the settings counts from the next file the game loads: the next menu, race or song. What the game loads only once, at its start
-(the sound bank, the fonts, the HOME menu, the Mii parts, the boot screen), changes at the next start: so when the change gives one of them
-another file (NeedsRestart), leaving the settings starts the game again, where it can (offline menus: Update/UpdatePage, since 2026-12-18).
+A change in the settings counts from the next file the game loads: the next menu, race or song. What the game loads only once, at its start (the fonts, the sound bank,
+the Mii parts, the HOME menu), is exchanged when the next menu or race begins (StartFiles, since 2026-12-30; before that the settings asked for a new start of the game).
+Only what is seen at a start anyway waits for the next one: the boot screen, the save's banner.
 The BRSAR patch leaves a sound bank of the player's own alone.
 The settings are only read after the boot screen: for it, ReadEarly takes the choice from the settings file itself.
 */
@@ -25,8 +25,11 @@ s32 GetEntryNumWithout(const char* path); //the disc's own lookup, without the p
 void ReadEarly(); //before the settings are read: the boot screen
 bool IsPAL60On(); //the 60 Hz setting (IO/PAL60.cpp), read as early as that
 bool IsPAL60GivenUp(); //it is on, but the last start with it got nowhere: off again
-bool IsOwnSoundArchive(); //the sound bank the game opened at its start (revo_kart.brsar) is the player's
-bool NeedsRestart(); //with the setting as it is now, a file the game loaded only at its start would be another one
+s32 GetEntryNumFor(const char* path, u32 mode); //what the lookup gives with that setting
+void Refuse(s32 entry); //a file of the player's that is no good: from now on it isn't there
+bool IsOwnSoundArchive(); //the sound bank that is open (revo_kart.brsar) is the player's
+s32 GetSoundArchiveEntry(); //its file, -1 before the game opens it
+void NoteSoundArchiveAgain(); //it was closed: the next one looked up is the one that is opened
 
 }//namespace MyStuff
 

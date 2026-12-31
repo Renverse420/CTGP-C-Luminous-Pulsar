@@ -33,6 +33,7 @@ for; the object table's and the effects' names likewise. Most are told apart by 
 #include <IO/FastLoads.hpp>
 #include <Launcher.hpp>
 #include <IO/MyStuff.hpp>
+#include <IO/StartFiles.hpp>
 
 extern "C" void OSSleepTicks(s64 ticks); //801aaca8
 extern "C" BOOL OSSetThreadPriority(OS::Thread* thread, s32 priority); //801aab98
@@ -267,6 +268,11 @@ static void ClearEarlyGroups() { //a new scene: the archive thread was waited fo
     if(!isLoadingEarly) earlyCount = earlyDone = 0;
 }
 
+void ForgetSounds() {
+    keptLevel = 0;
+    if(!isLoadingEarly) earlyCount = earlyDone = 0;
+}
+
 static void StartMenuGroup() {
     const u32 group = Section::GetGroupId(SectionMgr::sInstance->nextSectionId);
     ClearEarlyGroups();
@@ -279,6 +285,7 @@ static void InitMenuSoundHeap(Audio::GameHeap& gameHeap, EGG::Heap* heap) { //Me
 }
 kmCall(0x805551bc, InitMenuSoundHeap);
 static void* CreateGlobe() { //GlobeScene::CreateAndInitInstances: the online menus' group is in the main heap
+    StartFiles::Switch();
     StartMenuGroup();
     return GlobeMgrCreateInstance();
 }
@@ -314,6 +321,7 @@ archive: 1.7 MB for the course, 1.75 for the voice of a player of this console w
 finds none isn't heard. A sound archive of the player's own may hold more: it gets the game's 10 MB*/
 static u32 raceSoundSize = 0;
 static u32 SetRaceSoundSize(Audio::GameHeap& gameHeap, u32 type) { //RaceScene::CreateAndInitInstances, in place of Audio::GameHeap::SetType: the size of the heap around it
+    StartFiles::Switch();
     gameHeap.type = type;
     raceSoundSize = 0xA00000;
     if(!MyStuff::IsOwnSoundArchive()) {
