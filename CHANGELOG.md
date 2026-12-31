@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-30: Luminous Redux Beta 173, CTGP Classic v5 Beta 61
+
+### My Stuff
+- **Fixed: the game could crash at its start when a My Stuff folder had a HOME Menu file larger (unpacked) than the one the game started with**, for example with My Stuff off (since Luminous Redux Beta 172 and CTGP Classic v5 Beta 60). We only saw it together with other files of your own; it depends on the files' sizes. To make room for the larger file, the game's copy was freed with its pictures still in it, and the network's controller was sometimes made in that memory. Now the larger place is made before the game loads its copy, and that copy is cleared before it is freed (`LoadHomeFile` in `IO/StartFiles.cpp`).
+- `ResetTrackBlocking_OnGroupIdChange` in `Network/MiscNetwork.cpp` now does nothing while the network controller's `currentSub` is neither 0 nor 1, the only valid values. The game sets that field only when it goes online; until then it is whatever the memory held.
+- Packed HOME Menu files now count with their exact unpacked size. Before, a change of the setting could write up to 31 bytes past the game's copy.
+- A sound bank that is cut off (more than 64 KB missing at its end) is now left out when the setting is changed, and the game's own is used. Before, it was taken, and sounds could be missing. At the game's start nothing is checked, as before.
+
+### Builds of your own
+- No new files, symbols or pack assets.
+
+### Tests
+- In Dolphin, the finished files of both packs on all four discs: the plain start, and the start with the mix of files of your own that crashed Luminous Redux Beta 172 every time. One login to Retro WFC each (Luminous Redux on the Japanese disc, CTGP Classic on the American one).
+- In Dolphin, test builds of both packs: 34 starts with files of your own in random sizes, switching the setting back and forth with files larger than the game's (Luminous Redux on all four discs, CTGP Classic on the European one), broken files, and a friend room of three with three battles (Luminous Redux). The room and 24 of the 34 starts ran before the check of the sound bank was added.
+- An in-game update from Luminous Redux Beta 172 on all four discs.
+- Not tested on a real Wii or Wii U.
+
 ## 2026-12-30: Luminous Redux Beta 172, CTGP Classic v5 Beta 60
 
 ### My Stuff
