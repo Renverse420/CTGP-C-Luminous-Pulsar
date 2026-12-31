@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-30: Luminous Redux Beta 172, CTGP Classic v5 Beta 60
+
+### My Stuff
+- **No restart any more for the fonts, the sound bank, the Mii parts and the HOME Menu** (`Font.szs`, on the Korean disc `Font_K.szs`; `revo_kart.brsar`; `RFLRes01.arc`; `homeBtn_ENG.szs` or your language's, and the HOME Menu's other files). The game loads these only once, at its start, so a change of the setting used to ask for a new start. Now the game checks the setting at the start of every menu, race and battle, and swaps these files when it asks for others (`IO/StartFiles.cpp`). In the settings of the offline menus a change is there as soon as they are saved, in an online menu or a room with the next menu or race.
+- The memory for the fonts, the Mii parts and the HOME Menu's files is set aside once, at the game's start, as large as the largest one that the setting can bring, whether My Stuff is on or not. A file can be at most 4 MB larger (unpacked) than the one the game started with; larger ones only work when the game starts with them. The sound bank uses the game's own sound memory.
+- When the setting is changed, these files are checked first. One that is clearly broken is left out and the game's own is used: another kind of file, or a font, Mii or HOME Menu file that is cut off. A sound bank that is cut off is usually not noticed. Nothing is checked when the game starts: with My Stuff on, such a file still stops the game, as before. Then take it out of the My Stuff folder.
+- The restart window that the settings had for this is gone.
+- Still only at a start: the boot screen, the save file's banner, and texts in a `RaceAssets.szs` of your own.
+
+### Direct Connection
+- **Fixed: if the host crashed or went offline just as somebody joined, that player could wait forever.** The host had already connected to the player, but the room's first packets never came. The player now gives up after 20 seconds: in a worldwide room the game looks for another one, in a friend room the game's error message comes up, and the player can try again. Only the player who joins needs the new beta. (`DirectJoin/DirectWorldwide.cpp`, `DirectJoin/DirectMatch.cpp`)
+
+### Known
+- Rare: the game can crash at its start when a My Stuff folder has a HOME Menu file that is larger than the game's own, even with My Stuff off. We saw it when the folder also had larger Mii parts, or a font and a sound bank; it depends on the files' sizes. Until it is fixed, take the HOME Menu file out of the folder. The game's own copy of that file is given back with its pictures still in it (`LoadHomeFile` in `IO/StartFiles.cpp`), and `ResetTrackBlocking_OnGroupIdChange` in `Network/MiscNetwork.cpp` reads a field of the network's controller there that the game sets only when it goes online.
+
+### Builds of your own
+- New files: `IO/StartFiles.cpp` and `IO/StartFiles.hpp`. 29 new names in `symbols.txt`; `versions.txt` has the HOME Menu's code on the Korean disc.
+- No new pack assets. The texts of the old restart window (0x2e1a, 0x2e1b) are not used any more.
+
+### Tests
+- In Dolphin, test builds of both packs with files that are easy to notice (striped letters, a sound bank with silent menu sounds, black eyes on all Miis, a blue HOME Menu): the change to them and back in the menus, before and after races, on the globe, twelve times in a row without losing memory, through the settings as a player does it, with all four choices of the setting, and with My Stuff on since the start. Luminous Redux on all four discs, CTGP Classic on the European one.
+- Broken files in six mixes: fonts (empty, only text, cut off, a wrong size or version), Mii parts and HOME Menus (only text, cut off), sound banks (only text, a wrong header). The game's own stay in use.
+- In Dolphin: friend rooms of three (VS, Extended Teams, battle) in which every console changed My Stuff with every menu and race, and the third player joined a race under way; a room of six, two of them with Luminous Redux Beta 171. The battle and the room of six ran before the last corrections.
+- The PC version: the change through the settings.
+- The host that goes offline: a simulator that runs the game's own matchmaking code, and in Dolphin a friend room of two (Luminous Redux) and a worldwide room of three (CTGP Classic).
+- The finished files of both packs: the start on all four discs, and one login to Retro WFC each (Luminous Redux on the Japanese disc, CTGP Classic on the American one). An in-game update to the finished Luminous Redux on all four discs.
+- Not tested on a real Wii or Wii U.
+
 ## 2026-12-30: Luminous Redux Beta 171, CTGP Classic v5 Beta 59
 
 ### Direct Connection
