@@ -17,7 +17,7 @@
 # PulsarEngine/Update/UpdateStorage.cpp). The small files (ghosts) go in one bundle, so that a batch of them doesn't use up a release's 30 files. From Beta 112 on (FirstWithPacks)
 # a release can have 1 GB: the big files go by themselves while there is room, all others in bundles of the files each beta brought (Get-Packing), and each file says from which
 # beta on it is as it is now, so that a game whose pack is that beta or newer skips it. A beta with another Loader.pul or another XML can't be downloaded by packs from before
-# it; they get the message alone, and the script says so
+# it (unless XmlFine below says that the older XML is as good); they get the message alone, and the script says so
 # The tracks, arenas, cups, expert ghosts and songs have updates of their own since Beta 159 (CTGP Classic: v5 Beta 47): PulsarEngine/Tracks, the track tool. The zips have the
 # newest ones, but here every beta has them as they were in that first beta (FirstWithTracks): a game that takes a beta gets the rest as track updates, a new beta
 # never undoes one, and it stays small. So that beta's zip has to stay in -BetaFolder for good (Get-Contents)
@@ -50,6 +50,9 @@ $packs = @{
         FirstWithTracks = 159 # the beta that the track updates start from (revision 0): its zip stays
         FirstWithInstall = 129 # the first whose games, started by a launcher that installs (0.10.0), take the launcher's files too (PulsarEngine/Update/UpdateInstall.hpp)
         Xml = 'Riivolution/LuminousReduxBETA.xml' # the Riivolution XML in the zips: only an install can bring another one
+        # ...but a game goes on with an older one when that does all this one does: an XML (size/CRC-32 as in the zips) = the older ones that are as good. Any other change of it keeps
+        # the games on top of their pack from downloading. Beta 175's only lost the save choices On+OptSave, On+CTGPCSave and On+LumSave (2026-12-31); before it: Beta 97 to 174's
+        XmlFine = @{ '2749/3208591153' = @('3631/2678194544') }
         # the Luminous Launcher, in the beta zips since Beta 128 (make-beta-zip.ps1), and its channel's WADs, since Beta 134: no game reads them from the disc
         Skip = '^(apps/LuminousLauncher|LuminousLauncher|wad/LuminousLauncher)/'
         # ...but from this beta on the games take it into an install when the launcher that runs may replace itself (0.11.0 on) and is older than the zip's:
@@ -69,6 +72,7 @@ $packs = @{
         Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$|^(apps/CTGPClassicLauncher|CTGPClassicLauncher|wad/CTGPClassicLauncher)/'
         # v5 Beta 31 has Luminous Beta 130's updater and the CTGP Classic Launcher 0.11.0: an install by the launcher, its own files, its screen's pictures (as above)
         FirstWithInstall = 31; Xml = 'Riivolution/ctgpclassic.xml'; FirstWithSelf = 31
+        XmlFine = @{ '2991/459208911' = @('3891/4060365941') } # v5 Beta 63's lost the same three save choices; before it: v5 Beta 8 to 62's
         Own = '^(apps/CTGPClassicLauncher|CTGPClassicLauncher)/(?!\.|accept\.txt$)[^/]+$'; Extras = '^ctgpclassicB/Launcher/' }
 }
 if (-not $Pack) {
@@ -341,6 +345,7 @@ function Get-Contents([int]$number, $betas) {
 function Read-BetaFile([string]$zip, [string]$name) { return , [BetaFiles]::Read($(if ($tracksZip -and $name -match $trackLine) { $tracksZip } else { $zip }), $name) }
 function Test-Skipped([string]$name) { return $p.Skip -and $name -match $p.Skip } # in the zips, but no game reads it: neither downloaded nor in the way
 function Test-Extra([string]$name) { return $p.Extras -and $name -match $p.Extras } # only an install brings it, and without it nothing is missing
+function Test-OldXmlFine([string]$name, $old, $new) { return $p.Xml -and $name -ieq $p.Xml -and $p.XmlFine -and $old.ContainsKey($name) -and @($p.XmlFine[$new[$name]]) -contains $old[$name] } # nor with the older XML
 
 # What packs can become this beta, from which files: @{ Oldest; Files = disc path -> name in the zip (a file of the release each); Bundled = the same for the small
 # files (in the bundle); Gone = the disc paths of the files it no longer has (in the bundle); Why = what keeps the next older beta out }. From FirstWithPacks on
@@ -368,7 +373,7 @@ function Get-Release([int]$number) {
         }
         $names = { param($list) "$((($list | Select-Object -First 3) -replace ('^' + [regex]::Escape($packFolder) + '/'), '') -join ', ')$(if ($list.Count -gt 3) { " and $($list.Count - 3) more" })" }
         if ($cant.Count -gt 0) { if ($isOpen) { $why = "since $(Get-BetaName $m), $(if ($old.ContainsKey($cant[0])) { 'changed' } else { 'new' }): $(& $names $cant)" }; break }
-        $needed = @($only | Where-Object { -not (Test-Extra $_) }); $neededGone = @($onlyGone | Where-Object { -not (Test-Extra $_) }) # what a game on top of its pack can't do without
+        $needed = @($only | Where-Object { -not (Test-Extra $_) -and -not (Test-OldXmlFine $_ $old $new) }); $neededGone = @($onlyGone | Where-Object { -not (Test-Extra $_) }) # what a game on top of its pack can't do without
         if ($isOpen -and ($needed.Count + $neededGone.Count) -gt 0) { $isOpen = $false; $why = "since $(Get-BetaName $m), $(if ($needed.Count) { "changed: $(& $names $needed)" } else { "gone: $(& $names $neededGone)" })" }
         if ($packed) {
             $try = Get-Packing @($changed | Where-Object { $_ -ne $code -and $only -notcontains $_ }) $removed $number $m $contents $new
