@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-31: Luminous Redux Beta 177, CTGP Classic v5 Beta 65
+
+### Keyboard
+- **New: all 130 of the game's own symbols**, 37 more than before: the green A buttons, a white "?" on a black square, a red "???", a small "re" next to "er" and "e", and the players' lights in blue, pink, green and white. The lights have a page of their own, with a row for each player and two columns for each color: a Wii Remote's lights and the GameCube ports. On the keys they have their real shape. In a name they are narrower, because the game squeezes them to the width of a letter. As before, the Mii Channel and other games may not show the symbols.
+- **Fixed: some symbols stayed invisible while you typed, until you pressed OK**, since Luminous Redux Beta 175 and CTGP Classic v5 Beta 63, which brought the first symbols. The cause is a mistake in the game that the keyboard's blinking cursor set off. The game keeps a color for each place in a text, but writes it only for letters of its plain fonts. A symbol from the colored fonts kept the color of what had stood at its place before. Where the cursor had just blinked out, that color was "invisible". Now every letter gets its color: the branch that skipped it in `Text::GlobalHandler::SetCharacter` is a nop (`UI/EventTable/KeyboardPage.cpp`).
+- In the room table's link the new symbols become plain signs, like the others. In its picture they do too, except "re", which the picture's font has.
+
+### Tests
+- In Dolphin, both finished betas on the European, American, Japanese and Korean discs in 16:9: the pages with the symbols, and a name of ten symbols. In 4:3 with test builds: Luminous Redux on the Korean disc, CTGP Classic on the Japanese one.
+- Ten symbols typed at random moments, again and again: 7 of 100 stayed invisible in Luminous Redux Beta 176, none of 220 in test builds with the new code (110 in each pack).
+- In the PC version, a test build of Luminous Redux: ten symbols from the two pages with the new ones, all visible while typing.
+- Not tested on a real Wii or Wii U. The new symbols in the room table's link and picture weren't tried in a room.
+
+### Builds of your own
+- No new assets. `GameSource/versions.txt` has one new line for the Korean disc, where the game's code has one more instruction just before the place of the fix.
+
 ## 2026-12-31: Luminous Redux Beta 176, CTGP Classic v5 Beta 64
 
 ### Time trials
