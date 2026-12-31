@@ -89,6 +89,7 @@ class LicenseChangeMii : public Page { //ID 0x66 comes after choose mii
 size_assert(LicenseChangeMii, 0x6cc);
 
 class LicenseSettings : public Page { //ID 0x67
+public:
     static const PageId id = PAGE_LICENSE_SETTINGS;
     LicenseSettings(); //805ed4ec 
     ~LicenseSettings() override; //805ed70c vtable 808b973c

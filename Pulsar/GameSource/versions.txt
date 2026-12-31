@@ -320,6 +320,7 @@
 808e2bbc-808e2bbe: +0x0
 809bd6e8-809bd70b: -0x47c0
 809bd70c-809bd70f: -0x47c0
+809bd710-809bd727: -0x47c0 # MiiManager
 809bd728-809bd74b: -0x47c0
 809C1868-809c186b: -0x47C0
 809c18f8-809c18fb: -0x47e8
@@ -339,6 +340,7 @@
 809c26b8-809c26bb: -0x4700
 809c27f8-809c289b: -0x4C40
 809c2cb8-809c2cbb: -0x47e0
+809c2df0-809c2df3: -0x4898 # MiiRenderMgr
 809c2f38-809c361b: -0x47f8
 809c36a0-809c38cf: -0x4808
 809c4680-809c4683: -0x48c0
@@ -384,6 +386,7 @@
 808e2bbc-808e2bbe: +0x0
 809bd6e8-809bd70b: -0xfa0
 809bd70c-809bd70f: -0xfa0
+809bd710-809bd727: -0xfa0 # MiiManager
 809bd728-809c4683: -0xfa0
 #Found in the JPN main.dol and StaticR; these were PAL on RMCJ
 802575df-802575e2: -0x660 # U32_RBBG_HOOK_PT1 (Remove Background Blur)

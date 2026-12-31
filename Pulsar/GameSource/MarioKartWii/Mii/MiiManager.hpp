@@ -22,6 +22,7 @@ class MiiManagerSub2 {
 };
 
 class MiiManager {
+public:
     enum Status {
         STATUS_OK
     };
