@@ -1,5 +1,49 @@
 # Changelog
 
+## 2027-01-01: Luminous Redux Beta 179, CTGP Classic v5 Beta 67
+
+These two weren't released by themselves. Everything here came out with Beta 180 and v5 Beta 68.
+
+### Worldwides
+- **New: how many people are playing.** Where you pick VS Race, Battle or Online TT, the line at the bottom says how many people are playing the mode under your cursor, and in how many rooms. It counts the one you are on, Retro WFC or Direct Connection. (The idea is from Retro Rewind.)
+- **New: choose a room.** If there is more than one room in that mode, a list comes up once you have picked it. Each row has the host's name, the number of players, the host's VR (BR in battles), and whether the room is waiting for players, voting, racing or full. The room with the most players comes first, and the list renews itself every 4 seconds. "Any Room" at the top works as before. With one room or none the search begins at once, without the list. (The idea to filter the server's list of rooms is from Retro Rewind, too.)
+  - A room that is racing: you get in at once, watch the race and play the next one.
+  - A room that is voting: you get in once its race has started, watch it and play the next one. A full room: you get in when somebody has left. To stop waiting, press B until you are back where you picked the mode.
+  - If the room is gone for 15 seconds, or you can't get in after a few tries, the game looks for any other room.
+  - On Retro WFC, rooms whose host has an older beta are in the list too, with "?" instead of a name and without VR. What such a room is doing can be up to a minute out of date, and it can take as long until you get in.
+  - Rooms with other tracks than yours aren't in the list, because you couldn't play together. (On Retro WFC, an older beta doesn't say which tracks it has.)
+- **Retro WFC: after a vote, a room is found again within seconds.** Nobody can join while a room votes. Until now it could take up to a minute more, because the host's game told the server only once a minute that the room is open again. The host needs this beta for it (`Network/WorldwideRooms.cpp`).
+
+### Memory
+- More free memory in the smaller and busier one of the console's two memories (24 MB, which also holds the game's own code). Measured with Luminous Redux on the European disc, free memory there before and after: single player menu 6.2 and 8.3 MB, online menu 5.6 and 6.3 MB, voting screen 7.8 and 9.2 MB, a race with 12 karts 5.4 and 6.5 MB. In return, 0.2 to 0.9 MB less is free in the larger memory.
+- On a console the gain is smaller, because the larger memory keeps about 6 MB of files from the disc there (since Beta 162 / v5 Beta 50): from 6.2 to 7.7 MB in the single player menu, from 3.2 to 3.8 MB in the online menu, from 5.5 to 5.9 MB in a race. These figures are from Dolphin with that part switched on.
+- Where it comes from: a text box for a button or a name has room for 64 characters instead of 147 (`UI/MiscUI.cpp`), and the karts' files no longer leave a gap behind them. Except on a console, the Miis' pictures and what the menus copy from the screen are in the larger memory now (this and the gap: `IO/SpareMemory.cpp`).
+- The game's start has more room, too: some of the pack's buffers are in the larger memory (`Permanent.hpp`), and only the tenth of the pack's list of code changes that is still needed waits for the game's second code file (`IO/StartMemory.cpp`).
+
+### Fixed
+- In a 50cc or 100cc Grand Prix, Start on the character page (a random combination) crashed the race whenever the character was medium or large: the game always took the small Standard Kart, which they can't drive. Now it takes one of the vehicles on the page (`UI/ChangeCombo/ChangeCombo.cpp`).
+- Long messages were cut off after 147 characters, for example the help for the drift types and Retro WFC's message about the data it gets when you play. They are complete now.
+
+### Tests
+- The rooms ran in Dolphin on one PC, with test builds. The consoles' clocks were set to 10 January 2027, because a time counter in the online code is negative from 6 to 31 January.
+- 32 friend rooms, the same kinds as for the last beta: 24 with Luminous Redux (3 to 5 consoles with European, American and Japanese discs, in one room a Korean one too) and 8 with CTGP Classic (3 consoles with European, American and Japanese discs). In both packs: the host gone at different moments, coming back with points and team, knockout and battles. In Luminous Redux also Online TT, two players on one console, and rooms with a Beta 178 console.
+- 8 worldwide rooms picked from the list on Direct Connection, in both packs while they raced, while they voted, and with two players on one console. In Luminous Redux also in battle and Online TT, and with hosts on Beta 178. With made-up rooms: a full one, one that is gone while somebody waits, and one that can't be reached.
+- On a copy of Retro WFC's public server code on the same PC: a racing room picked from the list, watched, raced, left through the pause menu, and picked again (Luminous Redux).
+- 243 screenshots, each compared with the same one from the beta before: menus, races with one to four players, battles and the award ceremony (Luminous Redux on the European disc, CTGP Classic on the Japanese one).
+- Four players on one console with the memory as a real console has it (Luminous Redux, European disc).
+- The PC version: a race with 12 karts in both packs, and a worldwide room picked from the list (Luminous Redux).
+- The finished files start with both packs on all four discs.
+- Two things changed after the friend rooms and most of the screenshots: on a console, the Miis' pictures and what the menus copy from the screen stay in the smaller memory, and the line under the room table's QR code that says where the picture was saved is no longer cut off.
+- Not tested on a real Wii or Wii U, and the list not with the real Retro WFC.
+
+### Builds of your own
+- **New assets for the list:** `button/ctrl/PULRoomRow.brctr` and `PULRoomRow43.brctr` with their layouts, animations and pictures in UIAssets.szs. They aren't in this repository. Without them the list stays away and the search begins at once, as before.
+- **Your own room server** should get the new `djserver.py` and `djrooms.py`; they also protect the rooms better. With the ones from Beta 178 the list works, but while you wait for a full room the game says that it waits for their race to start, and two players on one console can be sent to a room with one free place.
+- A host tells Retro WFC a few more things about its room, in a key of its own ("lum"): the players, whether the room votes or races, a short number for its tracks, the host's VR and Mii name.
+- `Network/PacketExpansion.hpp` no longer has to be the last header of a file (see Beta 178): the `#pragma pack(pop)` in `RACEDATA.hpp` is outside the comment now.
+- A text box that its layout made for 40 characters or fewer now holds 64 instead of 147. If a text of your own in one is longer, load it with `UI::TextBoxChars` (`UI/UI.hpp`).
+- New source files: `WorldwideRooms` in `Network`, `RoomList` in `UI`, `StartMemory` in `IO`, and `Permanent.hpp`. `GameSource/symbols.txt` has four new names.
+
 ## 2026-12-31: Luminous Redux Beta 178, CTGP Classic v5 Beta 66
 
 ### Online rooms
