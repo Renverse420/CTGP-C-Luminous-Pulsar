@@ -31,6 +31,7 @@
 #include <DirectJoin/JoinCode.hpp>
 #include <DirectJoin/DiscordJoin.hpp>
 #include <DirectJoin/LastRoom.hpp>
+#include <Network/OnlineMode.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <MarioKartWii/UI/Page/Other/YesNo.hpp>
 #include <MarioKartWii/UI/Page/Other/Message.hpp>
@@ -651,6 +652,13 @@ static void UpdateWaitBoxes(Section* section) {
     if (IsUIActive()) SetWaitBoxes(section, true, s_step != UISTEP_NONE);
     else if (s_waitBoxHidden) SetWaitBoxes(section, false, false);
 }
+
+// The connect screen's title stays behind all of Direct Join's boxes: "Retro WFC (1P)" or "(2P)", which isn't what it connects to
+static void SetConnectTitle(Pages::AutoEnding& waiting, u32 bmgId, const Text::Info* info) {
+    if (bmgId != 0 && Network::IsDirectJoinPicked()) bmgId = UI::BMG_ONLINE_MODE_DIRECTJOIN;
+    waiting.titleText.SetMessage(bmgId, info);
+}
+kmCall(0x80647c94, SetConnectTitle);  // Pages::WFCConnect::SetText
 
 // Drive WFCConnect into the game's own friend room: set the network state the friend-room
 // pages expect, arm the role fields on FriendRoomWaiting, then hand the page swap to the
