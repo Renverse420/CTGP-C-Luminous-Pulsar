@@ -214,12 +214,16 @@ struct LivePacket {
         NOWHERE = 6,  // server -> player: no such room, or nobody hosts it
         COMING = 7,  // server -> host: this player wants in
         LEFT = 8,  // host -> server: I'm leaving it
+        LIST = 9,  // player -> server, LIST_SIZE bytes, all zeros behind this: which rooms are there? (since Beta 179)
+        ROOMS = 10,  // server -> player, with the rooms behind it (Network/WorldwideRooms.cpp)
         KICKED = 17  // host -> server: I've put out the player at this address: they can't take the room from me
     };
     enum Flags {
         OTHERS_THERE = 1,  // OTHERS: and that one has been heard from since the receiver first said it hosts the room
-        NOWHERE_WAIT = 1  // NOWHERE: its host is gone just now, another may come
+        NOWHERE_WAIT = 1,  // NOWHERE: its host is gone just now, another may come
+        LIST_WORLDWIDE = 1  // LIST: the worldwide ones
     };
+    static const u32 LIST_SIZE = 1024;
     u32 magic;  // 'PULR'
     u8 version;
     u8 type;
@@ -274,7 +278,10 @@ struct WorldwidePacket {
         FLAG_HOST = 1,  // STATUS: can take a newcomer (hosts a room, or looks alone)
         FLAG_CLOSED = 2,  // STATUS: the room is closed for now (a race is starting)
         FLAG_WANT = 4,  // STATUS: looks for a room
-        FLAG_BUSY = 1,  // NONE: a room exists but is closed: wait for it
+        FLAG_ONE_ROOM = 8,  // STATUS, with WANT: only for the one whose number in the server's list is in selfIp (since Beta 179)
+        FLAG_BUSY = 1,  // NONE: a room exists but is closed (or full, if it is the one): wait for it
+        FLAG_GONE = 2,  // NONE: the one isn't there any more
+        FLAG_FULL = 4,  // NONE, with BUSY: the one has no place for everybody at this console
         FLAG_VOTING = 1,  // ROSTER: the room votes (the host has SELECT packets)
         FLAG_RACING = 2  // ROSTER: the room races (or battles)
     };
@@ -291,7 +298,7 @@ struct WorldwidePacket {
     u16 port;
     u16 lanPort;  // STATUS: ours; PEER, PUNCH: the named console's, with lanIp
     u32 lanIp;  // STATUS: ours; PEER, PUNCH: the named console's when it is behind our own public address (same home), else 0
-    u32 selfIp;  // from the server: where it sees us, as the others are told
+    u32 selfIp;  // from the server: where it sees us, as the others are told; STATUS: see FLAG_ONE_ROOM
     u16 selfPort;
     u16 count;  // from the server: players in this pool
     u32 token;  // STATUS: our token (Mgr::ServerToken); answers repeat it (0 in PUNCH)
@@ -401,6 +408,8 @@ class Mgr {
     void LiveTick();  // host, network thread
     void FindTick();  // guest, menu thread
     void OnLivePacket(u32 srcIp, u16 srcPort, const LivePacket& packet);
+    void AskList();  // network thread: the worldwide rooms, for the menus
+    void OnLiveList(u32 srcIp, u16 srcPort, const LivePacket& packet, const u8* data, u32 size);
 
     // DirectWorldwide.cpp (not in the pack this comes from). Everything but the first two runs on the network thread
     void WorldwideUpdate();  // menu thread, from Update: the stages before the game's search starts

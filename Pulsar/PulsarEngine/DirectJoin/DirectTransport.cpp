@@ -316,6 +316,10 @@ static int UnrecognizedTap(GT2::Socket* socket, u32 ip, u16 port, u8* message, i
             return 1;
         }
     }
+    if (len > static_cast<int>(sizeof(LivePacket)) && len <= static_cast<int>(LivePacket::LIST_SIZE) && *reinterpret_cast<const u32*>(message) == LIVE_MAGIC) {
+        self.OnLiveList(ip, port, *reinterpret_cast<const LivePacket*>(message), message + sizeof(LivePacket), len - sizeof(LivePacket));
+        return 1;
+    }
     if (len == static_cast<int>(sizeof(WorldwidePacket))) {
         const WorldwidePacket* packet = reinterpret_cast<const WorldwidePacket*>(message);
         if (packet->magic == WORLDWIDE_MAGIC) {

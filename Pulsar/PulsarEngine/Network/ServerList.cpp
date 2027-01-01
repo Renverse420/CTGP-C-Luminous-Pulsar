@@ -15,6 +15,8 @@ int ServerBrowserThink(void* browser);
 int ServerBrowserCount(void* browser);
 void* ServerBrowserGetServer(void* browser, int index);
 int SBServerGetIntValueA(void* server, const char* key, int fallback);
+const char* SBServerGetStringValueA(void* server, const char* key, const char* fallback);
+void qr2_register_keyA(int id, const char* name);
 void DWC_ShutdownFriendsMatch();
 void* gethostbyname(const char* name);  // GameSpy's (gsPlatformSocket): hostent with the addresses at + 12
 int connect(int socket, const void* address, int length);
@@ -36,6 +38,7 @@ static State s_state = STATE_NONE;
 static u32 s_askedMs = 0;
 static Console s_consoles[MAX_CONSOLES];
 static u32 s_count = 0;
+static Reader s_reader = nullptr;
 
 static u32 NowMs() { return static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime())); }
 
@@ -91,6 +94,12 @@ static void OnAnswer(void* browser, int reason, void* server, void* instance) {
     if (reason != REASON_COMPLETE) return;
     const int count = ServerBrowserCount(browser);
     s_count = 0;
+    if (s_reader != nullptr) {
+        s_reader(nullptr);
+        for (int i = 0; i < count; ++i) s_reader(ServerBrowserGetServer(browser, i));
+        s_state = STATE_ANSWERED;
+        return;
+    }
     for (int i = 0; i < count && s_count < MAX_CONSOLES; ++i) {
         void* entry = ServerBrowserGetServer(browser, i);
         Console& console = s_consoles[s_count];
@@ -111,18 +120,28 @@ static void FreeBrowser() {
     if (browser != nullptr) ServerBrowserFree(browser);
 }
 
-bool Ask(const char* filter) {
+u32 GetInt(void* entry, const char* key) { return static_cast<u32>(SBServerGetIntValueA(entry, key, 0)); }
+const char* GetString(void* entry, const char* key) {
+    const char* text = SBServerGetStringValueA(entry, key, "");
+    return text != nullptr ? text : "";
+}
+
+bool Ask(const char* filter, Reader reader) {
     End();
     const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
     if (mc == nullptr || DirectJoin::Mgr::IsActive()) return false;
     if (mc->gameName == nullptr || mc->secretKey == nullptr) return false;
     s_browser = ServerBrowserNewA(mc->gameName, mc->gameName, mc->secretKey, 0, 20, 1, 0, reinterpret_cast<void*>(&OnAnswer), nullptr);  // as DWC makes its own (800e4330)
     if (s_browser == nullptr) return false;
-    static const u8 fields[] = {8, 10, 50, 51, 52, 53, 54, 55, 56};  // DWC's: numplayers, maxplayers, dwc_pid, _mtype, _mver, _eval, _groupid, _hoststate, _suspend
+    static const u8 fields[] = {8, 10, 50, 51, 52, 53, 54, 55, 56, 100, 104};  // numplayers, maxplayers, DWC's own, and for a reader the game's region and the pack's
+    // DWC names them to the library as a search begins; before the first one the library reads the names at address 0
+    static const char* const names[] = {"dwc_pid", "dwc_mtype", "dwc_mver", "dwc_eval", "dwc_groupid", "dwc_hoststate", "dwc_suspend", "rk", "lum"};
+    for (u32 i = 2; i < sizeof(fields); ++i) qr2_register_keyA(fields[i], names[i - 2]);
+    s_reader = reader;
     s_state = STATE_ASKING;
     s_askedMs = NowMs();
     s_isConnecting = true;
-    const int error = ServerBrowserBeginUpdate2(s_browser, 1, 1, fields, sizeof(fields), filter, 0, 0);
+    const int error = ServerBrowserBeginUpdate2(s_browser, 1, 1, fields, reader != nullptr ? sizeof(fields) : sizeof(fields) - 2, filter, 0, 0);
     s_isConnecting = false;
     if (error != 0) {
         End();
@@ -131,7 +150,8 @@ bool Ask(const char* filter) {
     return true;
 }
 
-State Think() {
+State Think(Reader reader) {
+    if (reader != s_reader) return STATE_NONE;
     if (s_browser == nullptr) return s_state;
     if (s_state == STATE_ASKING) ServerBrowserThink(s_browser);  // calls OnAnswer
     if (s_state == STATE_ASKING && NowMs() - s_askedMs > LONGEST_MS) s_state = STATE_FAILED;

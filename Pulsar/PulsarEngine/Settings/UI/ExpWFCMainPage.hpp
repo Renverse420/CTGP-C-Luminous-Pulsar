@@ -3,6 +3,7 @@
 #include <kamek.hpp>
 #include <MarioKartWii/UI/Page/Other/WFCMenu.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
+#include <Network/WorldwideRooms.hpp>
 
 //Extends WFCMainMenu to add a settings button, and the question whether to go back to a friend room this console dropped out of
 namespace Pulsar {
@@ -38,15 +39,16 @@ public:
 
 class ExpWFCModeSel : public Pages::WFCModeSelect {
 public:
-    ExpWFCModeSel() : lastClickedButton(0), region(0xA) {
+    ExpWFCModeSel() : lastClickedButton(0), region(0xA), shownAnswer(0), selectedMode(0) {
         this->onButtonSelectHandler.ptmf = &ExpWFCModeSel::OnModeButtonSelect;
         this->onModeButtonClickHandler.ptmf = &ExpWFCModeSel::OnModeButtonClick;
     }
     void OnInit() override;
-    // void BeforeControlUpdate() override;
+    void AfterControlUpdate() override; //how many play the mode the cursor is on
     static void InitButton(ExpWFCModeSel& self);
     static void OnActivatePatch();
     static void ClearModeContexts();
+    static Network::WorldwideRooms::Kind GetRoomKind(u32 buttonId);
 public:
     void OnModeButtonSelect(PushButton& modeButton, u32 hudSlotId); //8064c718
     void OnModeButtonClick(PushButton& PushButton, u32 r5);
@@ -54,6 +56,8 @@ public:
     PushButton ottButton;
     u32 lastClickedButton;
     u32 region;
+    u32 shownAnswer; //the list's answer (Network/WorldwideRooms) that the line at the bottom is from, 0: the game's own text
+    u32 selectedMode; //the button the cursor is on
     static const u32 ottButtonId = 4;
 };
 }//namespace UI

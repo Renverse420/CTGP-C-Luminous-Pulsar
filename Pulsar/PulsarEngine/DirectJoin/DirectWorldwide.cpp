@@ -45,6 +45,7 @@ thread, where DWC runs: WorldwideTick is called from RKNet's loop, and the packe
 #include <MarioKartWii/RKSYS/LicenseMgr.hpp>
 #include <core/rvl/DWC/DWCAccount.hpp>
 #include <Network/Rating/PlayerRating.hpp>
+#include <Network/WorldwideRooms.hpp>
 #include <core/rvl/DWC/DWCCore.hpp>
 #include <core/rvl/DWC/DWCMatch.hpp>
 #include <core/rvl/OS/OS.hpp>
@@ -118,6 +119,7 @@ void Mgr::SendWorldwideStatus(u8 flags, u8 players) {
     packet.lanPort = localPort;
     packet.lanIp = lanIp;
     packet.token = wwToken;
+    if ((flags & WorldwidePacket::FLAG_ONE_ROOM) != 0) packet.selfIp = Network::WorldwideRooms::GetWantedId();
     Net::SendToRaw(static_cast<s32>(fmc->gt2Socket->socket), serverIp, traversalPort, &packet, sizeof(packet));
 }
 
@@ -279,6 +281,7 @@ static BOOL WorldwideSearch(u8 numEntry, const char* addFilter, void* matchedCb,
                             void* attemptParam) {
     Mgr& mgr = Mgr::sInstance;
     if (!Mgr::IsWorldwide()) {
+        addFilter = Network::WorldwideRooms::OnSearch(addFilter);  // the room the player has picked, if one
         return DWC_ConnectToAnybodyAsync(numEntry, addFilter, matchedCb, matchedParam, newClientCb, newClientParam, evalCb, evalParam,
                                          attemptCb, userData, attemptParam);
     }
@@ -344,6 +347,7 @@ static void ProcessFriendsMatchAndWorldwide() {
     Mgr::sInstance.WorldwideTick();
     Mgr::sInstance.LiveTick();
     LateJoin::NetworkTick();  // a friend room's late join, on Retro WFC as well (LateJoin.cpp)
+    Network::WorldwideRooms::NetworkTick();
 }
 kmCall(0x80657688, ProcessFriendsMatchAndWorldwide);
 
@@ -397,6 +401,7 @@ void Mgr::WorldwideTick() {
         // our reservation is over, and DWC went back to looking by itself: at any of its steps. (Up to Beta 170 we only saw it when the
         // first one had failed: after a later one we waited for that console for ever)
         DropWorldwidePeer("no answer, refused or busy", 4000);
+        Network::WorldwideRooms::OnWantedFailed(false);
     }
     if (state == DWC::DWC_MATCH_STATE_CL_GT2 && mc->inMeshMaking == 0 && mc->commandControl.command == DWC::MATCH_COMMAND_TELL_ADDR &&
         mc->commandControl.count < 4) {
@@ -424,7 +429,8 @@ void Mgr::WorldwideTick() {
         if (wwPeerPid == 0) {
             if (IsPast(now, wwNextStatusMs)) {
                 wwNextStatusMs = now + WORLDWIDE_LOOK_MS;
-                SendWorldwideStatus(WorldwidePacket::FLAG_WANT | WorldwidePacket::FLAG_HOST, 1);
+                //(for one room alone: without HOST, and the server sends nobody here)
+                SendWorldwideStatus(WorldwidePacket::FLAG_WANT | (Network::WorldwideRooms::GetWantedId() != 0 ? WorldwidePacket::FLAG_ONE_ROOM : WorldwidePacket::FLAG_HOST), 1);
                 if (IsPast(now, wwNextRosterMs)) {
                     wwNextRosterMs = now + WORLDWIDE_ROSTER_MS;
                     SendWorldwideRoster(true);
@@ -435,6 +441,7 @@ void Mgr::WorldwideTick() {
         if (wwPeerSeen) return;
         if (now - wwPeerSinceMs > WORLDWIDE_HELLO_TIMEOUT_MS) {
             DropWorldwidePeer("unreachable", 8000);
+            Network::WorldwideRooms::OnWantedFailed(true);
             return;
         }
         if (IsPast(now, wwNextHelloMs)) {
@@ -514,12 +521,14 @@ void Mgr::OnWorldwidePacket(u32 srcIp, u16 srcPort, const WorldwidePacket& packe
             wwPeerSinceMs = now;
             wwNextHelloMs = now;
             wwPeerPid = packet.pid;
+            Network::WorldwideRooms::OnWantedAnswer(false, false, false);
             OS::Report("DJ: worldwide: the room server names pid %u at %08x:%d (%d there)\n", packet.pid, packet.ip, packet.port,
                        packet.players);
             break;
         }
         case WorldwidePacket::NONE:
             wwBusy = (packet.flags & WorldwidePacket::FLAG_BUSY) != 0;
+            Network::WorldwideRooms::OnWantedAnswer(wwBusy, (packet.flags & WorldwidePacket::FLAG_FULL) != 0, (packet.flags & WorldwidePacket::FLAG_GONE) != 0);
             break;
         case WorldwidePacket::PUNCH:
             if (!wwSearching) return;

@@ -5,6 +5,8 @@
 #include <PulsarSystem.hpp>
 #include <Settings/Settings.hpp>
 #include <Network/RoomKey.hpp>
+#include <Network/WorldwideRooms.hpp>
+#include <Tracks/TrackUpdate.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/RKNet/SELECT.hpp>
 #include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
@@ -105,6 +107,33 @@ void Mgr::SendLive(u8 type, u32 kickedIp) {
         size = sizeof(message);
     }
     Net::SendToRaw(fd, serverIp, traversalPort, &message, size);
+}
+
+// The worldwide rooms of everybody with the same tracks, as their hosts tell the server with STATUS and ROSTER (DirectWorldwide.cpp). The question is as long as its answer can be
+void Mgr::AskList() {
+    const s32 fd = GetGameSocket() != nullptr ? static_cast<s32>(GetGameSocket()->socket) : -1;
+    const u32 serverIp = traversalIp;
+    if (fd < 0 || serverIp == 0) return;
+    union {
+        LivePacket head;
+        u8 bytes[LivePacket::LIST_SIZE];
+    } message;
+    memset(&message, 0, sizeof(message));
+    LivePacket& head = message.head;
+    head.magic = LIVE_MAGIC;
+    head.version = LIVE_VERSION;
+    head.type = LivePacket::LIST;
+    head.flags = LivePacket::LIST_WORLDWIDE;
+    head.roomKey = Tracks::GetRoomKey();
+    head.pid = GetSavedProfileId();
+    head.token = ServerToken();
+    Net::SendToRaw(fd, serverIp, traversalPort, &message, sizeof(message));
+}
+
+void Mgr::OnLiveList(u32 srcIp, u16 srcPort, const LivePacket& packet, const u8* data, u32 size) {
+    if (traversalIp == 0 || srcIp != traversalIp || srcPort != traversalPort) return;  // only our server
+    if (packet.version != LIVE_VERSION || packet.type != LivePacket::ROOMS || packet.roomKey != Tracks::GetRoomKey() || packet.token != ServerToken()) return;
+    Network::WorldwideRooms::OnList(data, size);
 }
 
 // Network thread, every pass: the room's host

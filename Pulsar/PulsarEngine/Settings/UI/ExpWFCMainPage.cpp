@@ -8,6 +8,8 @@
 #include <Network/OnlineMode.hpp>
 #include <DirectJoin/DirectJoinUI.hpp>
 #include <DirectJoin/LastRoom.hpp>
+#include <Network/WorldwideRooms.hpp>
+#include <UI/RoomList/RoomList.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -38,6 +40,7 @@ static const u32 noChoice = 0xFFFFFFFF;
 //game only comes here with B on the mode page after it, or when a worldwide room has ended, and it goes back to that first question
 void ExpWFCMain::OnActivate() {
     WFCMainMenu::OnActivate();
+    Network::WorldwideRooms::Pick(nullptr);  // the way to a friend's worldwide room has the same search page
     this->backRoom = 0;
     this->backChoice = noChoice;
     this->isBackAsked = Network::IsDirectJoinPicked(); //it asks on its own screens
@@ -171,6 +174,32 @@ void ExpWFCModeSel::OnModeButtonClick(PushButton& modeButton, u32 hudSlotId) {
 
     this->lastClickedButton = id;
     WFCModeSelect::OnModeButtonClick(modeButton, hudSlotId);
+    const Network::WorldwideRooms::Kind kind = GetRoomKind(id);
+    Network::WorldwideRooms::SetMode(kind);
+    Network::WorldwideRooms::Pick(nullptr);
+    if(this->nextPage == PAGE_GLOBE_SEARCH && RoomList::IsWorthIt(kind)) this->nextPage = static_cast<PageId>(RoomList::id);
+}
+
+Network::WorldwideRooms::Kind ExpWFCModeSel::GetRoomKind(u32 buttonId) {
+    return buttonId == ottButtonId ? Network::WorldwideRooms::KIND_OTT : buttonId == 2 ? Network::WorldwideRooms::KIND_BATTLE : Network::WorldwideRooms::KIND_VS;
+}
+
+//"23 players in 4 rooms": in place of what the game says about the mode, as soon as it is known
+void ExpWFCModeSel::AfterControlUpdate() {
+    WFCModeSelect::AfterControlUpdate();
+    Network::WorldwideRooms::Watch();
+    const u32 answer = Network::WorldwideRooms::GetAnswer();
+    if(this->currentState != STATE_ACTIVE || answer == 0 || answer == this->shownAnswer || this->selectedMode == 0) return;
+    this->shownAnswer = answer;
+    const Network::WorldwideRooms::Kind kind = GetRoomKind(this->selectedMode);
+    const u32 players = Network::WorldwideRooms::GetPlayers(kind), rooms = Network::WorldwideRooms::GetRoomCount(kind);
+    wchar_t text[64];
+    if(players == 0) swprintf(text, 64, L"Nobody is playing this right now.");
+    else if(rooms == 0) swprintf(text, 64, players == 1 ? L"1 player is waiting for others." : L"%d players are waiting for others.", players);
+    else swprintf(text, 64, rooms == 1 ? L"%d players in 1 room" : L"%d players in %d rooms", players, rooms);
+    Text::Info info;
+    info.strings[0] = text;
+    this->bottomText.SetMessage(BMG_TEXT, &info);
 }
 
 void ExpWFCModeSel::OnActivatePatch() {
@@ -198,11 +227,15 @@ void ExpWFCModeSel::OnActivatePatch() {
     }
 
     page->bottomText.SetMessage(bmgId);
+    page->shownAnswer = 0;
+    page->selectedMode = button->buttonId;
     button->SelectInitial(0);
 }
 kmCall(0x8064c5f0, ExpWFCModeSel::OnActivatePatch);
 
 void ExpWFCModeSel::OnModeButtonSelect(PushButton& modeButton, u32 hudSlotId) {
+    this->selectedMode = modeButton.buttonId; //the Back button has another handler
+    this->shownAnswer = 0;
     if(modeButton.buttonId == ottButtonId) {
         this->bottomText.SetMessage(BMG_OTT_WW_BOTTOM);
     } 

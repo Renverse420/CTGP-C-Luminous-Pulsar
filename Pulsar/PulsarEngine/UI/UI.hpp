@@ -70,8 +70,9 @@ enum PulPageId {
     PULPAGE_KEYBOARD, //the names of the friend room's table, for its host (UI/EventTable/KeyboardPage)
     PULPAGE_TRACKFINDER, //the tracks by name, over the cup select (SlotExpansion/UI/TrackFinder)
     PULPAGE_MIICREATOR, //from the License Settings (UI/MiiCreator/MiiCreatorPage)
+    PULPAGE_ROOMLIST, //the worldwide rooms, before the search for one (UI/RoomList)
 
-    PULPAGE_MAX = PULPAGE_MIICREATOR - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_ROOMLIST - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId

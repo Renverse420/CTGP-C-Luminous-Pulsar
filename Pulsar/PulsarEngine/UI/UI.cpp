@@ -37,6 +37,7 @@
 #include <Update/LicensePage.hpp>
 #include <UI/MiiCreator/ExpLicenseSettings.hpp>
 #include <UI/MiiCreator/MiiCreatorPage.hpp>
+#include <UI/RoomList/RoomList.hpp>
 
 
 namespace Pulsar {
@@ -169,6 +170,7 @@ void ExpSection::CreatePulPages() {
             this->CreateAndInitPage(*this, SettingsPanel::id);
             this->CreateAndInitPage(*this, NumberPad::id); //the settings' number rows open it
     }
+    if(this->Get<Pages::GlobeSearch>() != nullptr && RoomList::HasFiles()) this->CreateAndInitPage(*this, RoomList::id); //the page before it, when there is more than one room
     if(this->hasAutoVote) {
         this->CreateAndInitPage(*this, PAGE_AUTO_ENDING2);
         this->CreateAndInitPage(*this, PAGE_MESSAGEBOX);
@@ -357,6 +359,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case Keyboard::id:
             page = new Keyboard;
+            break;
+        case RoomList::id:
+            page = new RoomList;
             break;
         case MiiCreator::id:
             page = new MiiCreator;

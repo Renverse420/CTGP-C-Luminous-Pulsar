@@ -168,6 +168,7 @@ DWC_LoginAsync = 0x800d13f8
 DWC_AuthServer = 0x80386338
 authServer__3DWC = 0x80386338 
 sInstance__Q23DWC12MatchControl = 0x8038630C
+DWCiAddFilter = 0x803862F8
 gsimalloc = 0x800f3860
 DWCi_QR2Startup = 0x800d4e58
 DWC_SetReportLevel = 0x800cd060
@@ -247,6 +248,7 @@ TableMapSafe = 0x800f017c
 
 #qr2
 qr2_register_keyA = 0x801115d4
+qr2_send_statechanged = 0x8010f240
 
 #GHTTP
 PostAddFileFromMemoryA__5GHTTPFPPQ25GHTTP7GHIPostPCcPCviPCcPCc = 0x80113944
