@@ -208,6 +208,7 @@ DWCi_Auth_GetIngamesnCheckResult = 0x800ed680
 DWC_ProcessFriendsMatch = 0x800d115c
 GetLastErrorEx__3DWCFPUiPQ23DWC9ErrorType = 0x800ccb64
 CreateFriendKey__3DWCFPCQ23DWC11AccUserData = 0x800ec6bc
+gt2CloseSocket = 0x8010a920
 gt2Listen = 0x8010a9b0
 UpdateSubsAndVR__Q25RKNet10ControllerFv = 0x80658de0
 TrySendNextRACEPacket__Q25RKNet10ControllerFv = 0x80657e30

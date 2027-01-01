@@ -90,6 +90,7 @@ void Mgr::Reset() {
     portMapped = false;     // Add this line
     cgnatSuspected = false; // Add this line
     enteredRoom = false;
+    closesSocket = false;
     originalUnrecognizedCb = nullptr;
     traversalIp = 0;
     traversalPort = 0;
@@ -197,6 +198,8 @@ void Mgr::CleanupOnExit() {
 
 void Mgr::StartHost() {
     Reset();
+    const GT2::Socket* socket = GetGameSocket();
+    closesSocket = socket != nullptr && socket->port != HOST_PORT_BASE + portVariant;  // (they have looked for a room, or for its code, first)
     mode = MODE_HOST;
     stage = STAGE_BRINGUP;
 }

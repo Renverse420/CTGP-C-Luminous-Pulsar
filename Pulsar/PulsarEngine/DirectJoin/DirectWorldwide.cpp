@@ -341,6 +341,7 @@ void Mgr::DropWorldwidePeer(const char* why, u32 avoidMs) {
 // --- Hook: RKNet's network loop (RKNet::Controller::MainLoop's DWC_ProcessFriendsMatch) ---
 static void ProcessFriendsMatchAndWorldwide() {
     DWC_ProcessFriendsMatch();
+    Mgr::sInstance.CloseOldSocket();
     RepeatTellAddress();
     CloseHalfwayJoin();
     KnockAtRelayed();

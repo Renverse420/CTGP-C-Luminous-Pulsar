@@ -378,6 +378,7 @@ class Mgr {
 
     // DirectLogin.cpp
     bool BringUpDwcOffline();  // idempotent socket/QR2/state bring-up; true once live
+    void CloseOldSocket();  // network thread: see closesSocket
     //static bool HasEstablishedProfile();
     static u32 GetSavedProfileId();
     static u32 ServerToken();  // the random number the room server knows this game by; never 0, the same until the game is closed
@@ -475,6 +476,7 @@ class Mgr {
     bool GuestEndpointSettled() const { return discoveryDone || stageFrames > 3 * 60; }
 
     bool enteredRoom;  // room entry handed to the stock friend-room flow
+    volatile bool closesSocket;  // a host needs the port that its room code stands for, and the socket from before, a guest's, has another: the network thread closes it first
     u8 pad_room[3];
     RawUnrecognizedCb originalUnrecognizedCb;
     bool tapInstalled;

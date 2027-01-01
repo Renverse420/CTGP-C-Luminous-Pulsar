@@ -116,7 +116,7 @@ use, e.g. two Dolphin instances) leaves the socket null; we advance the variant 
 */
 bool Mgr::BringUpDwcOffline() {
     DWC::FriendsMatchControl* fmc = DWC::FriendsMatchControl::sInstance;
-    if (fmc == nullptr) return false;
+    if (fmc == nullptr || closesSocket) return false;
 
     const u32 pid = GetSavedProfileId();
 
@@ -145,6 +145,20 @@ bool Mgr::BringUpDwcOffline() {
 
     InstallSocketTap();
     return tapInstalled;
+}
+
+// Not in the pack this comes from. Nothing is connected through it yet, and the network loop, which reads it all the time, is this very thread
+extern "C" void gt2CloseSocket(GT2::Socket* socket);  // 8010a920
+void Mgr::CloseOldSocket() {
+    if (!closesSocket) return;
+    DWC::FriendsMatchControl* fmc = DWC::FriendsMatchControl::sInstance;
+    if (fmc != nullptr && fmc->gt2Socket != nullptr) {
+        OS::Report("DJ: another socket for the host (this one has port %d)\n", fmc->gt2Socket->port);
+        fmc->state = DWC::DWC_STATE_INIT;  // DWC_ProcessFriendsMatch does nothing then: online, it reads from the socket in every pass, without asking whether there is one
+        gt2CloseSocket(fmc->gt2Socket);
+        fmc->gt2Socket = nullptr;
+    }
+    closesSocket = false;
 }
 
 }  // namespace DirectJoin
