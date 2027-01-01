@@ -126,6 +126,7 @@ public:
     ExpKartSelect();
     void BeforeControlUpdate() override;
     ButtonMachine* GetKartButton(u32 idx) const;
+    u32 GetKartCount() const; //on the page: 12, or 6 where there are only karts or only bikes
     u32 randomizedKartPos; //from 0 to 11
     s32 rouletteCounter;
     u32 rolledKartPos; //from 0 to 11

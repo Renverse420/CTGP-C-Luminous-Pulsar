@@ -521,14 +521,15 @@ void ExpKartSelect::BeforeControlUpdate() {
     if(roulette > 0) {
         this->controlsManipulatorManager.inaccessible = true;
         Random random;
-        const u32 prevRoll = this->rolledKartPos;
+        const u32 count = this->GetKartCount();
+        const u32 prevRoll = this->rolledKartPos % count;
         ButtonMachine* prevButton = this->GetKartButton(prevRoll);
         prevButton->HandleDeselect(0, -1);
 
         u32 nextRoll = prevRoll;
         const bool isGoodFrame = roulette % 4 == 1;
-        if(roulette == 1) nextRoll = this->randomizedKartPos;
-        else if(isGoodFrame) while(nextRoll == prevRoll) nextRoll = random.NextLimited(12);
+        if(roulette == 1) nextRoll = this->randomizedKartPos % count;
+        else if(isGoodFrame) while(nextRoll == prevRoll) nextRoll = random.NextLimited(count);
         if(isGoodFrame) {
             ButtonMachine* nextButton = this->GetKartButton(nextRoll);
             nextButton->HandleSelect(0, -1);
@@ -539,14 +540,20 @@ void ExpKartSelect::BeforeControlUpdate() {
     }
     else if(roulette == 0) {
         this->rouletteCounter = -1;
-        this->GetKartButton(this->randomizedKartPos)->HandleClick(0, -1);
+        this->GetKartButton(this->randomizedKartPos % this->GetKartCount())->HandleClick(0, -1);
     }
 
 }
 
+//A 50cc Grand Prix has only karts, a 100cc one only bikes: 6 rows of one button (control 1). Everywhere else a kart and a bike in each row (control 2).
+//Until Beta 178 the buttons of control 2 were taken in every case. Where they aren't on the page they belong to no vehicle, and a click on one chose vehicle
+//0, the small Standard Kart: no file fits that and a medium or large character, and the race crashed as it loaded
+u32 ExpKartSelect::GetKartCount() const { return this->kartsDisplayType == 2 ? 12 : 6; }
+
 ButtonMachine* ExpKartSelect::GetKartButton(u32 idx) const {
-    const UIControl* globalButtonHolder = this->controlGroup.GetControl(2); //holds the 6 controls (6 rows) that each hold a pair of buttons
-    return globalButtonHolder->childrenGroup.GetControl(idx / 2)->childrenGroup.GetControl<ButtonMachine>(idx % 2);
+    const bool isBoth = this->kartsDisplayType == 2;
+    const UIControl* rows = this->controlGroup.GetControl(isBoth ? 2 : 1);
+    return rows->childrenGroup.GetControl(isBoth ? idx / 2 : idx)->childrenGroup.GetControl<ButtonMachine>(isBoth ? idx % 2 : 0);
 }
 
 ExpMultiKartSelect::ExpMultiKartSelect() : rouletteCounter(-1) {
