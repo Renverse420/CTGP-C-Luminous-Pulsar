@@ -1,6 +1,6 @@
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/DirectSecurity.hpp>
-#include <Network/PacketExpansion.hpp> //the last of the headers: it leaves everything after it packed on single bytes
+#include <Network/PacketExpansion.hpp>
 
 namespace Pulsar {
 namespace Network {

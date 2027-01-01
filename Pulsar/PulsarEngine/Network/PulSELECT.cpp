@@ -14,7 +14,7 @@
 #include <Network/GPReport.hpp>
 #include <DirectJoin/LateJoin.hpp>
 #include <UI/ExtendedTeamSelect/VoteTeams.hpp>
-#include <Network/PacketExpansion.hpp> //the last of the headers: it leaves everything after it packed on single bytes
+#include <Network/PacketExpansion.hpp>
 
 
 namespace Pulsar {

@@ -25,7 +25,7 @@
 #include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <core/rvl/OS/OS.hpp>
-#include <Network/PacketExpansion.hpp> //the last of the headers: it leaves everything after it packed on single bytes
+#include <Network/PacketExpansion.hpp>
 
 namespace Pulsar {
 

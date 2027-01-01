@@ -13,6 +13,7 @@ struct RACEDATAPacket {
     static const u32 idx = 4;
     u8 _[0x40];
 };
+#pragma pack(pop) //it was inside the comment below until Beta 179: everything after this header was packed on single bytes
 /*
 struct RACEDATAPacket {
 
@@ -54,7 +55,6 @@ struct RACEDATAPacket {
     u8 already_drifted : 1;
     u8 rank : 1;
 };
-#pragma pack(pop)
 size_assert(RACEDATAPacket, 0x40);
 */
 

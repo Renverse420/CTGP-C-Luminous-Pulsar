@@ -141,6 +141,7 @@ struct PulEVENT : public    RKNet::EVENTPacket {}; //NOT RECOMMENDED as this has
 static_assert(sizeof(PulROOM) < sizeof(PulSELECT), "ROOM SELECT");
 static_assert(sizeof(PulROOMTable) > sizeof(PulROOM) && sizeof(PulROOMTable) < sizeof(RKNet::SELECTPacket), "ROOM SELECT: told apart by their lengths");
 
+#pragma pack(push, 1) //the game's own code reads the fields behind the packets, at the places noted there; the packets' size is odd for a pointer
 class ExpSELECTHandler {
 public:
 
@@ -170,6 +171,8 @@ public:
     u32 aidsThatHaveVoted; //0x3f0
     u8 unknown_0x3F4[4];
 };
+#pragma pack(pop)
+static_assert(sizeof(ExpSELECTHandler) == 0x3f8, "the game's SELECTHandler");
 
 u8 GetLastRecvSECTIONSize(u8 aid, u8 sectionIdx);
 

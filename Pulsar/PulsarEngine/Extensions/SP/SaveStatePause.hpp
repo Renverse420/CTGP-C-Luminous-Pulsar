@@ -2,7 +2,7 @@
 
 #include <kamek.hpp>
 
-//Only this declaration, so files that include Network/PacketExpansion.hpp (which leaves 1-byte packing on) can include it after that one
+//Only this declaration: who includes this needs no more of the page
 namespace Pages { class RaceMenu; }
 
 namespace Pulsar {
