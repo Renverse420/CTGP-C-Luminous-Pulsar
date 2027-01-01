@@ -136,16 +136,22 @@ u32 GetRoomCount(Kind kind) {
     return count;
 }
 
+// The list's order: the room with the most players first, and those that are full at the end
+static bool IsBehind(const Room& room, const Room& other) {
+    if (room.isFull != other.isFull) return room.isFull;
+    return room.players != other.players ? room.players < other.players : room.id > other.id;
+}
+
 u32 GetRooms(Kind kind, Room* rooms, u32 max) {
     const Answer& answer = GetShown();
     u32 count = 0;
     for (u32 i = 0; i < answer.count && count < max; ++i) {
-        const Room& room = answer.rooms[i];
-        if (room.kind != kind) continue;
+        if (answer.rooms[i].kind != kind) continue;
+        Room room = answer.rooms[i];
+        if (HasNoPlace(room.players)) room.isFull = true;
         u32 at = count++;
-        for (; at > 0 && (rooms[at - 1].players < room.players || (rooms[at - 1].players == room.players && rooms[at - 1].id > room.id)); --at) rooms[at] = rooms[at - 1];
+        for (; at > 0 && IsBehind(rooms[at - 1], room); --at) rooms[at] = rooms[at - 1];
         rooms[at] = room;
-        if (HasNoPlace(room.players)) rooms[at].isFull = true;
     }
     return count;
 }
