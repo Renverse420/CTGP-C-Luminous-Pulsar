@@ -1,5 +1,43 @@
 # Changelog
 
+## 2027-01-01: Luminous Redux Beta 180, CTGP Classic v5 Beta 68
+
+### Direct Connection
+- **New: Find a Room.** The third button under Friend Room, next to Create a Room and Join with a Code. The list shows everybody who hosts a friend room right now: the host's name, the number of players, what they play, and whether they are in the lobby, racing or full. It never shows a room code.
+  - A room in its lobby: the host is asked at once whether you can come in, and picks Allow or Deny. B goes back to the list, and the host isn't asked any more.
+  - A room that is racing: you come in at once and watch, and the host is asked at the next vote. If the room is voting, you wait until its race starts. After a yes you play from that vote on (in a knockout you watch until the next one starts). After a no you leave the room, and the game says that the host didn't let you in. It goes the same way when the races begin while you still wait for the answer.
+  - No answer within a minute, or by the end of the vote, counts as no. The minute stands still while the host has another menu open, but after 5 minutes in all it is a no, too. After a no, or when the host has kicked you, the room isn't in your list for 10 minutes. Then you can ask again.
+  - **Host Settings has a new row, Find a Room: Shown or Hidden. It is on Shown until you change it.** Hidden keeps a room out of the list as long as you are its host, and your friends join with the code as before. When another player takes over as the host, their own setting counts. Rooms whose host has an older beta are never in the list.
+- Create a Room, Join with a Code and Find a Room have a page of their own, with big buttons like those of the worldwide modes.
+- Deny only ever puts out the player who asked, nobody else in the room (`DirectJoin/FindRoom.cpp`).
+- Fixed: if you had looked for a room or typed in a code before you opened a room of your own, its code didn't fit your connection. Friends could then only join with the room server's help (`DirectJoin/DirectLogin.cpp`).
+- Fixed: while you waited for a host or a connection, the title at the top said "Retro WFC (1P)". It says "Direct Connection" now.
+
+### Worldwides
+- In the list of rooms, the full ones are at the end.
+
+### CTGP Classic
+- New players start with HUD Colors off. If you have played before, your settings stay as they are.
+
+### GameCube adapter
+- Nothing to notice yet: the game can also look for Nintendo's GameCube adapter under IOS 58, the system version that a later launcher needs for USB drives. This was only tested against a made-up IOS on the PC, not with a real adapter. The steps are those of Insane Kart Wii's launcher (GPL v3; `Extensions/Cosmos/WUP028.cpp`).
+
+### Tests
+- Unless it says otherwise, the rooms ran in Dolphin on one PC, with test builds, with European, American and Japanese discs (in one room a Korean one too), and with the consoles' clocks set to 10 January 2027 (see Beta 179).
+- With the finished code, 31 rooms with 3 or 4 consoles:
+  - 11 with Find a Room, 6 with Luminous Redux and 5 with CTGP Classic. In both packs: a yes and a no in the lobby, and a yes at the vote. In one pack or the other: a no at the vote, a no that the player closes with B, two players on each console, somebody who is let in and then kicked, and a host who had looked for a room first.
+  - 20 of the last two betas' kinds, 15 with Luminous Redux and 5 with CTGP Classic. In both packs: the host or a guest disconnects and comes back, knockout and Balloon Battle. In Luminous Redux also Extended Teams, Online TT, two players on one console, and rooms with a Beta 178 console.
+- Also with the finished code, and with Luminous Redux: the PC version as a guest who comes in through the list, and as a host who had looked for a room first, three races each. On a copy of Retro WFC's public server code, a friend room whose host closes the game and comes back, and a worldwide room picked from the list.
+- Before the last changes, 37 more rooms with Find a Room, 24 with Luminous Redux and 13 with CTGP Classic. There, also in both packs: a player who gives up while the host is asked, a host who disconnects while it is asked, and made-up questions about players who are in the room: all of them stay in it. In Luminous Redux also: no answer at the vote, a hidden room, and a host who picks a character or has its settings open when somebody asks.
+- The finished files start with both packs on all four discs.
+- Not tested on a real Wii or Wii U, and not between different homes: every console was on the same PC.
+
+### Builds of your own
+- **New texts for the setting** in RaceAssets.szs (`message/Config.bmg`): 0x5008, 0x50b0, 0x50b1, 0x50c0 and 0x50c1. They aren't in this repository.
+- The list has the rows of Beta 179 (`PULRoomRow`), and the three choices have the online main menu's buttons (`button/ctrl/PULiMenuSingleTop.brctr`). Without the rows, or without a room server, the popup with two choices comes up as before.
+- **Your own room server** needs the `djserver.py` and `djrooms.py` from Beta 179's entry. With older ones, the host isn't asked about players who come in while the room is racing.
+- New source files: `FindRoom` in `DirectJoin`. `GameSource/symbols.txt` has two new names.
+
 ## 2027-01-01: Luminous Redux Beta 179, CTGP Classic v5 Beta 67
 
 These two weren't released by themselves. Everything here came out with Beta 180 and v5 Beta 68.
