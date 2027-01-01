@@ -5,6 +5,7 @@
 #include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
 #include <MarioKartWii/RKSYS/LicenseMgr.hpp>
 #include <MarioKartWii/GlobalFunctions.hpp>
+#include <MarioKartWii/UI/Layout/ControlLoader.hpp>
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KORaceEndPage.hpp>
@@ -31,15 +32,45 @@ namespace UI {
 kmWrite32(0x8054913C, 0x60000000);
 kmWrite32(0x80855f48, 0x48000148);
 
-//BMG size patch (Diamond): nw4r::lyt::TextBox's constructor takes the size of its text memory from here and not from its layout (it was
-//"li r0, 0x128": 147 characters and the end). The size is a variable since 2026-12-15, so that the pack's own controls with short texts can
-//ask for less while they load (UI::TextBoxChars, UI.hpp); nothing else changes it. r12 and r0 are free there, the constructor reloads the rest
+//BMG size patch (Diamond): how many characters a text box can hold. nw4r::lyt::TextBox's constructor reads that from the box's layout; until
+//Beta 178 every box got 147 here, whatever its layout says: 3.8 KB each (26 bytes a character), and a menu has hundreds of them. Since Beta 179:
+// - while the pack's own controls load, what they ask for (UI::TextBoxChars, UI.hpp), nothing else changes the variable
+// - made for 40 characters or fewer (buttons, names): 64. The game's own texts fit in what their layouts ask for, in every language, and
+//   none of the pack's texts in such a box is longer
+// - made for more than 147 (the message windows): what the layout asks for, as in the game. With 147 the end of long messages was missing
+// - all others, like the line at the bottom of a menu: 147
+//r12 and r0 are free there, and so is the condition; r29 is the box in its layout file (0x4c: bytes, with the end of the text)
 kmCallDefAsm(0x8007B37C) {
     nofralloc
     lis r12, pulTextBoxBytes@ha
     lhz r0, pulTextBoxBytes@l(r12)
+    cmplwi r0, 0x128
+    bnelr
+    lhz r12, 0x4c(r29)
+    cmplwi r12, 0x128
+    bgt own
+    cmplwi r12, 0x56
+    bgelr
+    li r0, 0x82
+    blr
+own:
+    mr r0, r12
     blr
 }
+
+//A row of the results: 7 boxes made for 148 characters each, for names, times and points. 24 rows are 0.45 MB
+static void LoadResultRow(ControlLoader* loader, const char* folder, const char* name, const char* variant, const char** animations) { //CtrlRaceResult::Load
+    TextBoxChars chars(40);
+    loader->Load(folder, name, variant, animations);
+}
+kmCall(0x807f4f10, LoadResultRow);
+
+//The race intro's line, "track by author", has a box made for 40 characters; the longest one of the packs takes 60, and a track update can bring a longer one
+static void LoadIntroTrackName(ControlLoader* loader, const char* folder, const char* name, const char* variant, const char** animations) { //Pages::RaceIntro::OnInit
+    TextBoxChars chars(TextBoxChars::usual - 1);
+    loader->Load(folder, name, variant, animations);
+}
+kmCall(0x808552a8, LoadIntroTrackName);
 
 static PageId AfterWifiResults(PageId id) {
     const SectionMgr* sectionMgr = SectionMgr::sInstance;

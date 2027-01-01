@@ -24,7 +24,7 @@ class TextBoxChars {
 public:
     static const u32 usual = 147;
     explicit TextBoxChars(u32 chars) : previous(pulTextBoxBytes) { pulTextBoxBytes = static_cast<u16>((chars + 1) * 2); }
-    ~TextBoxChars() { pulTextBoxBytes = previous; }
+    ~TextBoxChars();
 private:
     u16 previous;
 };
@@ -510,11 +510,11 @@ enum BMG {
 
 };
 
-const char controlFolder[] = "control";
-const char buttonFolder[] = "button";
-const char raceFolder[] = "game_image";
+extern const char controlFolder[]; //"control": in UI.cpp, not once in every file
+extern const char buttonFolder[];
+extern const char raceFolder[];
 static const float itemFrameLeft = 24.8f; //where the frame of this pack's item pictures begins, left of their middle, before the item box's scale: what is under the box lines up with it
-const char bgFolder[] = "bg";
+extern const char bgFolder[];
 
 }//namespace UI
 }//namespace Pulsar

@@ -42,6 +42,13 @@
 namespace Pulsar {
 namespace UI {
 
+const char controlFolder[] = "control";
+const char buttonFolder[] = "button";
+const char raceFolder[] = "game_image";
+const char bgFolder[] = "bg";
+
+TextBoxChars::~TextBoxChars() { pulTextBoxBytes = previous; }
+
 //ExpSection
 static ExpSection* CreateSection() {
     return new ExpSection;

@@ -22,7 +22,6 @@
 #include <PulsarSystem.hpp>
 #include <include/c_string.h>
 #include <Network/PacketExpansion.hpp>
-#pragma pack() //PacketExpansion.hpp leaves everything after it packed on single bytes: a float at an odd address stops a real Wii
 
 extern "C" void GXInvalidateTexAll();
 
@@ -517,7 +516,7 @@ void EventTablePage::LoadRow(LayoutUIControl& row) {
     //A line's texts are a place, a name and points: 24 characters a text box and not the usual 147, which made a line take 25 KB of the
     //menu's memory, 35 KB in the room (UI::TextBoxChars). The first row keeps the 147: the room's QR view writes its caption and where
     //the picture went there (ShowQRView)
-    TextBoxChars chars(this->isRoomPage && &row == &this->rows[0] ? TextBoxChars::usual : lineTextChars);
+    TextBoxChars chars(this->isRoomPage && &row == &this->rows[0] ? TextBoxChars::usual - 1 : lineTextChars); //(147 itself counts as not asked for: MiscUI.cpp)
     this->AddControl(this->controlCount++, row, 0);
     ControlLoader loader(&row);
     loader.Load(UI::controlFolder, "EventTableRow", "EventTableRow", nullptr);
