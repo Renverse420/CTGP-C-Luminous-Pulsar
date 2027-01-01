@@ -11,11 +11,11 @@
 #include <MarioKartWii/UI/Ctrl/CtrlRace/CtrlRaceItemWindow.hpp>
 #include <MarioKartWii/Race/Raceinfo/Raceinfo.hpp>
 #include <MarioKartWii/Kart/KartManager.hpp>
-#include <Network/PacketExpansion.hpp>
-#include <Network/PulSELECT.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Gamemodes/KO/KORaceEndPage.hpp>
 #include <Gamemodes/KO/KOWinnerPage.hpp>
+#include <Network/PulSELECT.hpp>
+#include <Network/PacketExpansion.hpp> //the last of the headers: it leaves everything after it packed on single bytes
 
 
 namespace Pulsar {
@@ -176,16 +176,14 @@ static void SkipVRControlFill(Pages::VR& vr, u32 index, u32 playerId, u32 team, 
 
 static void PatchAidsBeforeSELECTStageMgrSetup(Pages::SELECTStageMgr& stageMgr) {
     const System* system = System::sInstance;
+    RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
+    const u8 hostAid = sub.hostAid;
+    const Network::PulSELECT* select = hostAid >= 12 || hostAid == sub.localAid ? &handler.toSendPacket : &handler.receivedPackets[hostAid];
 
     if(system->IsContext(PULSAR_MODE_KO)) {
         Mgr* mgr = system->koMgr;
-        RKNet::Controller* controller = RKNet::Controller::sInstance;
-        const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-        Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
-        const Network::PulSELECT* select;
-        const u8 hostAid = sub.hostAid;
-        if(hostAid == sub.localAid) select = &handler.toSendPacket;
-        else select = &handler.receivedPackets[hostAid];
         mgr->koPerRace = select->koPerRace;
         mgr->racesPerKO = select->racesPerKO;
         mgr->alwaysFinal = select->alwaysFinal;
