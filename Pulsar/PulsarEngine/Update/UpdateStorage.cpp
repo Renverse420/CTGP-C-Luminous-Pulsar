@@ -728,7 +728,7 @@ static Tracks::State* ReadTracksState(const char* name, EGG::Heap* heap, u32& bl
     if(Storage::Read(fd, start, sizeof(start)) == sizeof(start) && head.magic == Tracks::State::goodMagic && head.version == 1 && head.fileCount <= Tracks::maxFiles) {
         const u32 filesSize = head.fileCount * sizeof(Tracks::StoredFile);
         blockSize = sizeof(start) + filesSize;
-        state = static_cast<Tracks::State*>(heap != nullptr ? EGG::Heap::alloc(blockSize, 0x20, heap) : RKNetSOAlloc(0, blockSize));
+        state = static_cast<Tracks::State*>(heap != nullptr ? EGG::Heap::alloc(blockSize, -0x20, heap) : RKNetSOAlloc(0, blockSize)); //from the heap's end: what stays is at its start
         if(state != nullptr) {
             memcpy(state, start, sizeof(start));
             if((filesSize != 0 && Storage::Read(fd, state->files, filesSize) != static_cast<s32>(filesSize)) || !IsTracksHash(*state)) {
@@ -1037,7 +1037,10 @@ struct Starter {
         ReadRevision(packRevision, trackFingerprint);
         if(Storage::GetPackVersion() != 0 && Storage::GetPackVersion() < Tracks::firstBeta) packRevision = trackFingerprint = 0; //an older zip was unpacked over a newer pack: that file is left over
         trackRevision = packRevision;
-        EGG::Heap* heap = RKSystem::mInstance.EGGSystem;
+        //These lists (88 bytes a file, 24 for good) in the second memory: the system heap has just room for what the game takes from it next, GX's command buffer above all (512 KB in
+        //one piece). Until Beta 177 a track update of 968 to 1022 files kept the game from starting, with Beta 178's code already 519
+        EGG::Heap* heap = RKSystem::mInstance.EGGRootMEM2;
+        if(heap == nullptr) heap = RKSystem::mInstance.EGGSystem;
         Tracks::State* tracks = nullptr;
         if(Storage::IsPossible()) {
             u32 size;
