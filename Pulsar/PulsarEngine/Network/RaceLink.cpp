@@ -1,4 +1,6 @@
 #include <Network/RaceLink.hpp>
+#include <Network/HostSwitch.hpp>
+#include <Network/RoomTrailer.hpp>
 #include <MarioKartWii/Race/RaceData.hpp>
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
 #include <core/rvl/OS/OS.hpp>
@@ -14,7 +16,8 @@ section (RaceTrailer): its number, when it went out, and what this console measu
 patcher read a packet by the sizes in its header and pass over the rest.
 In: a packet that was overtaken by a newer one is dropped, and the numbers go to RacePacing.cpp, which decides who gets how many packets
 Changed for this pack: a thrown item or a hit counts for itself (TakeEvent), RacePacing.cpp hears of packets without the 12 bytes too (an older beta, a console
-that watches the race), and Retro Rewind's computer players in friend rooms are left out
+that watches the race), Retro Rewind's computer players in friend rooms are left out, and a friend room's packets say who hosts it when its host is gone
+(HostSwitch.hpp), in the trailer's free bits. Outside of races there are 12 bytes of another kind there (RoomTrailer.hpp)
 */
 
 namespace Pulsar {
@@ -211,10 +214,15 @@ bool Send(RKNet::Controller &controller, u32 aid, RaceTrailer &trailer) {
     RKNet::PacketHolder<void> &holder = *controller.fullSendPackets[aid];
     if (holder.packetSize + sizeof(RaceTrailer) <= holder.bufferSize) {
         trailer.magic = TRAILER_MAGIC;
+        trailer.flags |= HostSwitch::GetTrailerBits();
         memcpy(static_cast<u8 *>(holder.packet) + holder.packetSize, &trailer, sizeof(trailer));
         holder.packetSize += sizeof(trailer);
     }
     return controller.SendAidNextRACEPacket(aid);
+}
+
+u32 GetSilenceMs(u32 aid) {
+    return (OS::GetTick() - s_peers[aid].acceptTick) / (OS::GetTimerClock() / 1000);
 }
 
 static bool ReadTrailer(const RKNet::RACEPacketHeader &header, u32 size, RaceTrailer &trailer) {
@@ -223,7 +231,7 @@ static bool ReadTrailer(const RKNet::RACEPacketHeader &header, u32 size, RaceTra
     if (offset + sizeof(trailer) != size)
         return false;
     memcpy(&trailer, reinterpret_cast<const u8 *>(&header) + offset, sizeof(trailer));
-    return trailer.magic == TRAILER_MAGIC;
+    return trailer.magic == TRAILER_MAGIC || trailer.magic == ROOM_TRAILER_MAGIC;
 }
 
 static bool IsStale(const Peer &peer, bool hasTrailer, u16 sequence, u32 selectId, u32 timer, u32 now) {
@@ -239,7 +247,11 @@ static bool AcceptPacket(const RKNet::RACEPacketHeader &header, u32 size, u32 ai
     if (aid >= 12)
         return true;
     RaceTrailer trailer;
-    const bool hasTrailer = ReadTrailer(header, size, trailer);
+    bool hasTrailer = ReadTrailer(header, size, trailer);
+    if (hasTrailer && trailer.magic == ROOM_TRAILER_MAGIC) {
+        RoomTrailer::Read(aid, reinterpret_cast<const RoomTrailerData &>(trailer));
+        hasTrailer = false;  // for the race's own numbers it is a packet without one
+    }
     u32 selectId = 0;
     u32 timer = 0;
     u32 slowness = 0;
@@ -263,6 +275,7 @@ static bool AcceptPacket(const RKNet::RACEPacketHeader &header, u32 size, u32 ai
     if (hasTrailer) {
         peer.sequence = trailer.sequence;
         OnRaceTrailer(aid, trailer);
+        HostSwitch::OnTrailerBits(aid, trailer.flags & ~TRAILER_HAS_ECHO);
     } else {
         OnPlainRacePacket(aid, slowness);
     }

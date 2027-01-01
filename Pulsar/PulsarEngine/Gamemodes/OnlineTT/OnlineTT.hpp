@@ -2,6 +2,10 @@
 #define _PULSAR_OTT_
 #include <kamek.hpp>
 
+namespace Pages {
+class SELECTStageMgr;
+}
+
 namespace Pulsar {
 namespace OTT {
 
@@ -34,6 +38,7 @@ bool IsComboOffered();
 //The drift page's click, one or two players on this console: if it was the last page after the vote, the new combos go out to the others. False: it's the
 //usual one before the track select
 bool OnComboPicked();
+void BeforeVotePageUpdate(Pages::SELECTStageMgr* page); //every frame: the page's own update, and where the combos after the vote are
 //void AddGhostToVS();
 
 }//namespace OTT

@@ -1,0 +1,208 @@
+#include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/JoinCode.hpp>
+#include <DirectJoin/LastRoom.hpp>
+#include <DirectJoin/Net/IOSSocket.hpp>
+#include <PulsarSystem.hpp>
+#include <Settings/Settings.hpp>
+#include <Network/RoomKey.hpp>
+#include <MarioKartWii/RKNet/RKNetController.hpp>
+#include <MarioKartWii/RKNet/SELECT.hpp>
+#include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
+#include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
+#include <MarioKartWii/UI/Section/SectionMgr.hpp>
+#include <core/rvl/DWC/DWCMatch.hpp>
+#include <core/rvl/OS/OS.hpp>
+#include <include/c_string.h>
+#include <MarioKartWii/RKNet/USER.hpp>
+
+/*
+A friend room of Direct Connection as the room server follows it (DirectJoin.hpp's LivePacket, DirectJoinServer/djrooms.py, which has the rules). A room code
+stands for the address of the one who opened the room. When that one is gone and another console hosts it (Network/HostSwitch.cpp), the server still leads
+there: by the code, and by the room's number, which those who were in it know. The room's host tells it every 3 seconds that it is the host; the first host as
+well as any later one, so nothing has to be handed over when it vanishes.
+A room server without djrooms.py passes over all of this: the host then goes on with the older REGISTER (DirectTransport.cpp), and only the first host's code works
+*/
+
+namespace Pulsar {
+namespace DirectJoin {
+
+static const u32 LIVE_MS = 3000;  // a host's ROOM
+static const u32 LIVE_RETRY_MS = 2000;  // until the server takes it for the host
+static const u32 LIVE_KNOWN_MS = 15000;  // after its last answer the older REGISTER goes out again
+static const u32 FIND_MS = 2000;
+
+static u32 NowMs() {
+    const u32 now = static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime()));
+    return now != 0 ? now : 1;
+}
+
+u32 Mgr::GetRoomNumber() const {
+    const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    if (mc != nullptr && mc->groupId != 0) return mc->groupId;
+    return hostGroupId;
+}
+
+bool Mgr::IsLiveKnown() const { return liveAnswerMs != 0 && NowMs() - liveAnswerMs < LIVE_KNOWN_MS; }
+
+static void CopyMiiName(wchar_t* dest, const wchar_t* name) {
+    for (u32 i = 0; i < 10 && name[i] != 0; ++i) dest[i] = name[i];
+}
+
+static void FillLiveInfo(LiveInfo& info, const RKNet::Controller& controller) {
+    const RKNet::ControllerSub& sub = controller.subs[controller.currentSub];
+    memset(&info, 0, sizeof(info));
+    info.consoles = static_cast<u8>(sub.connectionCount);
+    info.players = static_cast<u8>(sub.playerCount);
+    if (Raceinfo::sInstance != nullptr) info.place = LiveInfo::PLACE_RACE;
+    else if (RKNet::SELECTHandler::sInstance != nullptr) info.place = LiveInfo::PLACE_VOTE;
+    const SectionMgr* sectionMgr = SectionMgr::sInstance;
+    if (info.place != LiveInfo::PLACE_LOBBY && sectionMgr != nullptr && sectionMgr->sectionParams != nullptr) {
+        info.race = static_cast<u8>(sectionMgr->sectionParams->onlineParams.currentRaceNumber + 1);
+        const u8 races = System::sInstance->netMgr.racesPerGP;
+        info.races = races < 100 ? static_cast<u8>(races + 1) : 0;  // a knockout's is 0xFE: until one is left
+    }
+    info.mode = Settings::Mgr::Get().GetHostLiveMode();
+    info.flags = LiveInfo::FLAG_HIDDEN;  // no list shows it before there is one the host can answer from (planned for Beta 180)
+    const RKNet::USERHandler* user = RKNet::USERHandler::sInstance;
+    if (user != nullptr && user->isInitialized) {
+        CopyMiiName(info.names[0], user->toSendPacket.rflPacket.rawMiis[0].miiName);
+        if (sub.localPlayerCount > 1) CopyMiiName(info.names[1], user->toSendPacket.rflPacket.rawMiis[1].miiName);
+    }
+    const RKSYS::Mgr* save = RKSYS::Mgr::sInstance;
+    if (save != nullptr && save->curLicenseId >= 0 && save->curLicenseId < 4) info.vr = save->licenses[save->curLicenseId].vr.points;
+}
+
+void Mgr::SendLive(u8 type, u32 kickedIp) {
+    const s32 fd = GetGameSocket() != nullptr ? static_cast<s32>(GetGameSocket()->socket) : -1;
+    const u32 serverIp = traversalIp;
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if (fd < 0 || serverIp == 0 || controller == nullptr) return;
+    struct {
+        LivePacket head;
+        LiveInfo info;
+    } message;
+    LivePacket& head = message.head;
+    memset(&head, 0, sizeof(head));
+    head.magic = LIVE_MAGIC;
+    head.version = LIVE_VERSION;
+    head.type = type;
+    head.roomKey = Network::HARD_CODED_ROOM_KEY;  // as the REGISTER and LOOKUP of its code; whether the tracks are the same is between the players
+    head.pid = GetSavedProfileId();
+    head.token = ServerToken();
+    head.room = type == LivePacket::FIND ? findRoom : type == LivePacket::LEFT ? liveRoom : GetRoomNumber();
+    head.ip = type == LivePacket::KICKED ? kickedIp : discoveredIp;  // for a server on our own network (as TraversalPacket's)
+    head.port = localPort;
+    head.lanPort = localPort;
+    head.lanIp = lanIp;
+    if (type != LivePacket::FIND) {
+        head.codeHi = static_cast<u32>(joinCode >> 32);
+        head.codeLo = static_cast<u32>(joinCode);
+    }
+    if (head.room == 0) return;
+    u32 size = sizeof(LivePacket);
+    if (type == LivePacket::ROOM) {
+        FillLiveInfo(message.info, *controller);
+        size = sizeof(message);
+    }
+    Net::SendToRaw(fd, serverIp, traversalPort, &message, size);
+}
+
+// Network thread, every pass: the room's host
+void Mgr::LiveTick() {
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if (mode != MODE_HOST || stage != STAGE_IN_ROOM || traversalIp == 0 || controller == nullptr || controller->roomType != RKNet::ROOMTYPE_FROOM_HOST) return;
+    const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
+    if (sub.localAid >= 12 || (sub.availableAids >> sub.localAid & 1) == 0) return;
+    const u32 now = NowMs();
+    if (sub.connectionCount == liveConsoles && liveNextMs != 0 && static_cast<s32>(now - liveNextMs) < 0) return;
+    liveConsoles = sub.connectionCount;  // somebody came or left: said at once. Whether a host is alone decides who has the room (djrooms.py)
+    liveRoom = GetRoomNumber();
+    liveNextMs = now + (traversalRegistered ? LIVE_MS : LIVE_RETRY_MS);
+    SendLive(LivePacket::ROOM);
+}
+
+// Menu thread, a player who looks for the room they were in: until its host answers
+void Mgr::FindTick() {
+    if (mode != MODE_GUEST || stage != STAGE_HELLO || hostSeen || traversalIp == 0 || findRoom == 0) return;
+    const u32 now = NowMs();
+    if (liveNextMs != 0 && static_cast<s32>(now - liveNextMs) < 0) return;
+    liveNextMs = now + FIND_MS;
+    SendLive(LivePacket::FIND);
+}
+
+// The room with this number, wherever its host is now
+void Mgr::SetJoinRoom(u32 number) {
+    findRoom = number;
+    joinCode = 0;
+    hostIp = 0;
+    codeIp = 0;
+    helloSent = false;
+    hostFlags = 0;
+    lateJoin = false;
+    liveNextMs = 0;
+    liveFind = LIVE_FIND_ASKED;
+    if (stage == STAGE_HELLO) stageFrames = 0;
+}
+
+void Mgr::OnLivePacket(u32 srcIp, u16 srcPort, const LivePacket& packet) {
+    if (traversalIp == 0 || srcIp != traversalIp || srcPort != traversalPort) return;  // only our server
+    if (packet.version != LIVE_VERSION || packet.roomKey != Network::HARD_CODED_ROOM_KEY || packet.token != ServerToken()) return;
+    const u32 now = NowMs();
+    traversalAnswerMs = now;
+    const bool isOurRoom = mode == MODE_HOST && stage == STAGE_IN_ROOM && packet.room == GetRoomNumber();
+    const bool isSought = mode == MODE_GUEST && stage == STAGE_HELLO && findRoom != 0 && packet.room == findRoom;
+    switch (packet.type) {
+        case LivePacket::MINE: {
+            if (!isOurRoom) return;
+            if (liveAnswerMs == 0 || liveIsOthers) OS::Report("DJ: room server: this console hosts the room there\n");
+            liveAnswerMs = now;
+            liveIsOthers = false;
+            traversalRegistered = true;
+            traversalTaken = false;
+            const u64 code = static_cast<u64>(packet.codeHi) << 32 | packet.codeLo;
+            if (code != 0) {
+                if (code != joinCode) OS::Report("DJ: room server: the room has another code now\n");
+                joinCode = code;
+            } else {  // the room's first host has another room with that code by now: one of our own
+                joinCode = EncodeJoinCode(packet.ip, liveVariant++ & 7);
+                liveNextMs = now;
+            }
+            break;
+        }
+        case LivePacket::OTHERS:
+            if (!isOurRoom) return;
+            if (!liveIsOthers) OS::Report("DJ: room server: another console hosts this room (%s)\n", (packet.flags & LivePacket::OTHERS_THERE) != 0 ? "it is there" : "or did");
+            liveAnswerMs = now;
+            liveIsOthers = (packet.flags & LivePacket::OTHERS_THERE) != 0;
+            traversalRegistered = false;
+            traversalTaken = true;
+            break;
+        case LivePacket::COMING:
+            if (!isOurRoom) return;
+            OS::Report("DJ: room server: somebody wants to come back, punching\n");
+            PunchTo(packet.ip, packet.port);
+            PunchTo(packet.lanIp, packet.lanPort);
+            break;
+        case LivePacket::THERE:
+            if (!isSought) return;
+            if (liveFind != LIVE_FIND_THERE) OS::Report("DJ: room server: the room's host is there\n");
+            liveFind = LIVE_FIND_THERE;
+            if (packet.lanIp != 0) {
+                hostLanPort = packet.lanPort;
+                hostPort = packet.lanPort;
+                hostLanIp = packet.lanIp;
+            }
+            traversalHostPort = packet.port;
+            traversalHostIp = packet.ip;  // last: Update reads the pair from the menu thread
+            break;
+        case LivePacket::NOWHERE:
+            if (!isSought) return;
+            liveFind = (packet.flags & LivePacket::NOWHERE_WAIT) != 0 ? LIVE_FIND_WAIT : LIVE_FIND_NOWHERE;
+            break;
+        default:
+            break;
+    }
+}
+
+}  // namespace DirectJoin
+}  // namespace Pulsar

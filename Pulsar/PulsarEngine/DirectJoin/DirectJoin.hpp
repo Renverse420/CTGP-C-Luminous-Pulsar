@@ -108,7 +108,8 @@ enum FailReason {
     FAIL_HOST_ROOM_CLOSED,  // host answered, but never opened its room
     FAIL_NO_SERVER,  // worldwide: the room server didn't answer
     FAIL_SERVER_NOT_FOUND,  // worldwide: no room server, or its name couldn't be looked up
-    FAIL_OTHER_TRACKS  // the room's host has other tracks than we do (Tracks/TrackUpdate.hpp)
+    FAIL_OTHER_TRACKS,  // the room's host has other tracks than we do (Tracks/TrackUpdate.hpp)
+    FAIL_ROOM_GONE  // the room we were in: nobody is in it any more (LiveRoom.cpp)
 };
 
 // The host binds a fixed, code-predictable game port (via the DWCi_GT2Startup rand hook)
@@ -151,13 +152,18 @@ static const u16 CONTROL_FLAG_IN_GP = 8;  // HELLO_ACK: the room's races have st
 static const u16 CONTROL_FLAG_JOINABLE = 16;  // HELLO_ACK, with IN_GP: a race is under way, and a newcomer gets in now, to watch it. The group id comes with this alone
 static const u16 CONTROL_FLAG_NO_LATE_JOIN = 32;  // HELLO_ACK, with IN_GP: these races can't be joined halfway (a worldwide start's; Beta 109: teams, battles, KO, Online TT)
 static const u16 CONTROL_FLAG_OTHER_TRACKS = 128;  // HELLO_ACK: the guest's track list isn't the host's. Its room key isn't either: only a game that looks for this sees it
+static const u16 CONTROL_FLAG_HOMES = 256;  // HELLO_ACK: the sender answers a console of its own home at its home-network address, whatever that one says of itself (since Beta 178)
+static const u16 CONTROL_FLAG_ANY_HOST = 512;  // HELLO: the sender can come into a room whose host isn't console 0 (since Beta 178)
+static const u16 CONTROL_FLAGS_HELLO = CONTROL_FLAG_LATEJOIN | CONTROL_FLAG_ANY_HOST;  // what this build says of itself
 static const u16 CONTROL_FLAGS_ROOM_PHASE = CONTROL_FLAG_IN_GP | CONTROL_FLAG_JOINABLE | CONTROL_FLAG_NO_LATE_JOIN;
 
 // DirectTransport.cpp: true for one that came from a connected player, which is none of the game's packets (Network/PacketExpansion.cpp)
 bool IsControlPacket(const void* data, u32 size);
+bool IsPublicAddress(u32 ip);  // and not one of a home network's (or of a provider's own, 100.64.0.0/10)
 
 static const u32 HELLO_INTERVAL_FRAMES = 20;  // ~3/s
 static const u32 HELLO_TIMEOUT_FRAMES = 20 * 60;  // ~20s -> FAIL_HOST_UNREACHABLE
+static const u32 HOST_SILENT_MS = 8000;  // a host that is there answers 3 times a second
 static const u32 HELLO_ROOM_TIMEOUT_FRAMES = 120 * 60;  // host answered but hasn't opened its room yet
 static const u32 HELLO_GP_TIMEOUT_FRAMES = 45 * 60 * 60;  // host answered, its room is racing (late join): until a race can be joined, or the races end
 
@@ -195,6 +201,63 @@ static const u16 TRAVERSAL_DEFAULT_PORT = 47800;
 static const u32 TRAVERSAL_KEEPALIVE_MS = 10000;  // host: REGISTER once the server knows the room, or says it is somebody else's
 static const u32 TRAVERSAL_RETRY_MS = 2000;  // host: REGISTER until it does; guest: LOOKUP until the host answers
 static const u32 TRAVERSAL_SILENT_MS = 25000;  // host: no answer to 2 keep-alives in a row means the server is gone
+
+// The room server's datagram about friend rooms that go on without their first host (LiveRoom.cpp; DirectJoinServer/djrooms.py has the same layout, the types'
+// meaning and the rules). As long as the worldwide one below: they are told apart by their first word
+struct LivePacket {
+    enum Type {
+        ROOM = 1,  // host -> server, with a LiveInfo behind it: I host this room
+        MINE = 2,  // server -> host: noted, and the code that leads to it
+        OTHERS = 3,  // server -> host: another console hosts it
+        FIND = 4,  // player -> server: where is its host?
+        THERE = 5,  // server -> player
+        NOWHERE = 6,  // server -> player: no such room, or nobody hosts it
+        COMING = 7,  // server -> host: this player wants in
+        LEFT = 8,  // host -> server: I'm leaving it
+        KICKED = 17  // host -> server: I've put out the player at this address: they can't take the room from me
+    };
+    enum Flags {
+        OTHERS_THERE = 1,  // OTHERS: and that one has been heard from since the receiver first said it hosts the room
+        NOWHERE_WAIT = 1  // NOWHERE: its host is gone just now, another may come
+    };
+    u32 magic;  // 'PULR'
+    u8 version;
+    u8 type;
+    u16 flags;
+    u32 roomKey;
+    u32 pid;
+    u32 token;  // Mgr::ServerToken; the answers repeat it
+    u32 room;  // the room's number: DWC's group id
+    u32 ip;
+    u16 port;
+    u16 lanPort;
+    u32 lanIp;
+    u32 codeHi;
+    u32 codeLo;
+    u32 serial;
+};
+size_assert(LivePacket, 0x30);
+
+struct LiveInfo {
+    enum Place { PLACE_LOBBY, PLACE_VOTE, PLACE_RACE };
+    enum Flags { FLAG_HIDDEN = 1, FLAG_OPEN = 2 };
+    u8 consoles;
+    u8 players;
+    u8 place;
+    u8 race;
+    u8 races;
+    u8 mode;
+    u8 flags;
+    u8 zero;
+    u32 vr;
+    wchar_t names[2][10];
+    u8 zero2[12];
+};
+size_assert(LiveInfo, 0x40);
+
+static const u32 LIVE_MAGIC = 0x50554C52;  // 'PULR'
+static const u8 LIVE_VERSION = 1;
+enum LiveFind { LIVE_FIND_ASKED, LIVE_FIND_THERE, LIVE_FIND_WAIT, LIVE_FIND_NOWHERE };  // what the server said last to a FIND
 
 // The room server's datagram for worldwide rooms (DirectJoinServer/djserver.py has the same layout, and how it picks). 48 bytes: neither
 // ControlPacket's size nor TraversalPacket's
@@ -326,8 +389,18 @@ class Mgr {
     void SendTraversal(u8 type);  // to the server, from the game socket, about joinCode
     void OnTraversalPacket(u32 srcIp, u16 srcPort, const TraversalPacket& packet);
     void TraversalHostTick();  // host: (re)register the code; menu, room and race frames
+    void TakeOverRoom();  // network thread: the room's host is gone, and this guest is the host from now on (Network/HostSwitch.cpp)
     void TraversalGuestTick();  // guest: look the code up until the host answers; menu frames
     void PunchTo(u32 ip, u16 port);  // a datagram that opens our router for that endpoint
+
+    // LiveRoom.cpp: the room server's part in a friend room that goes on without its first host
+    u32 GetRoomNumber() const;
+    bool IsLiveKnown() const;  // host: the server knows such rooms, and answered lately
+    void SetJoinRoom(u32 number);  // guest, instead of SetJoinTarget: the room we were in
+    void SendLive(u8 type, u32 kickedIp = 0);
+    void LiveTick();  // host, network thread
+    void FindTick();  // guest, menu thread
+    void OnLivePacket(u32 srcIp, u16 srcPort, const LivePacket& packet);
 
     // DirectWorldwide.cpp (not in the pack this comes from). Everything but the first two runs on the network thread
     void WorldwideUpdate();  // menu thread, from Update: the stages before the game's search starts
@@ -339,6 +412,7 @@ class Mgr {
     void OnWorldwideHello(u32 srcIp, u16 srcPort, const ControlPacket& packet);
     void OnWorldwideHelloAck(u32 srcIp, u16 srcPort, const ControlPacket& packet);
     void DropWorldwidePeer(const char* why, u32 avoidMs);
+    // (these three since Beta 178 between two guests of a friend room as well)
     void WorldwideRoute(DWC::MatchControl& mc) const;  // where to connect to whoever answered our reservation
     bool WorldwideTellAddress(const DWC::MatchControl& mc, u32& ip, u16& port) const;  // what TELL_ADDR tells it, if not our public address
     void WorldwideHomeAddress(u32& ip, u16& port) const;  // a match command's destination, for a console in our own home
@@ -371,6 +445,7 @@ class Mgr {
     u32 hostLanIp;  // from the LAN beacon, 0 if none seen
     u16 hostLanPort;  // the beacon's game port; hostPort is the public one
     bool hostSeen;  // a HELLO_ACK arrived, even if the room wasn't open yet
+    u32 hostAnswerMs;  // the last one
     bool helloSent;  // a HELLO went out for the code typed: no answer can be the host's before
     u32 codeIp;  // the address the typed code stands for (hostIp is that too, until the host answers from another one)
     u32 hostPid;  // from HELLO_ACK
@@ -413,6 +488,18 @@ class Mgr {
     volatile bool lateJoin;  // this join goes into a race under way: watch it, play from the next
     u8 pad_lateJoin;
 
+    // a friend room that goes on without its first host (LiveRoom.cpp), all reset by Reset()
+    u32 findRoom;  // guest: the number of the room to look for, 0: it goes by a code
+    volatile u32 liveAnswerMs;  // host: the server's last answer to a ROOM, 0: none yet
+    volatile u32 liveNextMs;
+    u32 liveConsoles;  // host: how many the last ROOM said
+    u32 liveRoom;  // and about which room: DWC has forgotten it by the time a host that leaves says so
+    u32 liveVariant;
+    volatile u8 liveFind;  // guest: LiveFind
+    volatile bool liveIsOthers;  // host: the room went on without this console, and another one hosts it
+    volatile bool needsBeacon;  // this console took the room over: its home network has to hear of it (menu thread, in the lobby)
+    u8 pad_live;
+
     // worldwide rooms (DirectWorldwide.cpp), all reset by Reset(). The first block is written on the network thread and read on the menu
     // thread; the rest belongs to the network thread
     volatile u32 wwSelfIp;  // where the room server sees us, 0 until it answers: our public address for the room's list
@@ -449,6 +536,9 @@ void RepeatTellAddress();
 
 // DirectMatch.cpp: ends a join whose host vanished right after it connected to us. Called on every pass of the network loop
 void CloseHalfwayJoin();
+
+// DirectMatch.cpp: opens our router for the players that only the host connects us with. Called on every pass of the network loop
+void KnockAtRelayed();
 
 // DirectMatch.cpp: DWC_RequestSuspendMatchAsync, also for a Direct Join guest that is busy connecting to another guest (LateJoin.cpp calls it too)
 BOOL RequestSuspendMatchWhileBusy(BOOL suspend);

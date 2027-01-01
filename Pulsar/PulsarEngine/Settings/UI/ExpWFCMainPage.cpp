@@ -1,10 +1,13 @@
+#include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <MarioKartWii/UI/Page/Other/GlobeSearch.hpp>
+#include <MarioKartWii/UI/Page/Other/YesNo.hpp>
 #include <MarioKartWii/RKSYS/RKSYSMgr.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <UI/UI.hpp>
 #include <PulsarSystem.hpp>
 #include <Network/OnlineMode.hpp>
 #include <DirectJoin/DirectJoinUI.hpp>
+#include <DirectJoin/LastRoom.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -29,11 +32,71 @@ void ExpWFCMain::OnInit() {
     // this->manipulatorManager.SetGlobalHandler(START_PRESS, this->onStartPress, false, false);
 }
 
+static const u32 noChoice = 0xFFFFFFFF;
+
 //In Direct Join this menu is of no use (its worldwides start from Direct Join's own first question, DirectJoin/DirectWorldwide.cpp): the
 //game only comes here with B on the mode page after it, or when a worldwide room has ended, and it goes back to that first question
 void ExpWFCMain::OnActivate() {
     WFCMainMenu::OnActivate();
-    if(Network::IsDirectJoinPicked()) DirectJoin::LeaveToFirstQuestion();
+    this->backRoom = 0;
+    this->backChoice = noChoice;
+    this->isBackAsked = Network::IsDirectJoinPicked(); //it asks on its own screens
+    const u32 next = DirectJoin::LastRoom::TakeGoBackNext(); //asked already, in the lobby of the room that went on without this console
+    if(this->isBackAsked) DirectJoin::LeaveToFirstQuestion();
+    else {
+        DirectJoin::LastRoom::GoBack(0);
+        this->backRoom = next;
+    }
+}
+
+//Once the menu is there: "Go back to the room you were in?" (DirectJoin/LastRoom.hpp), the texts Direct Join's screens have
+void ExpWFCMain::AfterControlUpdate() {
+    WFCMainMenu::AfterControlUpdate();
+    if(this->isBackAsked || this->currentState != STATE_ACTIVE || this->updateState || !ExpSection::IsTopLayer(*this)) return;
+    this->isBackAsked = true;
+    if(this->backRoom != 0) {
+        this->GoBackToRoom();
+        return;
+    }
+    this->backRoom = DirectJoin::LastRoom::Get(DirectJoin::LastRoom::MODE_RETRO_WFC);
+    const Section* section = SectionMgr::sInstance->curSection;
+    Pages::YesNoPopUp* box = section->Get<Pages::YesNoPopUp>();
+    if(this->backRoom == 0 || box == nullptr || section->Get<Pages::FriendRoomWaiting>() == nullptr) return;
+    static wchar_t question[] = L"Go back to the room\nyou were in?";
+    static wchar_t yes[] = L"Yes";
+    static wchar_t no[] = L"No";
+    box->Reset();
+    Text::Info info;
+    info.strings[0] = question;
+    box->SetMessageBoxMsg(BMG_TEXT, &info);
+    info.strings[0] = yes;
+    box->PrepareButton(0, BMG_TEXT, &info, 0, this->onBackChoice);
+    info.strings[0] = no;
+    box->PrepareButton(1, BMG_TEXT, &info, 0, this->onBackChoice);
+    box->initialButtonIdx = 0;
+    this->AddPageLayer(PAGE_VOTERANDOM_MESSAGE_BOX, 0);
+}
+
+void ExpWFCMain::OnBackChoice(u32 choice, PushButton& button) { this->backChoice = choice; }
+
+//Back to the room as from the friend list, but by the room's number (LastRoom::GoBack), so no friend needs to be in it
+void ExpWFCMain::GoBackToRoom() {
+    Pages::FriendRoomWaiting* waiting = SectionMgr::sInstance->curSection->Get<Pages::FriendRoomWaiting>();
+    if(waiting == nullptr) return;
+    waiting->roleState = 1;
+    waiting->friendIdx = 0;
+    DirectJoin::LastRoom::GoBack(this->backRoom);
+    this->nextPageId = PAGE_FRIEND_ROOM_WAITING;
+    this->EndStateAnimated(0, 0.0f);
+}
+
+//the box has closed
+void ExpWFCMain::OnResume() {
+    WFCMainMenu::OnResume();
+    const u32 choice = this->backChoice;
+    this->backChoice = noChoice;
+    if(choice == 1) DirectJoin::LastRoom::Forget();
+    if(choice == 0) this->GoBackToRoom();
 }
 
 void ExpWFCMain::OnSettingsButtonClick(PushButton& pushButton, u32 r5) {

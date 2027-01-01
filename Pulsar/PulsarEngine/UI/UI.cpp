@@ -1,4 +1,5 @@
 #include <MarioKartWii/UI/Page/RaceHUD/RaceHUD.hpp>
+#include <UI/RoomMessages.hpp>
 #include <UI/UI.hpp>
 #include <IO/StartFiles.hpp>
 #include <PulsarSystem.hpp>
@@ -283,6 +284,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case PAGE_VR:
             page = new ExpVR;
+            break;
+        case PAGE_SELECT_STAGE_MGR:
+            page = new ExpSELECTStageMgr;
             break;
         case PAGE_CHARACTER_SELECT:
             page = new ExpCharacterSelect;

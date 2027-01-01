@@ -11,7 +11,9 @@
 #include <UI/UI.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/DirectJoinUI.hpp>
 #include <DirectJoin/JoinCode.hpp>
+#include <Network/HostSwitch.hpp>
 #include <MarioKartWii/UI/Layout/ControlLoader.hpp>
 #include <MarioKartWii/UI/Text/Text.hpp>
 #include <include/c_wchar.h>
@@ -64,7 +66,7 @@ ExpFroom::ExpFroom() : areControlsHidden(false), modeBubbleBmg(0), modeBubbleFra
 
 void ExpFroom::OnInit() {
 
-    this->InitControlGroup(11); //5 usually + settings, teams and kick buttons + the mode bubble + the room code + the room server bubble
+    this->InitControlGroup(13); //5 usually + settings, teams and kick buttons + the mode bubble + the room code + the room server bubble + who is gone (2)
     FriendRoom::OnInit();
     this->startButton.SetOnClickHandler(this->onCloseClickHandler, 0); //Close: the host settings, not the mode list
 
@@ -98,6 +100,11 @@ void ExpFroom::OnInit() {
     this->AddControl(10, this->serverBubble, 0);
     ModeBubble::Load(this->serverBubble);
     this->serverBubbleBmg = 0;
+
+    for(u32 i = 0; i < RoomMessages::Bubbles::count; ++i) {
+        this->AddControl(11 + i, this->messagePills[i], 0);
+        RoomMessages::Bubbles::Load(this->messagePills[i], UI::controlFolder, "PULModeBubble");
+    }
 }
 
 void ExpFroom::OnResume() {
@@ -119,6 +126,8 @@ void ExpFroom::OnActivate() {
     hostGameMode = unknownHostGameMode; //a guest learns it from this room's host
     this->isModeBubblePlaced = false;
     this->isRoomCodeSet = false; //a new room can have a new code
+    this->messageBubbles.Init(&this->messagePills[0], &this->messagePills[1], RoomMessages::Bubbles::LOOK_MENU, 0.0f, 84.0f, 0.5f, 560.0f); //under the Mii heads
+    RoomMessages::OnRaceShown(); //a Grand Prix's last race: only the first lobby after it says it again
     this->startCheck = START_CHECK_NONE;
     ExpWFCModeSel::ClearModeContexts();
     System::sInstance->netMgr.region = 0x29A;
@@ -254,7 +263,9 @@ static u32 GetServerBubbleBmg(DirectJoin::TraversalStatus status) {
 }
 
 void ExpFroom::AfterControlUpdate() {
+    Network::HostSwitch::UpdateLobby(*this);
     FriendRoom::AfterControlUpdate();
+    if(this->startCheck == START_CHECK_NONE && !this->areControlsHidden) DirectJoin::UpdateLobbyQuestion(*this);
 
     //a Direct Join room has no friend roster to add to
     if(DirectJoin::Mgr::IsActive()) {
@@ -337,13 +348,15 @@ void ExpFroom::AfterControlUpdate() {
     this->UpdateModeBubble(hidden || gameMode == unknownHostGameMode ? 0 : ModeBubble::GetBmg(gameMode));
     this->UpdateServerBubble(hidden || !DirectJoin::Mgr::IsActive() ? 0 : GetServerBubbleBmg(DirectJoin::GetTraversalStatus()));
     this->UpdateRoomCode(hidden);
+    this->messageBubbles.Update(hidden);
 }
 
 //Only on the Direct Join host's screen, from when its code exists (the room is made after that, so always in the room), as long as the
 //room's controls show (not under the settings, teams and kick pages)
 void ExpFroom::UpdateRoomCode(bool hidden) {
     const DirectJoin::Mgr& mgr = DirectJoin::Mgr::sInstance;
-    const bool hasCode = DirectJoin::Mgr::IsHost() && (mgr.stage == DirectJoin::STAGE_HOST_READY || mgr.stage == DirectJoin::STAGE_IN_ROOM);
+    //(one who took the room over has it from the room server a moment later)
+    const bool hasCode = DirectJoin::Mgr::IsHost() && mgr.joinCode != 0 && (mgr.stage == DirectJoin::STAGE_HOST_READY || mgr.stage == DirectJoin::STAGE_IN_ROOM);
     this->roomCode.isHidden = hidden || !hasCode;
     if(!hasCode) {
         this->isRoomCodeSet = false;

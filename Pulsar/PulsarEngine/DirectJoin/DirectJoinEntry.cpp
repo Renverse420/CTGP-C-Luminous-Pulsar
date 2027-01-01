@@ -28,11 +28,14 @@
 
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/DirectJoinUI.hpp>
+#include <DirectJoin/LastRoom.hpp>
 #include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/Net/Broadcast.hpp>
 #include <Network/OnlineMode.hpp>
+#include <Network/RoomKey.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/UI/Page/Other/WFCConnect.hpp>
+#include <MarioKartWii/UI/Page/Other/WFCMenu.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/Input/InputManager.hpp>
@@ -114,7 +117,9 @@ static bool TryUpgradeOfflineProfile() {
         // (the check above fails on what it writes: DWC's own checksum is over the bytes the other way round), so a console that left
         // a room came back as somebody else, and its points from before the late join (DirectJoin/LateJoin.cpp) were not found
         static u32 madeUpIds[4];
-        if (madeUpIds[id] == 0) madeUpIds[id] = 0x60000000 | (static_cast<u32>(OS::GetTime()) & 0x0FFFFFFF);
+        // The one from before the game was started again, if it went out of a room a moment ago (2026-12-31): the room knows its points by it
+        const u32 last = LastRoom::GetOwnPid();
+        if (madeUpIds[id] == 0) madeUpIds[id] = last >> 28 == 6 ? last : 0x60000000 | (static_cast<u32>(OS::GetTime()) & 0x0FFFFFFF);
         userData->gsProfileId = madeUpIds[id];
         userData->crc32 = ComputeCRC32(reinterpret_cast<const u8*>(userData), 0x3C);
         return true; 
@@ -191,9 +196,15 @@ static PageId WFCConnectGetNextPage(const Pages::WFCConnect* page) {
 // leaving roomType at NONE and the page waiting forever. Detect that and retry.
 static void FriendRoomWaitingAfterControlUpdate(Pages::FriendRoomWaiting* page) {
     if (Mgr::IsHost()) {
+        if (Mgr::sInstance.needsBeacon) {  // the room's first host opened it before its room (Mgr::Update)
+            Mgr::sInstance.needsBeacon = false;
+            Net::BroadcastBeaconOpen(Mgr::sInstance.localPort, Mgr::GetSavedProfileId(), Network::HARD_CODED_ROOM_KEY);
+        }
         Net::BroadcastBeaconTick();
         Mgr::sInstance.TraversalHostTick();  // the room server's registration, a keep-alive by now
     }
+    LastRoom::Save();
+    LastRoom::UpdateWaitingPage(*page);
 
     // If the room disbanded or the page exited, completely clear DJ session
     if (Mgr::IsActive() && Mgr::sInstance.enteredRoom) {
@@ -270,9 +281,28 @@ static PageId FriendRoomWaitingGetNextPage(const Pages::FriendRoomWaiting* page)
         ReturnToRoleChoice(*page);
         return PAGE_NONE;  // the room's page just closes: the section change is on its way
     }
+    // Retro WFC: back to the room that goes on without this console (DirectJoinUI.cpp's UpdateLobbyQuestion). Or the room was lost with an error, which a player who came in
+    // right before its host left gets: that menu asks whether to go back there
+    const bool isBack = LastRoom::IsGoingBackNext() || (!Mgr::IsActive() && LastRoom::Get(LastRoom::MODE_RETRO_WFC) != 0);
+    if (isBack && (next == PAGE_WFC_FRIENDS_MENU || next == PAGE_FRIEND_LIST) && SectionMgr::sInstance->curSection->Get<Pages::WFCMainMenu>() != nullptr) return PAGE_WFC_MAIN;
     return next;
 }
 // vtable slot 808b8e08: see InstallPageHooks below
+
+// Out of the lobby through its Back button, on Retro WFC too: there is no question about going back to that room later. The game leaves it right after this
+static void LeaveRoomByButton(RKNet::Controller* controller) {
+    LastRoom::Leave();
+    controller->ResetRH1andROOM();
+}
+kmCall(0x805dde04, LeaveRoomByButton);  // Pages::FriendRoomWaiting::OnResume
+
+// The lobby's own "Go back to the room you were in?" (DirectJoinUI.cpp's UpdateLobbyQuestion): as leaving, but the connect screen looks for that room at once
+void LeaveToGoBack(u32 room) {
+    const Pages::FriendRoomWaiting* waiting = SectionMgr::sInstance->curSection->Get<Pages::FriendRoomWaiting>();
+    if (waiting == nullptr) return;
+    ReturnToRoleChoice(*waiting);
+    GoBackNext(room);
+}
 
 // Not in the pack this comes from. A dropped connection (a host or a guest that went away, or idling too long) shows the
 // disconnection screen (SECTION_WIFI_DISCONNECT_ERROR, or ..._GENERAL after the idle timeout), whose OnActivate has already ended the

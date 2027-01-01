@@ -81,10 +81,39 @@ static u32 GetBattleTeam(const RKNet::SELECTHandler* handler, u8 aid, u8 hudSlot
 kmCall(0x80651aa4, GetBattleTeam);
 kmCall(0x80651aec, GetBattleTeam);
 
+//A friend room's battles with the game's red and blue: once the last player of a team is gone, the others would have to go too (the vote's checks below,
+//and the battle that player left has ended at once). The room goes on instead (2026-12-31, the user: "allows the room to keep going"): the second half
+//of the players who are left, in the vote's own order, gets the empty team. Every console keeps everybody's team itself (SectionParams' onlineParams),
+//has the same players in the same order, and so comes to the same teams; should one of them not, the host's race headers put it right in the battle
+//(DirectJoin/LateJoin.cpp's teams' pages)
+static bool ShareOutTeams() {
+    Pages::SELECTStageMgr* stage = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if(stage == nullptr || controller == nullptr) return false;
+    const u32 aids = controller->subs[controller->currentSub].availableAids;
+    u32 here[12];
+    u32 count = 0;
+    for(u32 i = 0; i < stage->playerCount && i < 12; ++i) {
+        if((aids >> stage->infos[i].aid & 1) != 0 && stage->infos[i].team < TEAM_NONE) here[count++] = i;
+    }
+    if(count < 2) return false;
+    const Team full = stage->infos[here[0]].team;
+    for(u32 i = 1; i < count; ++i) if(stage->infos[here[i]].team != full) return true; //both have somebody
+    const Team empty = full == ::TEAM_RED ? ::TEAM_BLUE : ::TEAM_RED;
+    for(u32 i = count - count / 2; i < count; ++i) {
+        PlayerInfo& player = stage->infos[here[i]];
+        player.team = empty;
+        SectionMgr::sInstance->sectionParams->onlineParams.team[player.aid][player.hudSlotid] = empty;
+        OS::Report("Battle teams: console %d's player %d goes to the %s team, which had nobody left\n", player.aid, player.hudSlotid + 1, empty == ::TEAM_RED ? "red" : "blue");
+    }
+    return true;
+}
+
 //SELECTStageMgr::AfterControlUpdate, right after SetModeTypes: a team vote ends the room when the red or the blue team has nobody
 //(8065053c, its "li r4, 1"). In an Extended Teams battle both have nobody, and it goes on
 static u32 IsTeamMissing() {
-    return IsExtendedTeamsRoom() && IsFriendBattleVote(SectionMgr::sInstance->curSection->sectionId) ? 0 : 1;
+    if(!IsFriendBattleVote(SectionMgr::sInstance->curSection->sectionId)) return 1;
+    return IsExtendedTeamsRoom() || ShareOutTeams() ? 0 : 1;
 }
 asmFunc TeamMissingCheck() {
     ASM(

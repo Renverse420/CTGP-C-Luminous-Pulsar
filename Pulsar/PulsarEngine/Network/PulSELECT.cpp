@@ -7,7 +7,6 @@
 #include <PulsarSystem.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Network/Network.hpp>
-#include <Network/PacketExpansion.hpp>
 #include <Network/PulSELECT.hpp>
 #include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
@@ -15,6 +14,7 @@
 #include <Network/GPReport.hpp>
 #include <DirectJoin/LateJoin.hpp>
 #include <UI/ExtendedTeamSelect/VoteTeams.hpp>
+#include <Network/PacketExpansion.hpp> //the last of the headers: it leaves everything after it packed on single bytes
 
 
 namespace Pulsar {
@@ -210,7 +210,8 @@ void ExpSELECTHandler::DecideTrack(ExpSELECTHandler& self) {
     //Host Always Wins, unless the host's Game Mode is a Mogi or a Battle (Mgr::IsHostAlwaysWins): the host's track, a random one (as below)
     //for a random vote. From 2026-12-14 to 2026-12-18 a friend room battle had it too (the host's arena); the user then turned it off there
     const bool isFriendBattle = mode == RKNet::ONLINEMODE_PRIVATE_BATTLE;
-    if ((mode == RKNet::ONLINEMODE_PRIVATE_VS || isFriendBattle) && Settings::Mgr::Get().IsHostAlwaysWins() && !system->IsContext(PULSAR_MODE_KO)) {
+    //(the room's setting since its start, not this console's own: that may be a new host's, HostSwitch.hpp)
+    if ((mode == RKNet::ONLINEMODE_PRIVATE_VS || isFriendBattle) && system->IsContext(PULSAR_HAW) && !system->IsContext(PULSAR_MODE_KO)) {
         self.toSendPacket.winningVoterAid = hostAid;
         u16 hostVote = self.toSendPacket.pulVote;
         if (hostVote == 0xFF) hostVote = isFriendBattle ? BattleArenas::PickRandomPlace(random) : cupsConfig->RandomizeTrack();
@@ -491,6 +492,26 @@ asmFunc PatchDecide() { //r31 = handler
 }
 kmCall(0x80661ef0, PatchDecide);
 
+struct GPRules {
+    bool hasCombo;
+    bool isComboAllowed;
+    bool hasKO;
+    bool alwaysFinal;
+    u8 koPerRace;
+    u8 racesPerKO;
+};
+static GPRules gpRules;
+void NoteGPRules(const PulSELECT& host, bool isKO) {
+    gpRules.hasCombo = true;
+    gpRules.isComboAllowed = host.allowChangeComboStatus != SELECT_COMBO_DISABLED;
+    if (!isKO || host.racesPerKO == 0) return;
+    gpRules.hasKO = true;
+    gpRules.koPerRace = host.koPerRace;
+    gpRules.racesPerKO = host.racesPerKO;
+    gpRules.alwaysFinal = host.alwaysFinal;
+}
+void ForgetGPRules() { gpRules.hasCombo = gpRules.hasKO = false; }
+
 //Set
 //InitPackets
 void InitPatch() {
@@ -504,12 +525,20 @@ void InitPatch() {
     bool allowChangeCombo; //Combo Change After Vote: the room goes by its host's. In a worldwide only Online TT's have it
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     if (controller->roomType == RKNet::ROOMTYPE_VS_REGIONAL || controller->roomType == RKNet::ROOMTYPE_JOINING_REGIONAL) allowChangeCombo = true;
-    else allowChangeCombo = System::sInstance->IsContext(PULSAR_MODE_OTT) && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO);
+    else {
+        const bool isSet = gpRules.hasCombo ? gpRules.isComboAllowed : settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_OTTCHANGECOMBO) != 0;
+        allowChangeCombo = System::sInstance->IsContext(PULSAR_MODE_OTT) && isSet;
+    }
     select->toSendPacket.allowChangeComboStatus = allowChangeCombo; //Online TT's only since 2026-12-21: in the other modes it stays off (OnlineTT.cpp)
     select->toSendPacket.comboMark = comboAfterVoteMark;
     select->toSendPacket.koPerRace = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_KOPERRACE) + 1;
     select->toSendPacket.racesPerKO = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_SCROLL_RACESPERKO) + 1;
     select->toSendPacket.alwaysFinal = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_KOFINAL) == KOSETTING_FINAL_ALWAYS;
+    if (gpRules.hasKO) {
+        select->toSendPacket.koPerRace = gpRules.koPerRace;
+        select->toSendPacket.racesPerKO = gpRules.racesPerKO;
+        select->toSendPacket.alwaysFinal = gpRules.alwaysFinal;
+    }
     for (int aid = 0; aid < 12; ++aid) {
         PulSELECT& cur = select->receivedPackets[aid];
         cur.pulVote = 0x43;

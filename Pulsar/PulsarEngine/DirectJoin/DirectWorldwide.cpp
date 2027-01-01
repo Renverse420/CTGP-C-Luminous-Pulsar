@@ -340,7 +340,9 @@ static void ProcessFriendsMatchAndWorldwide() {
     DWC_ProcessFriendsMatch();
     RepeatTellAddress();
     CloseHalfwayJoin();
+    KnockAtRelayed();
     Mgr::sInstance.WorldwideTick();
+    Mgr::sInstance.LiveTick();
     LateJoin::NetworkTick();  // a friend room's late join, on Retro WFC as well (LateJoin.cpp)
 }
 kmCall(0x80657688, ProcessFriendsMatchAndWorldwide);
@@ -589,7 +591,7 @@ void Mgr::WorldwideRoute(DWC::MatchControl& mc) const {
         node.publicIP = wwPeerIp;
         node.publicPort = wwPeerPort;
     } else if (mc.qr2IP != 0 && node.publicIP == mc.qr2IP && node.localIP != 0) {
-        OS::Report("DJ: worldwide: pid %u is in our home, connecting to %08x:%d\n", node.pid, node.localIP, node.localPort);
+        OS::Report("DJ: pid %u is in our home, connecting to %08x:%d\n", node.pid, node.localIP, node.localPort);
         node.publicIP = node.localIP;
         node.publicPort = node.localPort;
     }

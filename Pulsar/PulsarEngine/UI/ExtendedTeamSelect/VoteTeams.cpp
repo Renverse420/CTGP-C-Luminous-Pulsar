@@ -1,7 +1,9 @@
 #include <kamek.hpp>
 #include <UI/ExtendedTeamSelect/VoteTeams.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamSelect.hpp>
+#include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/LateJoin.hpp>
+#include <Network/RoomTrailer.hpp>
 #include <PulsarSystem.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
@@ -18,7 +20,10 @@ namespace Pulsar {
 namespace UI {
 namespace VoteTeams {
 
-static const float extraSeconds = 30.0f; //on top of the vote's 30
+static const float voteSeconds = 60.0f; //the game's own vote has 30
+//Retro WFC: the host's console removes whoever hasn't voted 90 seconds after its own vote began (Network/RoomTrailer.hpp)
+static const float hostSeconds = 80.0f;
+static const float leastSeconds = 20.0f;
 
 static bool s_areOpen = false;
 static bool s_isHost = false;
@@ -152,9 +157,16 @@ void ReadPacket(Network::PulSELECT& packet, u8 aid, const Network::PulSELECT& ow
     packet.battleTypeAndTeams = own.battleTypeAndTeams != 0 ? own.battleTypeAndTeams : bits & battleTypeBit;
 }
 
-//The vote's clock, as the list of players comes up (Pages::SELECTStageMgr::OnResume). It's the whole vote's: the list, the cups and the tracks
-static void StartClock(CountDown& countdown, float seconds) {
-    if(s_areOpen) seconds += extraSeconds;
+//The clock of every online vote, as the list of players comes up (Pages::SELECTStageMgr::OnResume). It's the whole vote's: the list, the cups and
+//the tracks, and it starts once everybody's first packet of the vote is there. The game gives a room up when those, or the others' votes after the
+//player's own, take three minutes: a minute's clock stays well below that. Retro WFC's own limit is nearer: there a vote for which the host had to
+//wait long gets a shorter clock, on every console alike
+static void StartClock(CountDown& countdown) {
+    float seconds = voteSeconds;
+    if(!DirectJoin::Mgr::IsActive()) {
+        const float left = hostSeconds - 0.001f * static_cast<float>(Network::RoomTrailer::GetHostVoteMs());
+        if(left < seconds) seconds = left > leastSeconds ? left : leastSeconds;
+    }
     countdown.SetInitial(seconds);
 }
 kmCall(0x80650964, StartClock);

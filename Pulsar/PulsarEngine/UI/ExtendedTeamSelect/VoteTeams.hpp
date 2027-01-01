@@ -16,12 +16,13 @@ namespace UI {
     seconds more to the voting screen only when that happens").
 
     The newcomer has a team by then, the smallest one or the one it had before (DirectJoin/LateJoin.cpp). At the vote that follows, and at
-    no other, the host's list of players (ExpVR) has the team select's arrows with their list of colors (TeamColorList.hpp), every console
-    shows the teams as the host changes them, and every console's clock starts at 60 seconds instead of 30: it is one clock per console,
+    no other, the host's list of players (ExpVR) has the team select's arrows with their list of colors (TeamColorList.hpp), and every
+    console shows the teams as the host changes them. The clock had 30 seconds more at such a vote until Beta 177; since Beta 178 every
+    vote has these 60 seconds (2026-12-31, the user: "make 60 seconds on the voting screen the new default"). It is one clock per console,
     for the whole vote.
 
     The others hear of it from the host's own packets of the vote, which name everyone's team in bits that nobody reads in such a room
-    (FillPacket). A packet has the same size as ever, so an older build in the room goes on as it did: 30 seconds, and the new teams once
+    (FillPacket). A packet has the same size as ever, so an older build in the room goes on as it did: its own 30 seconds, and the new teams once
     the race runs, from the host's race headers (LateJoin.cpp's teams' pages). The packet that lets a guest's vote begin already says so:
     a guest knows before its clock starts and before it lists the players.
 

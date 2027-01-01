@@ -21,6 +21,7 @@ static void ConvertROOMPacketToData(const PulROOM& packet) {
     System* system = System::sInstance;
     system->netMgr.hostContext = packet.hostSystemContext;
     system->netMgr.racesPerGP = packet.raceCount;
+    ForgetGPRules();
 }
 
 static void SyncBlockedTracksFromHost(const PulROOM& packet) {

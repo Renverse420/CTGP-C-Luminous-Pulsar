@@ -128,6 +128,10 @@ struct PulSELECT : public RKNet::SELECTPacket {
 const u8 liveGameModeMark = 0xA0; //PulROOM::liveGameMode's high 4 bits
 const u8 comboAfterVoteMark = 0xC5; //PulSELECT::comboMark
 
+//What the host's vote packets say for the whole Grand Prix. Another console can host the room from one vote to the next (HostSwitch.hpp): it says the same then, not its own settings'
+void NoteGPRules(const PulSELECT& host, bool isKO); //at each vote, once everybody's packets are there
+void ForgetGPRules(); //a new one starts
+
 struct PulRACEDATA : public RKNet::RACEDATAPacket {};
 struct PulUSER : public     RKNet::USERPacket {};
 struct PulITEM : public     RKNet::ITEMPacket {};

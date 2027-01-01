@@ -30,6 +30,7 @@
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/JoinCode.hpp>
 #include <DirectJoin/DiscordJoin.hpp>
+#include <DirectJoin/LastRoom.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <MarioKartWii/UI/Page/Other/YesNo.hpp>
 #include <MarioKartWii/UI/Page/Other/Message.hpp>
@@ -65,6 +66,10 @@ Controller::Controller() {
     onCodeOkHandler.ptmf = &Controller::OnCodeOk;
     onKindHandler.subject = this;
     onKindHandler.ptmf = &Controller::OnKindClick;
+    onBackHandler.subject = this;
+    onBackHandler.ptmf = &Controller::OnBackClick;
+    onLobbyBackHandler.subject = this;
+    onLobbyBackHandler.ptmf = &Controller::OnLobbyBackClick;
 }
 
 static UIStep s_step = UISTEP_NONE;
@@ -73,7 +78,9 @@ static bool s_pendingEntry = false;  // open the role popup on the next poll
 static bool s_shouldEnterRoom = false;  // WFCConnect::GetNextPage should return the friend room
 static PageId s_enterTarget = PAGE_FRIEND_ROOM_WAITING;  // or the game's search page, for a worldwide race
 static UIStep s_backTrackedStep = UISTEP_NONE;  // the question s_roleBackReleased is about
-static bool s_messageFromWorldwide = false;  // the error box on screen is a worldwide search's: it goes back to the first question
+static bool s_messageToFirst = false;  // the error box on screen goes back to the first question, not to the role's: a worldwide search's, or the last room's
+static u32 s_backRoom = 0;  // the room of "Go back to the room you were in?"
+static bool s_isGoingBack = false;  // the search under way is for it
 // One question right after another uses the same popup page: the next one is only set up once the first has left the layer stack (set up
 // from the first one's own click, the popup would never close). 1: the role's question, 2: the worldwide / friend room one
 static u32 s_deferredAsk = 0;
@@ -97,10 +104,15 @@ static bool s_roleChoiceReturn = false;
 // B on the role popup leaves Direct Join, but only once B has been up since the popup came: B still held from the number pad (where it
 // erases digits, and closes the pad when it is empty) doesn't
 static bool s_roleBackReleased = false;
+static u32 s_goBackNext = 0;  // GoBackNext's room, kept over the reset as s_roleChoiceReturn, which comes with it
 
 void ArmRoleChoiceReturn() { s_roleChoiceReturn = true; }
 bool IsRoleChoiceReturnArmed() { return s_roleChoiceReturn; }
-void DisarmRoleChoiceReturn() { s_roleChoiceReturn = false; }
+void DisarmRoleChoiceReturn() {
+    s_roleChoiceReturn = false;
+    s_goBackNext = 0;
+}
+void GoBackNext(u32 room) { s_goBackNext = room; }
 
 void ResetDirectJoinUIState() {
     OS::Report("DJ-DBG: [ResetDirectJoinUIState] Clearing UI flags.\n");
@@ -121,7 +133,8 @@ void ResetDirectJoinUIState() {
     s_hostWaitFrames = 0;
     s_roleBackReleased = false;
     s_backTrackedStep = UISTEP_NONE;
-    s_messageFromWorldwide = false;
+    s_messageToFirst = false;
+    s_isGoingBack = false;
     s_deferredAsk = 0;
 }
 void RequestDirectJoinEntry() {
@@ -346,14 +359,80 @@ static void AskKind() {
     RequestLayer(Pages::YesNoPopUp::id, CurWFC());
 }
 
-// The first question of Direct Join's menus: worldwide or friend room when worldwide rooms are offered, else the role's
+// Not in the pack this comes from: a friend room this console dropped out of (LastRoom.hpp)
+static wchar_t s_backQuestion[] = L"Go back to the room\nyou were in?";
+static wchar_t s_backYes[] = L"Yes";
+static wchar_t s_backNo[] = L"No";
+static wchar_t s_backLooking[] = L"Looking for your room...";
+static wchar_t s_backGone[] = L"That room is gone.\n\nNobody is in it any more.";
+static wchar_t s_backUnreachable[] = L"The room couldn't be reached.\n\nYou can try again.";
+
+static void SetBackQuestion(Pages::YesNoPopUp& box, const PtmfHolder_2A<Controller, void, u32, PushButton&>& handler) {
+    box.Reset();
+    Text::Info question;
+    question.strings[0] = s_backQuestion;
+    box.SetMessageBoxMsg(UI::BMG_TEXT, &question);
+    Text::Info yes;
+    yes.strings[0] = s_backYes;
+    box.PrepareButton(0, UI::BMG_TEXT, &yes, 0, handler);
+    Text::Info no;
+    no.strings[0] = s_backNo;
+    box.PrepareButton(1, UI::BMG_TEXT, &no, 0, handler);
+    box.initialButtonIdx = 0;
+}
+
+static void StartSearch() {
+    s_step = UISTEP_GUEST_SEARCH;
+    s_prepFrames = 0; // Reset frame counter for the 60-second timeout
+    s_hostWaitBmg = 0;  // this search's box starts with "looking": whatever the host says first is shown
+    s_hostWaitFrames = 0;
+}
+
+static void GoBack(u32 room) {
+    Mgr::sInstance.StartJoin();
+    Mgr::sInstance.SetJoinRoom(room);
+    StartSearch();
+    s_isGoingBack = true;
+    ShowActionLess(s_backLooking);
+}
+
+// Direct Join's own first question: worldwide or friend room when worldwide rooms are offered, else the role's
+static void SetFirstStep() { s_step = worldwideOffered ? UISTEP_ASK_KIND : UISTEP_ASK_ROLE; }
+
+// The first question of Direct Join's menus: that one, or before it whether to go back to a room this console dropped out of. The room server knows where
+// that is by now
 static void AskFirst() {
-    if (worldwideOffered) {
-        s_step = UISTEP_ASK_KIND;
-        AskKind();
+    const char* host = nullptr;
+    u16 port = 0;
+    const bool hasServer = GetTraversalServer(host, port);
+    const u32 next = s_goBackNext;
+    s_goBackNext = 0;
+    if (next != 0 && hasServer) {
+        GoBack(next);
+        return;
+    }
+    s_backRoom = hasServer ? LastRoom::Get(LastRoom::MODE_DIRECT) : 0;
+    Section* section = CurSection();
+    Pages::YesNoPopUp* box = nullptr;
+    if (section != nullptr) box = section->Get<Pages::YesNoPopUp>();
+    if (s_backRoom != 0 && box != nullptr) {
+        s_step = UISTEP_ASK_BACK;
+        SetBackQuestion(*box, Controller::Get().onBackHandler);
+        RequestLayer(Pages::YesNoPopUp::id, CurWFC());
+        return;
+    }
+    SetFirstStep();
+    if (worldwideOffered) AskKind();
+    else AskRole();
+}
+
+void Controller::OnBackClick(u32 choice, PushButton& button) {
+    if (choice == 0) {
+        GoBack(s_backRoom);
     } else {
-        s_step = UISTEP_ASK_ROLE;
-        AskRole();
+        LastRoom::Forget();
+        SetFirstStep();
+        s_deferredAsk = worldwideOffered ? 2 : 1;  // once this popup is gone
     }
 }
 
@@ -361,10 +440,46 @@ static void AskFirst() {
 static void SearchRoom(u64 code, u32 ip, u32 variant) {
     Mgr::sInstance.joinCode = code;  // what the guest looks up on the room server (DirectTransport.cpp)
     Mgr::sInstance.SetJoinTarget(ip, variant);
-    s_step = UISTEP_GUEST_SEARCH;
-    s_prepFrames = 0; // Reset frame counter for the 60-second timeout
-    s_hostWaitBmg = 0;  // this search's box starts with "looking": whatever the host says first is shown
-    s_hostWaitFrames = 0;
+    StartSearch();
+}
+
+// The connection of a room's console was gone for a while, and the others went on without it: it sits alone in its lobby then, as its own host. The room server
+// tells it so (LiveRoom.cpp), or Retro WFC's list (LastRoom.cpp). Asked once each time that happens
+static bool s_isLobbyBackPicked = false;
+static u32 s_lobbyBackRoom = 0;  // Retro WFC: the one it was asked about
+void Controller::OnLobbyBackClick(u32 choice, PushButton& button) {
+    if (choice != 0) LastRoom::Stay();
+    else if (Mgr::IsActive()) s_isLobbyBackPicked = true;
+    else LastRoom::GoBackNext(s_lobbyBackRoom);  // Retro WFC: the lobby leaves the room by itself, see below
+}
+
+void UpdateLobbyQuestion(Page& room) {
+    static bool isAsked = false;
+    const Mgr& mgr = Mgr::sInstance;
+    Section* section = CurSection();
+    const bool isThere = Mgr::IsActive() ? Mgr::IsHost() && mgr.liveIsOthers : LastRoom::GetOthersRoom() != 0;
+    if (!isThere || section == nullptr) {
+        isAsked = false;
+        s_isLobbyBackPicked = false;
+        return;
+    }
+    if (room.currentState != STATE_ACTIVE || section->GetTopLayerPage() != &room) return;
+    if (s_isLobbyBackPicked) {
+        s_isLobbyBackPicked = false;
+        LeaveToGoBack(mgr.GetRoomNumber());
+        return;
+    }
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    if (isAsked || controller->subs[controller->currentSub].connectionCount > 1) return;
+    Pages::YesNoPopUp* box = section->Get<Pages::YesNoPopUp>();
+    if (box == nullptr) return;
+    isAsked = true;
+    s_lobbyBackRoom = LastRoom::GetOthersRoom();
+    SetBackQuestion(*box, Controller::Get().onLobbyBackHandler);
+    // Retro WFC: for the lobby this is its Back button's question ("Close the room?"), whose first answer leaves the room (Pages::FriendRoom::OnResume). Then the
+    // online main menu goes on (DirectJoinEntry.cpp's FriendRoomWaitingGetNextPage, Settings/UI/ExpWFCMainPage.cpp)
+    if (!Mgr::IsActive()) static_cast<Pages::FriendRoom&>(room).displayedPage = 4;
+    room.AddPageLayer(Pages::YesNoPopUp::id, 0);
 }
 
 // After the notices: with an invite that was accepted on Discord (DiscordJoin.hpp) straight on to its room, else the first question
@@ -471,11 +586,11 @@ static void EnsureNumpadHandler() {
 
 bool IsProtectedStep() {
     // True if we are on the Host/Join selection OR typing the 12-digit code (or on the worldwide / friend room question)
-    return s_step == UISTEP_ASK_ROLE || s_step == UISTEP_GUEST_ENTER_CODE || s_step == UISTEP_ASK_KIND;
+    return s_step == UISTEP_ASK_ROLE || s_step == UISTEP_GUEST_ENTER_CODE || s_step == UISTEP_ASK_KIND || s_step == UISTEP_ASK_BACK;
 }
 
 void TrackRoleBack(bool backHeld) {
-    if (s_step != UISTEP_ASK_ROLE && s_step != UISTEP_ASK_KIND) {
+    if (s_step != UISTEP_ASK_ROLE && s_step != UISTEP_ASK_KIND && s_step != UISTEP_ASK_BACK) {
         s_roleBackReleased = false;
         s_backTrackedStep = UISTEP_NONE;
         return;
@@ -493,7 +608,7 @@ void TrackRoleBack(bool backHeld) {
 bool CanLeaveFromRoleChoice() {
     // with worldwide rooms offered: the first question is the way out, and on the role's B goes back to it (IsRoleChoiceUnderKind:
     // this still says whether B may act there, the connect screen's hook then calls RoleChoiceBack)
-    if ((s_step != UISTEP_ASK_ROLE && s_step != UISTEP_ASK_KIND) || !s_roleBackReleased || s_pendingLayer != PAGE_NONE || s_deferredAsk != 0) return false;
+    if ((s_step != UISTEP_ASK_ROLE && s_step != UISTEP_ASK_KIND && s_step != UISTEP_ASK_BACK) || !s_roleBackReleased || s_pendingLayer != PAGE_NONE || s_deferredAsk != 0) return false;
     Section* section = CurSection();
     if (section == nullptr) return false;
     Pages::YesNoPopUp* box = section->Get<Pages::YesNoPopUp>();
@@ -628,7 +743,7 @@ static void EnterWorldwide() {
                    search != nullptr);
         if (s_actionLessBox != nullptr) s_actionLessBox->EndStateAnimated(0, 0.0f);
         ShowMessage(UI::BMG_DJ_COULDNT_OPEN);
-        s_messageFromWorldwide = true;
+        s_messageToFirst = true;
         s_step = UISTEP_MESSAGE;
         return;
     }
@@ -734,7 +849,7 @@ static void PollUI() {
                 if (mgr.stage == STAGE_FAILED && mgr.failReason == FAIL_SERVER_NOT_FOUND) ShowMessage(s_worldwideNotFound);
                 else if (mgr.stage == STAGE_FAILED && mgr.failReason != FAIL_NO_SERVER) ShowMessage(UI::BMG_DJ_HOST_FAILED);
                 else ShowMessage(s_worldwideNoServer);
-                s_messageFromWorldwide = true;
+                s_messageToFirst = true;
                 s_step = UISTEP_MESSAGE;
             }
             break;
@@ -817,7 +932,13 @@ static void PollUI() {
                     s_actionLessBox->EndStateAnimated(0, 0.0f);
                 }
                 
-                if (mgr.stage != STAGE_FAILED) {
+                s_messageToFirst = s_isGoingBack;
+                if (mgr.stage == STAGE_FAILED && mgr.failReason == FAIL_ROOM_GONE) {
+                    LastRoom::Forget();
+                    ShowMessage(s_backGone);
+                } else if (s_isGoingBack && (mgr.stage != STAGE_FAILED || mgr.failReason == FAIL_HOST_UNREACHABLE)) {
+                    ShowMessage(s_backUnreachable);
+                } else if (mgr.stage != STAGE_FAILED) {
                     ShowMessage(UI::BMG_DJ_HOST_UNREACHABLE); // Or a specific timeout BMG if you add one
                 } else if (mgr.failReason == FAIL_OTHER_TRACKS) {
                     ShowMessage(UI::BMG_DJ_OTHER_TRACKS);
@@ -826,6 +947,7 @@ static void PollUI() {
                 } else {
                     ShowMessage(UI::BMG_DJ_HOST_UNREACHABLE);
                 }
+                s_isGoingBack = false;
                 s_step = UISTEP_MESSAGE;
             } else if (mgr.hostSeen) {
                 u32 bmgId = UI::BMG_DJ_WAITING_HOST;  // the host hasn't opened its room yet
@@ -868,8 +990,8 @@ static void PollUI() {
                 // 2. Safely return to the Host/Join prompt. 
                 // The user can try again, or safely press 'B' to fully disconnect from WFC.
                 // (a worldwide search's failure: back to the question it was picked on)
-                if (s_messageFromWorldwide) {
-                    s_messageFromWorldwide = false;
+                if (s_messageToFirst) {
+                    s_messageToFirst = false;
                     AskFirst();
                 } else {
                     s_step = UISTEP_ASK_ROLE;

@@ -46,6 +46,7 @@ Mgr Mgr::sInstance;
 
 static const u32 BRINGUP_TIMEOUT = 8 * 60;
 static const u32 DISCOVERY_TIMEOUT = 10 * 60;
+static const u32 FIND_WAIT_FRAMES = 45 * 60;
 
 GT2::Socket* Mgr::GetGameSocket() const {
     DWC::FriendsMatchControl* fmc = DWC::FriendsMatchControl::sInstance;
@@ -76,6 +77,7 @@ void Mgr::Reset() {
     hostLanIp = 0;
     hostLanPort = 0;
     hostSeen = false;
+    hostAnswerMs = 0;
     helloSent = false;
     codeIp = 0;
     hostPid = 0;
@@ -100,6 +102,15 @@ void Mgr::Reset() {
     hostFlags = 0;
     lateJoin = false;
     LateJoin::Reset();
+    findRoom = 0;
+    liveAnswerMs = 0;
+    liveNextMs = 0;
+    liveConsoles = 0;
+    liveRoom = 0;
+    liveVariant = 0;
+    liveFind = LIVE_FIND_ASKED;
+    liveIsOthers = false;
+    needsBeacon = false;
     wwSearching = false;
     wwSelfIp = 0;
     wwSelfPort = 0;
@@ -133,12 +144,31 @@ void Mgr::Reset() {
 // Expose the Nintendo SDK socket close function at the top of DirectJoin.cpp
 extern "C" int SOClose(int s);
 
+// Not in the pack this comes from (2026-12-31): the socket is closed under the game's connections, so nobody hears that we leave, and everybody waits 8
+// seconds for us. GT2's own message for a closed connection, to each of them (gti2SendClosed). Twice, as nothing repeats a lost one
+extern "C" const void* DWCi_GetGT2Connection(u8 aid);  // 800d2900 this console's own connection to that one: its address comes first in it
+static void SayGoodbye(s32 fd) {
+    struct Address {
+        u32 ip;
+        u16 port;
+    };
+    static const u8 closed[3] = {0xFE, 0xFE, 'h'};
+    for (u32 i = 0; i < 2; ++i) {
+        for (u32 aid = 0; aid < 12; ++aid) {
+            const Address* peer = static_cast<const Address*>(DWCi_GetGT2Connection(static_cast<u8>(aid)));
+            if (peer != nullptr) Net::SendToRaw(fd, peer->ip, peer->port, closed, sizeof(closed));
+        }
+    }
+}
+
 void Mgr::CleanupOnExit() {
     if (mode == MODE_OFF && stage == STAGE_IDLE) return;
     OS::Report("DJ: cleanup on exit\n");
 
     // The room server forgets the room now rather than when its keep-alives stop (best effort)
-    if (mode == MODE_HOST && traversalRegistered) SendTraversal(TraversalPacket::UNREGISTER);
+    // (not when that server knows how a room goes on without its host: the code stays the room's then, for those who are still in it)
+    if (mode == MODE_HOST && liveAnswerMs != 0) SendLive(LivePacket::LEFT);
+    else if (mode == MODE_HOST && traversalRegistered) SendTraversal(TraversalPacket::UNREGISTER);
     if (mode == MODE_WORLDWIDE && wwSelfIp != 0) SendWorldwideStatus(0, 1);  // and that we look for a worldwide room no more
 
     // --- PREVENT VANILLA SOCLEANUP DEADLOCK ---
@@ -146,6 +176,7 @@ void Mgr::CleanupOnExit() {
     // sees an empty socket pool and doesn't corrupt the heap on teardown.
     GT2::Socket* s = GetGameSocket();
     if (s != nullptr && s->socket != 0) {
+        SayGoodbye(static_cast<s32>(s->socket));
         OS::Report("DJ: Forcefully closing GT2 hardware socket %d\n", s->socket);
         SOClose(static_cast<int>(s->socket));
         s->socket = 0;
@@ -304,11 +335,18 @@ void Mgr::Update() {
         }
 
         case STAGE_HELLO: {
-            if (hostIp == 0) break;  // code not typed yet
+            if (hostIp == 0 && findRoom == 0) break;  // code not typed yet
             // While the guest STUN task is in flight, hold the probes: the IOSSocket shim's
             // buffers are shared, so the menu thread must not send while the task thread is
             // mid-STUN (bounded: the STUN itself caps at ~3s and sets discoveryDone).
             if (!discoveryDone && stageFrames < 8 * 60) break;
+            // A host that answered, and has fallen silent: another console may host the room by now (Network/HostSwitch.hpp), and the room server knows which
+            if (hostSeen && static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime())) - hostAnswerMs > HOST_SILENT_MS) {
+                OS::Report("DJ: no answer from the host any more, asking the room server again\n");
+                hostSeen = false;
+                hostFlags = 0;
+                stageFrames = 0;
+            }
             // A LAN beacon hands us the host's exact local endpoint. (Not in the pack this comes from: only while the host
             // can be on our network at all, see IsHostAddress. Any host's beacon was taken for the code's host, and it was
             // read before the hold above, when our own public address, which tells whether the host can be here, isn't known.)
@@ -330,27 +368,36 @@ void Mgr::Update() {
                     OS::Report("DJ: probing pub=%08x lan=%08x own=%08x port=%d\n", hostIp, hostLanIp, lanIp,
                                HOST_PORT_BASE + portVariant);
                 }
-                // CONTROL_FLAG_LATEJOIN: this build can come into a race under way (LateJoin.hpp), which a racing room's host has to know
-                SendControl(hostIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
-                if (hostLanIp != 0) SendControl(hostLanIp, hostPort, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
+                // CONTROL_FLAG_LATEJOIN: this build can come into a race under way (LateJoin.hpp), which a racing room's host has to know. The other one: see its answer
+                if (hostIp != 0) SendControl(hostIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAGS_HELLO);
+                if (hostLanIp != 0) SendControl(hostLanIp, hostPort, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAGS_HELLO);
                 // The code carries the host's PUBLIC address, which a router won't hairpin
                 // when the host is behind the same NAT - and two Dolphin instances on one
                 // PC share one address entirely (where the beacon can't help either: the
                 // host's beacon socket owns the discovery port). Probing our own LAN
                 // address reaches a host on the same machine directly; a stray answer from
                 // a different room is fenced off by the roomKey in the HELLO exchange.
-                if (lanIp != 0 && lanIp != hostLanIp) {
-                    SendControl(lanIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
+                if (lanIp != 0 && lanIp != hostLanIp && findRoom == 0) {
+                    SendControl(lanIp, HOST_PORT_BASE + portVariant, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAGS_HELLO);
                 }
                 // Where the room server sees the host, which also had the host punch toward us: its
                 // router may have given its game socket another public port than the code's
                 const u32 serverSeenIp = traversalHostIp;
                 const u16 serverSeenPort = traversalHostPort;
-                if (serverSeenIp != 0 && (serverSeenIp != hostIp || serverSeenPort != HOST_PORT_BASE + portVariant)) {
-                    SendControl(serverSeenIp, serverSeenPort, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAG_LATEJOIN);
+                if (serverSeenIp != 0 && (findRoom != 0 || serverSeenIp != hostIp || serverSeenPort != HOST_PORT_BASE + portVariant)) {
+                    SendControl(serverSeenIp, serverSeenPort, ControlPacket::HELLO, 0, 0, 0, CONTROL_FLAGS_HELLO);
                 }
             }
             TraversalGuestTick();
+            FindTick();
+            if (findRoom != 0 && !hostSeen && stage == STAGE_HELLO) {
+                if (liveFind == LIVE_FIND_NOWHERE && stageFrames > 3 * 60) {  // (not on the first word: a server that was started again hears of the room within 3 s)
+                    failReason = FAIL_ROOM_GONE;
+                    stage = STAGE_FAILED;
+                    break;
+                }
+                if (liveFind == LIVE_FIND_WAIT && stageFrames < FIND_WAIT_FRAMES) break;  // the others are finding themselves a host
+            }
             // Re-check the stage: the HELLO_ACK is parsed on the RKNet thread and may have
             // moved us to STAGE_GUEST_READY while this frame was blocked in SendControl.
             // Once the host has answered at all we're only waiting for it to open its room,

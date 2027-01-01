@@ -50,6 +50,7 @@ With worldwide rooms offered (DirectWorldwide.cpp), a question comes first: "Wor
   WORLDWIDE: "Connecting to the room server..." -> the game's own search for a worldwide VS race (the globe), then its rooms
   FRIEND ROOM: the question above; B on it comes back to this one, and B on this one goes back to the main menu
 Leaving a worldwide search or room comes back to this question as well.
+Who dropped out of a friend room is asked first whether to go back to it (LastRoom.hpp, 2026-12-31).
 */
 enum UIStep {
     UISTEP_NONE,
@@ -63,7 +64,8 @@ enum UIStep {
     UISTEP_ENTERING,  // friend-room entry triggered
     UISTEP_MESSAGE,  // terminal error box; dismissing returns to the role choice
     UISTEP_ASK_KIND,  // "Worldwide" or "Friend Room"
-    UISTEP_WW_PREP  // worldwide: bring-up, then the room server's first answer
+    UISTEP_WW_PREP,  // worldwide: bring-up, then the room server's first answer
+    UISTEP_ASK_BACK  // "Go back to the room you were in?"
 };
 
 // Off-section object that only exists to host the popup PTMF handlers (a PTMF call is
@@ -78,10 +80,14 @@ class Controller : public Page {
     void OnRoleClick(u32 choice, PushButton& button);
     void OnCodeOk(PushButton& button, u32 hudSlotId);
     void OnKindClick(u32 choice, PushButton& button);
+    void OnBackClick(u32 choice, PushButton& button);
+    void OnLobbyBackClick(u32 choice, PushButton& button);
 
     PtmfHolder_2A<Controller, void, u32, PushButton&> onRoleHandler;
     PtmfHolder_2A<Controller, void, PushButton&, u32> onCodeOkHandler;
     PtmfHolder_2A<Controller, void, u32, PushButton&> onKindHandler;
+    PtmfHolder_2A<Controller, void, u32, PushButton&> onBackHandler;
+    PtmfHolder_2A<Controller, void, u32, PushButton&> onLobbyBackHandler;
 };
 
 // Set from the login gate; the role popup opens on the next UI poll.
@@ -115,6 +121,11 @@ bool CanLeaveFromRoleChoice();
 // DirectJoinEntry.cpp: the game's Retro WFC menus came up while Direct Join is picked (a worldwide search or room was left): back to
 // Direct Join's first question, with a fresh network session
 void LeaveToFirstQuestion();
+
+// A room that went on without this console: the same question over its own, empty lobby (Settings/UI/ExpFroomPage.cpp, each frame), and back there from it
+void UpdateLobbyQuestion(Page& room);
+void LeaveToGoBack(u32 room);  // DirectJoinEntry.cpp
+void GoBackNext(u32 room);  // the next connect screen looks for that room at once
 
 // B was pressed on the role popup while it has a question before it (worldwide rooms offered): back to that question
 void RoleChoiceBack();

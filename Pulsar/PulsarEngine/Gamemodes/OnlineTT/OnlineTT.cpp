@@ -19,13 +19,13 @@
 #include <MarioKartWii/UI/Ctrl/CtrlRace/CtrlRaceBalloon.hpp>
 #include <PulsarSystem.hpp>
 #include <Network/PulSELECT.hpp>
-#include <Network/PacketExpansion.hpp>
 #include <Gamemodes/OnlineTT/OnlineTT.hpp>
 #include <Gamemodes/KO/KOMgr.hpp>
 #include <Settings/Settings.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
 #include <core/rvl/OS/OS.hpp>
+#include <Network/PacketExpansion.hpp> //the last of the headers: it leaves everything after it packed on single bytes
 
 namespace Pulsar {
 
@@ -268,7 +268,7 @@ static void UpdateCombo(Mgr& mgr) {
     else if (others == 0 || GetHostPacket().allowChangeComboStatus == Network::SELECT_COMBO_HOST_START || (mgr.aidsInRace >> sub.hostAid & 1) != 0) mgr.voteState = SELECT_READY;
 }
 
-static void SELECTStageMgrBeforeControlUpdate(Pages::SELECTStageMgr* stageMgr) {
+void BeforeVotePageUpdate(Pages::SELECTStageMgr* stageMgr) {
     Mgr& mgr = System::sInstance->ottMgr;
     const Pages::SELECTStageMgr::Status old = stageMgr->status;
     if (mgr.voteState == COMBO_SELECTION) stageMgr->status = Pages::SELECTStageMgr::STATUS_VR_PAGE;  // so that the countdown shows
@@ -292,7 +292,7 @@ static void SELECTStageMgrBeforeControlUpdate(Pages::SELECTStageMgr* stageMgr) {
     }
 }
 
-kmWritePointer(0x808C06E4, SELECTStageMgrBeforeControlUpdate);
+kmWritePointer(0x808C06E4, BeforeVotePageUpdate); //the game's page; the pack's has a table of its own, and calls it (UI/RoomMessages.cpp)
 
 //The character and vehicle pages as if they had never been used: Random on them (Start) locks their buttons, and they may have been used before the vote
 static void FreeComboPages() {

@@ -162,6 +162,7 @@ static void PlaceWideHUD() {
             const char* name = control->GetClassName();
             if(strcmp(name, "CtrlRaceNameBalloon") == 0 || strcmp(name, "CtrlRaceItemBalloon") == 0) continue; //with the karts
             if(strcmp(name, "CtrlRaceTeamTotal") == 0 || strcmp(name, "CtrlRaceTeamDash") == 0) continue; //one row, which places itself (ExtendedTeamTotals.cpp)
+            if(strcmp(name, "CtrlRaceRoomMessage") == 0) continue; //goes with the item box (RoomMessages.cpp)
             Place& place = places[placeCount];
             place.control = control;
             place.x = control->positionAndscale[0].position.x;

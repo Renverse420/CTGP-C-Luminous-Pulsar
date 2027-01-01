@@ -61,8 +61,9 @@ A console that can't keep up (a test console at 10 frames a second, 2026-12-18) 
  - a page that never arrives: the pages go out one at random each time, not in turn (in turn, the packets' own rhythm let one never
    go out), and a battle series' wins, which the host only has after its results, are taken again in the next battle (SyncWins).
 
-The points of a player who comes back: the host keeps everyone's (LateJoin.cpp's points table), by profile id, and for a console with
-a made-up profile id that was started again, by the player's Mii. They come back with the newcomer's first vote (RestorePoints).
+The points of a player who comes back: everyone's are kept (LateJoin.cpp's points table), by profile id, and for a console with a made-up
+profile id that was started again, by the player's Mii. The host gives them to a newcomer, with its first vote (RestorePoints). Every
+console keeps them since 2026-12-31: any of them can be the host tomorrow (Network/HostSwitch.hpp).
 
 Run in the game on 2026-12-18 (Direct Join rooms of three and four test consoles, all four discs, every kind of room):
 .claude/tools/autotest/autopilot_latejoin.cpp. Retro WFC's side could not be run there.
@@ -95,13 +96,16 @@ bool HandleWaitingPage(Pages::FriendRoomWaiting& page);
 // The first vote after a late join: the points this console had before it left the room's races (PulSELECT.cpp's InitPatch)
 void RestorePoints(u16& firstPlayerPoints, u16& secondPlayerPoints);
 
-// Host: a race's points were just added to its players (Race/CommonRace.cpp's UpdatePoints): everyone's total after it is kept, for
+// Every console: a race's points were just added to its players (Race/CommonRace.cpp's UpdatePoints): everyone's total after it is kept, for
 // a player who leaves during the vote that follows and comes back
 void RecordRaceEnd(const RacedataScenario& scenario);
 
 // A racer's race header on its way to one console of the room (PulRH1.cpp's BeforeRH1SendRacer): the host puts a page of the room's
 // state into its spare bytes
 void FillRaceHeader(Network::PulRH1& packet, u8 destAid);
+
+// This console came into the room during the race under way, and watches it
+bool IsWatching();
 
 // Every console: a console that was in the race when it loaded went away during it, even if another one has its place since (a
 // knockout's count of who left, KO::Mgr)

@@ -181,6 +181,7 @@ static void PatchAidsBeforeSELECTStageMgrSetup(Pages::SELECTStageMgr& stageMgr) 
     Network::ExpSELECTHandler& handler = Network::ExpSELECTHandler::Get();
     const u8 hostAid = sub.hostAid;
     const Network::PulSELECT* select = hostAid >= 12 || hostAid == sub.localAid ? &handler.toSendPacket : &handler.receivedPackets[hostAid];
+    Network::NoteGPRules(*select, system->IsContext(PULSAR_MODE_KO));
 
     if(system->IsContext(PULSAR_MODE_KO)) {
         Mgr* mgr = system->koMgr;

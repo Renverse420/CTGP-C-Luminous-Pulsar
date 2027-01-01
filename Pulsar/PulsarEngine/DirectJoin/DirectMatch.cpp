@@ -27,6 +27,7 @@
  */
  
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/LastRoom.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
@@ -178,6 +179,16 @@ static BOOL GuestConnectToRoom(u32 friendIdx, void* matchedCb, void* matchedPara
                                void* attemptCb, void* userData, void* attemptParam) {
     Mgr& mgr = Mgr::sInstance;
     if (!Mgr::IsGuest()) {
+        // Not in the pack this comes from. Retro WFC: back to a room by its number, whoever hosts it by now (LastRoom.hpp)
+        const u32 room = LastRoom::TakeGoingBack();
+        if (room != 0) {
+            OS::Report("Last room: going back to it\n");
+            const BOOL ret = DWC::DWC_ConnectToGameServerFromGroupID(room, matchedCb, matchedParam, newClientCb, newClientParam, attemptCb, userData, attemptParam);
+            // DWC asks its server for such a room every 8 seconds, 16 times: more than two minutes for one that is gone. Three times are enough
+            DWC::MatchControl* match = DWC::MatchControl::sInstance;
+            if (ret != 0 && match != nullptr) match->searchGroupIdRetryHostCount = 13;
+            return ret;
+        }
         return DWC::DWC_ConnectToGameServerAsync(friendIdx, matchedCb, matchedParam, newClientCb, newClientParam, attemptCb,
                                                  userData, attemptParam);
     }
@@ -213,6 +224,65 @@ static BOOL GuestConnectToRoom(u32 friendIdx, void* matchedCb, void* matchedPara
     return ret;
 }
 kmCall(0x806577e4, GuestConnectToRoom);
+
+// Not in the pack this comes from. Retro WFC, back to a room by its number: the room was open a moment ago, but its host says no (it has just closed for a vote, or
+// somebody took the last place). DWC ends such a join with an error (DWCi_ProcessRecvMatchCommand's MATCH_COMMAND_RESV_DENY). Here it looks for the room again, 8
+// seconds later: LastRoom::OnJoining sees what the matter is
+static u32 IsRefusalRetried() { return LastRoom::IsJoining() && LastRoom::MayWait() ? 1 : 0; }
+static asmFunc CompareRefusalSize() {  // cmpwi r28, 0: the reason's size. None (less or equal): on to the next one
+    ASM(
+        nofralloc;
+        stwu r1, -0x10(r1);
+        mflr r0;
+        stw r0, 0x14(r1);
+        bl IsRefusalRetried;
+        lwz r0, 0x14(r1);
+        mtlr r0;
+        addi r1, r1, 0x10;
+        cmpwi r3, 0;
+        beq normal;
+        cmpw r3, r3;
+        blr;
+        normal:
+        cmpwi r28, 0;
+        blr;
+    )
+}
+kmCall(0x800dcfe0, CompareRefusalSize);
+static asmFunc LoadConnectGroupId() {  // lbz r0, 2197(r3): anything but 1 goes to the call after it
+    ASM(
+        nofralloc;
+        stwu r1, -0x10(r1);
+        mflr r0;
+        stw r0, 0x14(r1);
+        stw r3, 0x8(r1);
+        bl IsRefusalRetried;
+        cmpwi r3, 0;
+        lwz r0, 0x14(r1);
+        mtlr r0;
+        lwz r3, 0x8(r1);
+        addi r1, r1, 0x10;
+        li r0, 0;
+        bnelr;
+        lbz r0, 2197(r3);
+        blr;
+    )
+}
+kmCall(0x800dd1a4, LoadConnectGroupId);
+static BOOL RetryAfterRefusal(u32 profileId) {
+    DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    if (IsRefusalRetried() == 0 || mc == nullptr) return DWC::DWCi_RetryReserving(profileId);
+    OS::Report("Last room: its host said no, looking for it again\n");
+    LastRoom::OnRefused();
+    memset(&mc->newNodeInfo, 0, sizeof(mc->newNodeInfo));
+    mc->reqProfileID = 0;
+    mc->searchGroupIdRetryHostCount = 13;
+    mc->serverBrowserUpdateFlag = 2;  // as after an answer without the room
+    mc->sbUpdateTime = OS::GetTime();
+    mc->state = DWC::DWC_MATCH_STATE_CL_SEARCH_GROUPID_HOST;
+    return 1;
+}
+kmCall(0x800dd2e4, RetryAfterRefusal);
 
 // --- Guest: reservation retry ------------------------------------------------------------
 // DWCi_SendResvCommand arms a 6 s, single-datagram timeout. On expiry, DWCi_MatchProcess's
@@ -251,6 +321,8 @@ kmCall(0x800d66ac, RetryReservingDirect);
 // with each other the same way (mesh making, DWCi_MatchProcess's CL_WAITING case), and that pack pointed those
 // at the host too, so two guests never got a connection of their own. Another guest's advertised endpoint is
 // where the host sees it, and where the reservation it just answered went: right as it is.
+// But for one in our own home (since Beta 178, as in worldwide rooms): routers rarely send a packet for their own public address back in. Such two had
+// no connection of their own, the host relayed between them, and they lost each other when it was gone (Network/HostSwitch.hpp).
 kmRuntimeUse(0x801ede88);  // SOGetHostID
 static u32 NNSelfAddressForRouting() {
     typedef u32 (*SOGetHostIDFn)(void);
@@ -264,6 +336,7 @@ static u32 NNSelfAddressForRouting() {
     Mgr& mgr = Mgr::sInstance;
     DWC::MatchControl* mc = DWC::MatchControl::sInstance;
     if (mc != nullptr && mc->newNodeInfo.pid != mgr.hostPid) {
+        mgr.WorldwideRoute(*mc);
         OS::Report("DJ: routing to another guest %08x:%d pid=%u\n", mc->newNodeInfo.publicIP, mc->newNodeInfo.publicPort,
                    mc->newNodeInfo.pid);
     } else if (mc != nullptr && mgr.hostIp != 0) {
@@ -322,6 +395,32 @@ void CloseHalfwayJoin() {
     }
 }
 
+// --- Two players without a connection of their own (not in the pack this comes from, since Beta 178) ---
+// Behind ordinary routers two consoles only reach each other once each of them has sent the other something. DWC tries that by itself, but every guest for itself and one
+// player after the other: in a large room one had given up before the other even began, and the host went on passing on what they sent each other. That is slower, and they
+// lost each other when the host was gone (Network/HostSwitch.hpp). A small packet to every such player now and then keeps our router open for them: the next try gets through
+extern "C" const void* DWCi_GetGT2Connection(u8 aid);  // 800d2900
+static const u32 KNOCK_MS = 5000;
+
+void KnockAtRelayed() {
+    static u32 nextMs = 0;
+    Mgr& mgr = Mgr::sInstance;
+    const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    if (!Mgr::IsActive() || mc == nullptr || mc->nodeCount < 3) return;
+    const u32 now = static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime()));
+    if (nextMs != 0 && static_cast<s32>(now - nextMs) < 0) return;
+    nextMs = now + KNOCK_MS;
+    const int count = mc->nodeCount < 32 ? mc->nodeCount : 32;
+    for (int i = 0; i < count; ++i) {
+        const DWC::NodeInfo& node = mc->nodes[i];
+        if (node.pid == static_cast<u32>(mc->profileID) || node.aid >= 12 || node.publicIP == 0 || DWCi_GetGT2Connection(node.aid) != nullptr) continue;
+        u32 ip = node.publicIP;
+        u16 port = node.publicPort;
+        mgr.WorldwideHomeAddress(ip, port);
+        mgr.SendControl(ip, port, ControlPacket::PUNCH);
+    }
+}
+
 // --- Guest: a newcomer is announced while we are busy (not in the pack this comes from) ---
 // When somebody joins, the host sends everybody a SYN, and closes whoever doesn't answer it within 7 seconds (5 per
 // member in the game: Race/WiiLinkCodes.cpp). DWC only answers while it waits (CL_WAITING): not while it tries to
@@ -364,15 +463,21 @@ kmCall(0x80657980, RequestSuspendMatchWhileBusy);  // resume
 // SOGetHostID() + gt2GetLocalPort() - our LAN address. That is right on one subnet and wrong
 // across a NAT. MatchControl.qr2IP/qr2Port hold the endpoint the host observed our HELLO
 // from, which is correct in both cases (and identical to the stock values on a LAN).
+static bool TellsHomeAddress(const DWC::MatchControl& mc) { return Mgr::IsWorldwide() || (Mgr::IsGuest() && mc.newNodeInfo.pid != Mgr::sInstance.hostPid); }
+static bool IsForHostAtHome(const DWC::MatchControl* mc) {  // our public address is of no use to a host in our own home (DirectTransport.cpp's HELLO_ACK)
+    const Mgr& mgr = Mgr::sInstance;
+    return Mgr::IsGuest() && mc != nullptr && mc->newNodeInfo.pid == mgr.hostPid && mgr.lanIp != 0 && !IsPublicAddress(mgr.hostIp);
+}
 static u32 TellAddrSelfIp() {
     typedef u32 (*SOGetHostIDFn)(void);
     const SOGetHostIDFn soGetHostID = reinterpret_cast<SOGetHostIDFn>(kmRuntimeAddr(0x801ede88));
     const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
-    if (Mgr::IsWorldwide() && mc != nullptr) {  // DirectWorldwide.cpp: the address that console can reach, if not the public one
+    if (mc != nullptr && TellsHomeAddress(*mc)) {  // DirectWorldwide.cpp: the address that console can reach, if not the public one
         u32 ip = 0;
         u16 port = 0;
         if (Mgr::sInstance.WorldwideTellAddress(*mc, ip, port)) return ip;
     }
+    if (IsForHostAtHome(mc)) return Mgr::sInstance.lanIp;
     if (Mgr::IsActive() && mc != nullptr && mc->qr2IP != 0) return mc->qr2IP;
     return soGetHostID();
 }
@@ -383,11 +488,12 @@ static u32 TellAddrSelfPort(void* socket) {
     typedef u32 (*Gt2GetLocalPortFn)(void*);
     const Gt2GetLocalPortFn gt2GetLocalPort = reinterpret_cast<Gt2GetLocalPortFn>(kmRuntimeAddr(0x8010acd4));
     const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
-    if (Mgr::IsWorldwide() && mc != nullptr) {
+    if (mc != nullptr && TellsHomeAddress(*mc)) {
         u32 ip = 0;
         u16 port = 0;
         if (Mgr::sInstance.WorldwideTellAddress(*mc, ip, port)) return port;
     }
+    if (IsForHostAtHome(mc)) return Mgr::sInstance.localPort;
     if (Mgr::IsActive() && mc != nullptr && mc->qr2Port != 0) return mc->qr2Port;
     return gt2GetLocalPort(socket);
 }

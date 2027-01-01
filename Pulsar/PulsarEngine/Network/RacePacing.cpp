@@ -2,6 +2,7 @@
 #include <Dolphin/DolphinIOS.hpp>
 #include <Network/RaceLink.hpp>
 #include <Network/RaceSocket.hpp>
+#include <Network/RoomTrailer.hpp>
 #include <MarioKartWii/Kart/KartManager.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/Race/RaceData.hpp>
@@ -200,6 +201,7 @@ static void SendEvenly(RKNet::Controller *controller, u32 peers) {
         if (turn == lastTurns[aid])
             continue;
         lastTurns[aid] = turn;
+        RoomTrailer::Add(*controller, aid);
         controller->SendAidNextRACEPacket(aid);
     }
 }

@@ -1,5 +1,7 @@
 #include <kamek.hpp>
+#include <Network/HostSwitch.hpp>
 #include <DirectJoin/LateJoin.hpp>
+#include <DirectJoin/LastRoom.hpp>
 #include <SlotExpansion/BattleArenas.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <DirectJoin/DirectJoin.hpp>
@@ -121,15 +123,17 @@ static bool IsRoomHost() {
     return controller != nullptr && controller->roomType == RKNet::ROOMTYPE_FROOM_HOST;
 }
 
+bool IsWatching() { return s_watcherVote >= 0; }
+
 bool HasLeftRace(u8 aid) {
     return aid < 12 && (s_goneAids >> aid & 1) != 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// Host: the players who raced since the room's start
+// The players who raced since the room's start: every console keeps them, for the day it is the host (Network/HostSwitch.hpp)
 
 // Their points, so that a player who drops out and comes back gets them back: each console keeps its own total and tells the others at
-// every vote, so a console that left has lost it. And their Extended Teams team, for the same player. The host keeps them by profile
+// every vote, so a console that left has lost it. And their Extended Teams team, for the same player. The room keeps them by profile
 // id. A console without an account of its own has a made-up one (DirectJoinEntry.cpp's TryUpgradeOfflineProfile, 0x6xxxxxxx), the same
 // for as long as the game runs, but another one after a restart: such a player is then found by their Mii (FindReturningPlayer)
 struct PointsEntry {
@@ -228,7 +232,7 @@ static u8 GetSlotOfPlayer(const RKNet::Controller& controller, u8 playerId) {
     return (playerId > 0 && controller.aidsBelongingToPlayerIds[playerId - 1] == controller.aidsBelongingToPlayerIds[playerId]) ? 1 : 0;
 }
 
-// The host keeps everyone's points twice a race: when it loads (everyone's total before it, which the vote's packets just put into the
+// Everyone's points are kept twice a race: when it loads (everyone's total before it, which the vote's packets just put into the
 // race's players), and when its points are added (the total after it, for a player who then leaves during the vote). A player whose
 // console went away during the race keeps what it had before it, as in the game: it is not in that race's results
 static u32 s_racePids[12];  // who each of the race's players was when the race loaded (profile ids, 0 for none)
@@ -246,7 +250,7 @@ static void OnRaceLoad() {
     if (!IsFriendRoom(controller) || racedata == nullptr) return;
     s_raceAids = static_cast<u16>(controller->subs[controller->currentSub].availableAids);
     const RacedataScenario& scenario = racedata->racesScenario;
-    if (!IsRoomHost() || !IsJoinableKind(scenario)) return;
+    if (!IsJoinableKind(scenario)) return;
     UI::ExtendedTeamManager* teams = UI::ExtendedTeamManager::sInstance;
     const bool hasTeams = HasExtendedTeams(GetKind(scenario), System::sInstance->netMgr.hostContext) && teams != nullptr;
     for (u8 playerId = 0; playerId < scenario.playerCount && playerId < 12; ++playerId) {
@@ -265,7 +269,7 @@ static RaceLoadHook onRaceLoad(OnRaceLoad);
 
 void RecordRaceEnd(const RacedataScenario& scenario) {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
-    if (!IsRoomHost()) return;
+    if (!IsFriendRoom(controller)) return;
     for (u8 playerId = 0; playerId < scenario.playerCount && playerId < 12; ++playerId) {
         const u32 pid = s_racePids[playerId];
         const u8 aid = controller->aidsBelongingToPlayerIds[playerId];
@@ -566,6 +570,7 @@ static bool IsOwnVoteClosed(const RKNet::Controller& controller) {
 }
 
 void NetworkTick() {
+    Network::HostSwitch::NetworkTick();
     RKNet::Controller* controller = RKNet::Controller::sInstance;
     if (!IsFriendRoom(controller)) {
         if (s_publicRaceOver && IsPublicRoom(controller) && !IsOwnVoteClosed(*controller)) {
@@ -916,8 +921,14 @@ static void WatchRaceClock(const RKNet::RH1Handler& rh1) {
 // Where the host is, by the slot the lobby's and the vote's packets share: nothing in it during a race, the vote's packets at a vote,
 // the lobby's, which are shorter, in the room
 static HostPlace FindHost(const RKNet::Controller& controller, const RKNet::ControllerSub& sub) {
-    if (sub.hostAid >= 12) return HOST_RACING;
-    const RKNet::PacketHolder<void>* holder = GetLastReceivedHolder(controller, sub.hostAid, RKNet::PACKET_SELECTROOM);
+    u32 aid = sub.hostAid;
+    if (aid >= 12) return HOST_RACING;
+    if (aid == sub.localAid) {  // it watches, and is the room's host itself by now (Network/HostSwitch.hpp): where one of those goes who race. They go by the race count
+        const u32 racers = sub.availableAids & ~s_lateAids & ~(1 << sub.localAid);
+        for (aid = 0; aid < 12 && (racers >> aid & 1) == 0;) ++aid;
+        if (aid >= 12) return HOST_IN_LOBBY;  // nobody races any more
+    }
+    const RKNet::PacketHolder<void>* holder = GetLastReceivedHolder(controller, aid, RKNet::PACKET_SELECTROOM);
     if (holder == nullptr || holder->packetSize == 0) return HOST_RACING;
     return holder->packetSize < sizeof(RKNet::SELECTPacket) ? HOST_IN_LOBBY : HOST_VOTING;
 }
@@ -1058,6 +1069,7 @@ static void ApplyVoteState(const RKNet::Controller& controller, const RKNet::Con
         params->combos[i].selKart = kart;
     }
     ApplyHostSettings(false);
+    Network::ForgetGPRules();  // (another room's; this one's come with its vote)
     ApplyTeams(controller, false);
     ApplyKnockout(sub);
     s_restorePoints = true;
@@ -1073,7 +1085,7 @@ static SectionId SectionAfterRace(bool twoPlayers) {
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
     Racedata::sInstance->menusScenario.settings.gametype = GAMETYPE_DEFAULT;
     const u32 kind = GetStateKind();
-    const bool roomGone = sub.connectionCount <= 1 || (sub.availableAids & 1) == 0 || sub.hostAid != 0;
+    const bool roomGone = sub.connectionCount <= 1 || sub.hostAid >= 12;  // (another console can be the host by now: Network/HostSwitch.hpp)
     bool racesOver;
     if (s_hostPlace != HOST_RACING) racesOver = s_hostPlace == HOST_IN_LOBBY;
     else if (IsBattleKind(kind) && (GetStateContext() & (1 << PULSAR_EXTENDEDTEAMS)) == 0) racesOver = (s_state.pages[PAGE_WINS] >> 8) >= 2 || (s_state.pages[PAGE_WINS] & 0xFF) >= 2;
@@ -1153,8 +1165,11 @@ bool HandleWaitingPage(Pages::FriendRoomWaiting& page) {
     const bool isDirectJoin = Mgr::IsActive();
 
     if (s_step == STEP_IDLE) {
-        // Which way this join goes. Direct Join: the host said its room was racing (Mgr::lateJoin). Retro WFC: the friend's status did
-        const bool isLate = isDirectJoin ? (mgr.lateJoin && mgr.mode == MODE_GUEST && mgr.enteredRoom) : IsFriendRaceOpen(*controller, page.friendIdx);
+        // Which way this join goes. Direct Join: the host said its room was racing (Mgr::lateJoin). Retro WFC: the friend's status did. Back to a room by its
+        // number there (LastRoom.hpp), nobody has said anything, as its host may be no friend: this way in any case, which ends as an ordinary join if the
+        // room turns out to be in its lobby
+        const bool isGoingBack = LastRoom::IsGoingBack();
+        const bool isLate = isDirectJoin ? (mgr.lateJoin && mgr.mode == MODE_GUEST && mgr.enteredRoom) : isGoingBack || IsFriendRaceOpen(*controller, page.friendIdx);
         if (!isLate) {
             s_step = STEP_ORDINARY;
             return false;
@@ -1166,7 +1181,8 @@ bool HandleWaitingPage(Pages::FriendRoomWaiting& page) {
         s_lateAids = 0;
         s_voteWithoutStateFrames = 0;
         OS::Report("Late join: joining a race under way (%s)\n", isDirectJoin ? "Direct Join" : "Retro WFC");
-        page.messageWindow.SetMessage(UI::BMG_DJ_JOINING_RACE);
+        if (isGoingBack) LastRoom::ShowSearching(page);
+        else page.messageWindow.SetMessage(UI::BMG_DJ_JOINING_RACE);
         s_step = STEP_CONNECT;
         s_frames = 0;
     }
@@ -1181,9 +1197,10 @@ bool HandleWaitingPage(Pages::FriendRoomWaiting& page) {
     rh1->isPrepared = true;
     ++s_frames;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-    const bool isIn = sub.localAid < 12 && sub.connectionCount > 1 && (sub.availableAids & (1 << sub.localAid)) != 0 && sub.hostAid == 0;
+    const bool isIn = sub.localAid < 12 && sub.connectionCount > 1 && (sub.availableAids & (1 << sub.localAid)) != 0 && sub.hostAid < 12;
     if (s_step == STEP_CONNECT) {
         if (!isIn) {  // a refusal ends in an error (the game's network's own, or WatchRefusedJoin's)
+            if (LastRoom::IsGoingBack()) s_frames = 0;  // that search ends by itself, and may wait for the end of the room's vote
             if (s_frames > CONNECT_TIMEOUT_FRAMES) {
                 GiveUp(*controller, "no way into the room's network");
                 return false;

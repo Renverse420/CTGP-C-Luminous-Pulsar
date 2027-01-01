@@ -1,4 +1,5 @@
 #include <UI/RoomKick/RoomKickPage.hpp>
+#include <Network/HostSwitch.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -167,7 +168,7 @@ void RoomKickPage::OnBackPress(u32 hudSlotId) {
 
 void RoomKickPage::OnYesNoClick(u32 choice, PushButton& button) {
     if (choice == 0) {
-        DWC::CloseConnectionHard(this->aidIdx[this->selectedIdx]);
+        Network::HostSwitch::Kick(this->aidIdx[this->selectedIdx]); //closes the connection in half a second
     }
 }
 

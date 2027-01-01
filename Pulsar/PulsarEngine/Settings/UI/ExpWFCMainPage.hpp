@@ -4,7 +4,7 @@
 #include <MarioKartWii/UI/Page/Other/WFCMenu.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 
-//Extends WFCMainMenu to add a settings button
+//Extends WFCMainMenu to add a settings button, and the question whether to go back to a friend room this console dropped out of
 namespace Pulsar {
 namespace UI {
 
@@ -14,10 +14,20 @@ public:
         this->onSettingsClick.subject = this;
         this->onSettingsClick.ptmf = &ExpWFCMain::OnSettingsButtonClick;
         this->onButtonSelectHandler.ptmf = &ExpWFCMain::ExtOnButtonSelect;
+        this->onBackChoice.subject = this;
+        this->onBackChoice.ptmf = &ExpWFCMain::OnBackChoice;
     }
     void OnInit() override;
     void OnActivate() override;
+    void AfterControlUpdate() override;
+    void OnResume() override;
 private:
+    void OnBackChoice(u32 choice, PushButton& button);
+    void GoBackToRoom();
+    PtmfHolder_2A<ExpWFCMain, void, u32, PushButton&> onBackChoice;
+    u32 backRoom; //the one that was asked about, 0: none
+    u32 backChoice; //0: go back, 1: no, else: nothing was clicked
+    bool isBackAsked;
     void OnSettingsButtonClick(PushButton& PushButton, u32 r5);
     void ExtOnButtonSelect(PushButton& pushButton, u32 hudSlotId);
     PtmfHolder_2A<ExpWFCMain, void, PushButton&, u32> onSettingsClick;

@@ -91,7 +91,7 @@ void Mgr::SendControl(u32 ip, u16 port, u8 type, u32 groupId, u32 ipA, u16 portA
 }
 
 // An address of the internet: not one of a home network, nor one a provider shares between its customers
-static bool IsPublicAddress(u32 ip) {
+bool IsPublicAddress(u32 ip) {
     const u32 a = ip >> 24;
     if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
     if ((ip & 0xFFF00000) == 0xAC100000) return false;  // 172.16.0.0/12
@@ -110,7 +110,7 @@ static bool IsPublicAddress(u32 ip) {
 // The last only while the host can be here at all (HostMayBeHome). Otherwise somebody on a shared network (a dormitory, a hotel) could
 // play the host of any code typed there.
 bool Mgr::IsHostAddress(u32 ip) const {
-    if (ip == 0 || codeIp == 0) return false;
+    if (ip == 0 || (codeIp == 0 && findRoom == 0)) return false;  // (a room that is looked for by its number: only where the server says)
     if (ip == codeIp) return true;
     const u32 serverSaid = traversalHostIp;
     if (serverSaid != 0 && ip == serverSaid) return true;
@@ -170,9 +170,16 @@ void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
                 if (!knowsLateJoin) flags = 0;
                 if (!knowsLateJoin || (flags & CONTROL_FLAG_JOINABLE) == 0) groupId = 0;
             }
+            // Not in the pack this comes from: a new host (Network/HostSwitch.hpp) isn't console 0. An older build's game takes only that one for the host: it would sit in
+            // the room and keep everybody else from starting. It is answered as before the room was open, too
+            const RKNet::Controller* controller = RKNet::Controller::sInstance;
+            if (stage == STAGE_IN_ROOM && (packet.flags & CONTROL_FLAG_ANY_HOST) == 0 && controller->subs[controller->currentSub].localAid != 0) {
+                flags = 0;
+                groupId = 0;
+            }
             // (someone waiting for a race asks 3 times a second: only the answers that let somebody in are logged)
             if (groupId != 0) OS::Report("DJ: HELLO from %08x:%d pid=%08x flags=%x\n", srcIp, srcPort, packet.pid, flags);
-            SendControl(srcIp, srcPort, ControlPacket::HELLO_ACK, groupId, srcIp, srcPort, flags);
+            SendControl(srcIp, srcPort, ControlPacket::HELLO_ACK, groupId, srcIp, srcPort, static_cast<u16>(flags | CONTROL_FLAG_HOMES));
             break;
         }
         case ControlPacket::HELLO_ACK: {
@@ -193,12 +200,14 @@ void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
                 OS::Report("DJ: HELLO_ACK host=%08x:%d pid=%08x group=%08x us=%08x:%d flags=%x\n", srcIp, srcPort, packet.pid,
                            packet.groupId, packet.ipA, packet.portA, packet.flags);
             }
+            hostAnswerMs = static_cast<u32>(OS::TicksToMilliseconds(OS::GetTime()));
             hostSeen = true;
             // Late join (LateJoin.hpp): where the host's room is. A racing room is asked until one of its races can be joined (the host
             // gives its group id then), or until it is back in its lobby
             const u16 phase = packet.flags & CONTROL_FLAGS_ROOM_PHASE;
             hostFlags = phase;
             if (packet.groupId == 0) return;  // keep probing; UI shows "waiting for host", or that the room is racing
+            if (findRoom != 0 && packet.groupId != findRoom) return;  // another room at that address
             if ((phase & CONTROL_FLAG_IN_GP) != 0 && (phase & CONTROL_FLAG_JOINABLE) == 0) return;  // (a group id without a way in: not this build's host)
             lateJoin = (phase & CONTROL_FLAG_IN_GP) != 0;
             if (lateJoin) OS::Report("DJ: the room is racing, joining its race (flags %x)\n", phase);
@@ -209,6 +218,11 @@ void Mgr::OnControlPacket(u32 srcIp, u16 srcPort, const ControlPacket& packet) {
             
             DWC::MatchControl* mc = DWC::MatchControl::sInstance;
             publicIp = packet.ipA != 0 ? packet.ipA : discoveredIp;
+            // Not in the pack this comes from (Beta 178): a host in our own home sees our home-network address. The others can't reach us there, only the
+            // host could pass on what they sent us, and once it was gone we were too (Network/HostSwitch.hpp). They are told our public address; what
+            // goes between two consoles of one home uses their home-network addresses all the same (WorldwideHomeAddress, TellAddrSelfIp). Not with an older
+            // host: it would send its answers to that public address, and they'd never arrive
+            if ((packet.flags & CONTROL_FLAG_HOMES) != 0 && !IsPublicAddress(publicIp) && IsPublicAddress(discoveredIp)) publicIp = discoveredIp;
             if (mc != nullptr && publicIp != 0) {
                 mc->qr2IP = publicIp;
                 mc->qr2Port = packet.portA != 0 ? packet.portA : localPort;
@@ -292,6 +306,13 @@ static int UnrecognizedTap(GT2::Socket* socket, u32 ip, u16 port, u8* message, i
         const ControlPacket* packet = reinterpret_cast<const ControlPacket*>(message);
         if (packet->magic == CONTROL_MAGIC) {
             self.OnControlPacket(ip, port, *packet);
+            return 1;
+        }
+    }
+    if (len == static_cast<int>(sizeof(LivePacket))) {  // as long as the next one
+        const LivePacket* packet = reinterpret_cast<const LivePacket*>(message);
+        if (packet->magic == LIVE_MAGIC) {
+            self.OnLivePacket(ip, port, *packet);
             return 1;
         }
     }
@@ -424,11 +445,27 @@ static bool IsDue(u64 last, u32 intervalMs) {
 // for 25 s after its last sign. (Until 2026-12-13 the first such answer ended it for the session; then the profile id was all the server
 // asked for, so a game started again was never refused.)
 void Mgr::TraversalHostTick() {
-    if (mode != MODE_HOST || traversalIp == 0 || joinCode == 0) return;
+    if (mode != MODE_HOST || traversalIp == 0 || joinCode == 0 || IsLiveKnown()) return;  // (LiveRoom.cpp's messages keep the code as well)
     if (stage != STAGE_HOST_READY && stage != STAGE_IN_ROOM) return;
     const bool answered = traversalRegistered || traversalTaken;
     if (!IsDue(traversalLastSend, answered ? TRAVERSAL_KEEPALIVE_MS : TRAVERSAL_RETRY_MS)) return;
     SendTraversal(TraversalPacket::REGISTER);
+}
+
+// Network/HostSwitch.cpp: the room's host is gone, and this console, a guest until now, hosts it. From here on it does what a host does: it answers those who
+// knock, and tells the room server where the room is. The room keeps its code and its group id (DWC has it, from the join)
+void Mgr::TakeOverRoom() {
+    if (mode != MODE_GUEST) return;
+    OS::Report("DJ: this console hosts the room now, group=%08x\n", hostGroupId);
+    liveAnswerMs = 0;
+    liveNextMs = 0;
+    liveIsOthers = false;
+    traversalRegistered = false;
+    traversalTaken = false;
+    traversalLastSend = 0;
+    needsBeacon = true;
+    stage = STAGE_IN_ROOM;
+    mode = MODE_HOST;  // last: the menu thread goes by it
 }
 
 // Until the host answers: each LOOKUP also has the server ask the host to punch toward us again,
@@ -533,7 +570,7 @@ static int SendMatchFrameDirect(void* sb, const char* addressString, int port, c
         u32 ip = 0;
         const s32 fd = GetRawSocketFd();
         if (fd >= 0 && ParseDottedIp(addressString, ip)) {
-            if (Mgr::IsWorldwide()) {  // a console of our own home is reached at its home-network address (DirectWorldwide.cpp)
+            {  // a console of our own home is reached at its home-network address (DirectWorldwide.cpp)
                 u16 homePort = static_cast<u16>(port);
                 Mgr::sInstance.WorldwideHomeAddress(ip, homePort);
                 port = homePort;

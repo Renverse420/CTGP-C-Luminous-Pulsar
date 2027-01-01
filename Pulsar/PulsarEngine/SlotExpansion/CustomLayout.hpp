@@ -19,6 +19,7 @@ public:
     static void Init(IO& io, const char* modFolder); //System::InitIO, after the cups: the pack's count is the size of the layout
     static void Load(); //reads the file; after the BMGs are loaded (the tracks' names) and before CupsConfig::SetLayout
     static void Save(); //writes it, on the game's task thread
+    static IO* GetTaskIO() { return io; } //for the task thread's other small file (DirectJoin/LastRoom.cpp), nullptr: none
 
     static u32 GetCupCount() { return cupCount; } //the cups that can be filled: the pack's, 0 for a pack without CTs
     static u32 GetPlaceCount() { return cupCount * 4; }

@@ -16,6 +16,7 @@ bool HasNewFrame();  // false: this pass has nothing to send
 bool TakeUrgent();  // true once after something about the local player that those who are near should see soon
 bool TakeEvent();  // the same for a thrown item or a hit, which everybody should have soon
 bool Send(RKNet::Controller &controller, u32 aid, RaceTrailer &trailer);
+u32 GetSilenceMs(u32 aid);  // since the last packet from that console
 
 }  // namespace RaceLink
 

@@ -12,6 +12,7 @@
 #include <MarioKartWii/Audio/RSARPlayer.hpp>
 #include <MarioKartWii/System/Identifiers.hpp>
 #include <hooks.hpp>
+#include <DirectJoin/LastRoom.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -100,6 +101,7 @@ static void OnOnlineQuitConfirm_DisconnectAndStopSound(void* sceneSoundManager) 
                              sid == SECTION_P1_WIFI_BT_LIVEVIEW || sid == SECTION_P2_WIFI_BT_LIVEVIEW);
             }
             if (sectionMgr && sectionMgr->curSection) {
+                DirectJoin::LastRoom::Leave();
                 sectionMgr->curSection->ScheduleDisconnection();
             }
         }

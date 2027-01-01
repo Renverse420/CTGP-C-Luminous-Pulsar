@@ -29,6 +29,8 @@
 #include <kamek.hpp>
 #include <DirectJoin/DirectJoinUI.hpp>
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/LastRoom.hpp>
+#include <include/c_stdio.h>
 #include <core/rvl/DWC/DWCMatch.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
@@ -101,6 +103,13 @@ int DirectJoin_ServerBrowserLimitUpdateA(ServerBrowser sb, bool async,
                                    const char *serverFilter, int maxServers) {
     if (Pulsar::DirectJoin::Mgr::IsActive()) return 0;
 
+    // Retro WFC, back to a room by its number (DirectJoin/LastRoom.hpp): only when it lets somebody in right now
+    char openFilter[256];
+    const DWC::MatchControl* mc = DWC::MatchControl::sInstance;
+    if (mc != nullptr && mc->state == DWC::DWC_MATCH_STATE_CL_SEARCH_GROUPID_HOST && DirectJoin::LastRoom::IsJoining()) {
+        snprintf(openFilter, sizeof(openFilter), "%s and (dwc_suspend = 0) and (numplayers < 11)", serverFilter);
+        serverFilter = openFilter;
+    }
     return ServerBrowserLimitUpdateA(sb, async, disconnectOnComplete, 
                                      basicFields, numBasicFields, 
                                      serverFilter, maxServers);

@@ -7,6 +7,7 @@
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <MarioKartWii/RKNet/ROOM.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
+#include <UI/RoomMessages.hpp>
 
 /*Extends FriendRoom to add a settings and a change teams button; contrary to the other two pages where the settings are present,
 here they are added as a layer. That is because the FriendRoom still needs to run in the background as it is what checks when players join/leave,
@@ -63,6 +64,8 @@ private:
     //once the code exists (UpdateRoomCode)
     void UpdateRoomCode(bool hidden);
     LayoutUIControl roomCode;
+    LayoutUIControl messagePills[RoomMessages::Bubbles::count]; //who is gone from the room, and who is its host now
+    RoomMessages::Bubbles messageBubbles;
     u64 roomCodeShown; //the code its text was made for
     bool isRoomCodeSet; //false until the text is made, and again when the page opens
     //The host's start of a friend room race or battle: since 2026-12-14 the room's Close opens the host settings at once (OnCloseButtonClick),
