@@ -173,7 +173,7 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
             raceCount = 23;
             break;
         case(11):
-            raceCount = 33;
+            raceCount = 31;
             break;
         case(12):
             raceCount = 0;
