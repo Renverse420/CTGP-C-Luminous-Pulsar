@@ -13,6 +13,7 @@ CTGP Revolution Classic and Luminous Redux
 ### Online
 
 - Direct Connection: friend rooms without Retro WFC. The host shares a 12-digit room code, and no port forwarding is needed. (Ported from Optllizer's Pulsar pack, based on code by patchzy and Alex Chadwick; with its own room server)
+- Find a Room: a list of everybody who hosts a friend room on Direct Connection, with the number of players and what they play. The host is asked whether you can come in. A room that is racing lets you watch right away, and the host decides at the next vote. In your Host Settings you can hide your rooms from the list.
 - Choose Retro WFC or Direct Connection from a popup, and switch between them without restarting.
 - Worldwides on Direct Connection: VS, Battle and Online TT.
 - Choose your worldwide room: where you pick a mode, you see how many people are playing it right now. If there is more than one room, a list shows each room's host with their VR, the number of players, and whether the room is racing or voting. In a racing room, you watch the race and play the next one. A voting or full room lets you in as soon as it can. Works on Retro WFC and Direct Connection. (The ideas for the player count and for filtering the server's list of rooms are from Retro Rewind)
@@ -34,6 +35,10 @@ CTGP Revolution Classic and Luminous Redux
 | Choosing a worldwide room: Luminous Redux | The same in CTGP Classic |
 | :---: | :---: |
 | ![Choosing a worldwide room: Luminous Redux](docs/images/worldwide-rooms-luminous.jpg) | ![The same in CTGP Classic](docs/images/worldwide-rooms-classic.jpg) |
+
+| Find a Room on Direct Connection | The host is asked |
+| :---: | :---: |
+| ![Find a Room on Direct Connection](docs/images/find-a-room.jpg) | ![The host is asked](docs/images/find-a-room-host.jpg) |
 
 | Late join in Luminous Redux: watching until the next battle | Late join in CTGP Classic |
 | :---: | :---: |
@@ -67,9 +72,9 @@ CTGP Revolution Classic and Luminous Redux
 | :---: | :---: |
 | ![Event Table](docs/images/event-table-2.jpg) | ![Room table after three Grand Prix, with teams](docs/images/room-table-2.jpg) |
 
-| Its QR code | Creating or joining a Direct Connection room |
+| Its QR code | Direct Connection: create a room, join one or find one |
 | :---: | :---: |
-| ![Its QR code](docs/images/room-table-qr-2.jpg) | ![Creating or joining a Direct Connection room](docs/images/direct-connection-room-2.jpg) |
+| ![Its QR code](docs/images/room-table-qr-2.jpg) | ![Direct Connection: create a room, join one or find one](docs/images/direct-connection-room-3.jpg) |
 
 | Room table editor: the host picks a name or a score | A new name | A new score |
 | :---: | :---: | :---: |
@@ -306,6 +311,7 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - [wfc-patcher-wii](https://github.com/WiiLink24/wfc-patcher-wii) by WiiLink: the checks against harmful data on Direct Connection. Online communications credit to [WiiLink WFC](https://wfc.wiilink.ca).
 - patchzy and Alex Chadwick (Chadderz): the code that Direct Connection is based on.
 - Gabriela Orzechowska: GameCube adapter support from [Cosmos](https://github.com/Gabriela-Orzechowska/MKW-Cosmos), based on Chadderz's [wup-028-bslug](https://github.com/Chadderz121/wup-028-bslug), and LE-CODE's extended presence flags.
+- [Insane Kart Wii's launcher](https://github.com/insanekartwii/IKW-launcher) by ToadetteHackFan (GPL v3): how the game talks to the GameCube adapter under IOS 58.
 - [CTGP-C Luminous Projects](https://github.com/CTGP-C-Luminous-Projects), with ErSossiega's work: Extended Teams.
 - Game codes by B_squo, Brawlbox, Bully, Chadderz, CLF78, east_, JoshuaMK, Marioiscool246, MrBean35000vr, riidefi, Ro, Sponge, Star, Stebler, TheGamingBram, Toadette Hack Fan, Vega, XeR, WiiLink and Wiimmfi. Rambo ported the input display and made the switch between names, times and friend codes.
 - The room table: QR codes after Project Nayuki's [generator](https://www.nayuki.io/page/qr-code-generator-library), and hlorenzi's [table maker](https://gb.hlorenzi.com/table).
