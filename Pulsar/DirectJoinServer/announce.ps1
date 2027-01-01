@@ -4,6 +4,7 @@
 #   -Pack Luminous                   Luminous Redux: its betas in Desktop\Dolphin-x64\User\Load\Riivolution, key in Documents\Luminous Update Key
 #   -Pack Classic                    CTGP Classic: its betas in Desktop\CLASSIC\User\Load\Riivolution, key in Documents\CTGP Classic Update Key
 #   announce.ps1                     asks for the beta's number and what changed, shows the message, and sends it after a Yes
+#                                    (CTGP Classic is out of beta since v5.0.0.0: the version as the zip's name has it, "v5.0.1.3". Inside, the numbers go on: v5 Beta 68 was 68, v5.0.0 is 69)
 #   announce.ps1 -Number 93 -Text 'New cups\nFixed the item wheel'   without those questions; -Yes: without the last one too
 #   announce.ps1 -Withdraw           no message any more (until the next announcement)
 #   -NoFiles                         only the message: nobody can download the beta in the game
@@ -62,18 +63,20 @@ $packs = @{
         # The pictures of the launcher's screen, in the pack's folder since Beta 130: only the launcher reads them, from the card. An install brings them;
         # a game that runs on top of its pack misses nothing without them, so they keep nobody from downloading (Test-Extra)
         Extras = '^LumReduxBETA/Launcher/' }
-    Classic = @{ Title = 'CTGP Classic'; Id = 0x29C; Folder = 'ctgpclassicB'; Betas = (Join-Path $env:USERPROFILE 'Desktop\CLASSIC\User\Load\Riivolution')
+    Classic = @{ Title = 'CTGP Classic'; Id = 0x29C; Folder = 'ctgpclassic'; Betas = (Join-Path $env:USERPROFILE 'Desktop\CLASSIC\User\Load\Riivolution')
         Zip = '^CTGP Classic v5 Beta (\d+)\.*\.zip$'; BetaName = 'v5 Beta {0}'; KeyFolder = 'CTGP Classic Update Key'
-        FirstWithDownload = 1; FirstWithNewFiles = 1 # every v5 beta has the loader and the code for both
+        # out of beta (the user, 2027-01-01): the third number is the pack's updates, the last one the track updates since v5.0.0.0, in a zip's name those of the day it was made
+        FirstRelease = 69; ReleaseZip = '^CTGP Classic v5\.0\.(\d+)\.(\d+)\.zip$'; ReleaseName = 'v5.0.{0}'
+        # v5.0.0 is where downloads begin anew: the betas were in another folder (ctgpclassicB) with another XML, so they get v5.0.0 as a zip, and every later version can be downloaded
+        FirstWithDownload = 69; FirstWithNewFiles = 1 # every v5 beta had the loader and the code for both
         FirstWithPacks = 14 # v5 Beta 14 has Luminous Beta 112's UpdateStorage.cpp (any /~update/ bundle) and UpdateClient.cpp (Since); Betas 1-13 only knew the one bundle
-        FirstWithTracks = 47 # the beta that the track updates start from
-        # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. Pack folder ctgpclassicB since v5 Beta 8. And the CTGP Classic Launcher, in the zips since v5 Beta 30,
+        FirstWithTracks = 69 # the version whose tracks every later one's download has (the track updates themselves start from v5 Beta 47)
+        # v4's HUD color copies (none since v5 Beta 5): no XML line put them on the disc. The betas' pack folder was ctgpclassicB since v5 Beta 8. And the CTGP Classic Launcher, in the zips since v5 Beta 30,
         # and its channel's WADs, since v5 Beta 33: no game reads them from the disc
         Skip = '^ctgpclassicB?/Assets/RaceAssets_[^/]+\.szs$|^(apps/CTGPClassicLauncher|CTGPClassicLauncher|wad/CTGPClassicLauncher)/'
         # v5 Beta 31 has Luminous Beta 130's updater and the CTGP Classic Launcher 0.11.0: an install by the launcher, its own files, its screen's pictures (as above)
         FirstWithInstall = 31; Xml = 'Riivolution/ctgpclassic.xml'; FirstWithSelf = 31
-        XmlFine = @{ '2991/459208911' = @('3891/4060365941') } # v5 Beta 63's lost the same three save choices; before it: v5 Beta 8 to 62's
-        Own = '^(apps/CTGPClassicLauncher|CTGPClassicLauncher)/(?!\.|accept\.txt$)[^/]+$'; Extras = '^ctgpclassicB/Launcher/' }
+        Own = '^(apps/CTGPClassicLauncher|CTGPClassicLauncher)/(?!\.|accept\.txt$)[^/]+$'; Extras = '^ctgpclassic/Launcher/' }
 }
 if (-not $Pack) {
     ''; 'Which pack?'; '  1 = Luminous Redux'; '  2 = CTGP Classic'
@@ -94,7 +97,20 @@ $firstWithInstall = [int]$p.FirstWithInstall # 0: this pack has no launcher that
 $firstWithSelf = [int]$p.FirstWithSelf # 0: nor one that replaces itself
 $firstWithTracks = [int]$p.FirstWithTracks # 0: this pack has no track updates
 $trackLine = '^' + [regex]::Escape($packFolder) + '/(Binaries/(Config\.pul|Arenas\.pul|CupIcons\.pul|Tracks\.txt)|Tracks/[^/]+\.szs|Ghosts/Experts/[^/]+\.rkg|CTBRSTM/[^/]+_[nf]\.brstm)$' # djtracks.py's PATHS
-function Get-BetaName([int]$number) { return $p.BetaName -f $number }
+$zipTracks = @{} # the last number of the names of a pack's zips that is out of beta (Get-Betas)
+function Get-BetaName([int]$number) {
+    if (-not $p.FirstRelease -or $number -lt $p.FirstRelease) { return $p.BetaName -f $number }
+    if (-not $zipTracks.ContainsKey($number)) { [void](Get-Betas) }
+    return ($p.ReleaseName -f ($number - $p.FirstRelease)) + $(if ($zipTracks.ContainsKey($number)) { ".$($zipTracks[$number])" })
+}
+function Get-Betas { # number = its full zip
+    $list = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) {
+        if ($f.Name -match $p.Zip) { $list[[int]$Matches[1]] = $f.FullName }
+        elseif ($p.ReleaseZip -and $f.Name -match $p.ReleaseZip) { $n = $p.FirstRelease + [int]$Matches[1]; $zipTracks[$n] = [int]$Matches[2]; $list[$n] = $f.FullName }
+    }
+    return $list
+}
 $newOn = Get-BetaName $firstWithPacks # the first beta with Beta 112's updater (long notes, QR code, Since): Beta 112, CTGP Classic v5 Beta 14
 $bundlePath = '/~update/bundle.pul'; $bundleMax = 64KB # the files up to this size go in the bundle (UpdateStorage.cpp's bundlePath)
 $storedMax = 30; $placeMax = 64MB; $servedMax = 500; $releaseMax = 1000MB # stored files (UpdateState.hpp), a stored file's place and the files the game serves (UpdateStorage.cpp), djserver.py's 1 GB
@@ -329,7 +345,6 @@ function Test-Installable([string]$name) {
     return ($name -match "^$f/") -or ($p.Xml -and $name -ieq $p.Xml)
 }
 function Get-CardPath([string]$name) { if ($p.Xml -and $name -ieq $p.Xml) { return '/riivolution/' + ($name -split '/')[-1] }; return '/' + $name }
-function Get-Betas { $list = @{}; foreach ($f in @(Get-ChildItem -LiteralPath $BetaFolder -File -ErrorAction SilentlyContinue)) { if ($f.Name -match $p.Zip) { $list[[int]$Matches[1]] = $f.FullName } }; return $list }
 # A beta's files as its download has them: the track line's are the ones of the beta that the track updates start from, in every beta after it
 $tracksZip = ''
 function Get-Contents([int]$number, $betas) {
@@ -633,10 +648,12 @@ if ($Withdraw) {
 else {
     if ($Number -lt 0) {
         $newest = @((Get-Betas).Keys | Sort-Object)[-1]
-        $answer = Read-Host $(if ($newest) { "Which beta is out now? Its number (Enter: $newest, the newest zip)" } else { 'Which beta is out now? Its number' })
+        $what = if ($p.FirstRelease) { 'Which version is out now?' } else { 'Which beta is out now? Its number' }
+        $answer = Read-Host $(if ($newest) { "$what (Enter: $(if ($p.FirstRelease) { Get-BetaName $newest } else { $newest }), the newest zip)" } else { $what })
         if (-not $answer.Trim()) { $answer = "$newest" }
-        if ($answer -notmatch '^\s*(\d{1,6})\s*$') { throw 'That is no number.' }
-        $Number = [int]$Matches[1]
+        if ($p.FirstRelease -and $answer -match '^\s*v?5\.0\.(\d{1,5})(\.\d{1,4})?\s*$') { $Number = $p.FirstRelease + [int]$Matches[1] }
+        elseif ($answer -match '^\s*(\d{1,6})\s*$') { $Number = [int]$Matches[1] }
+        else { throw 'That is no number.' }
     }
     if ($Number -lt 1) { throw 'The number must be 1 or more.' }
     $name = Get-Clean $(if ($Name) { $Name.Trim() } else { Get-BetaName $Number })
