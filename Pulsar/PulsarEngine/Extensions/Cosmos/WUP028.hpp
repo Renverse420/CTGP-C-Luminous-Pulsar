@@ -80,7 +80,7 @@ struct InterruptMsg4 {
 
 class WUP028Manager {
 public:
-    WUP028Manager() : isStarted(false), isWorking(false), isInit(false), adapterId(-1U) {}
+    WUP028Manager() : isStarted(false), isWorking(false), isInit(false), adapterId(-1U), buffers5(nullptr), round5(0) {}
     static void CreateStaticInstance();
     static WUP028Manager* GetStaticInstance() { return sInstance; }
     void CustomPADRead(PAD::Status* status);
@@ -96,6 +96,7 @@ private:
         sInstance->OnUsbPoll(ret);
     }
     void OnUsbPoll(s32 ret);
+    void OnReport(const u8* report);
 
     // Version 4
     void OnInitVer4();
@@ -109,6 +110,23 @@ private:
     }
     void OnUsbInitVer4(s32 ret);
 
+    // Version 5 (IOS 58, in which the launcher starts the game when the pack is on a USB drive). Not in Cosmos: the steps are those of Insane Kart Wii's launcher
+    enum Step5 { STEP5_VERSION, STEP5_CHANGED, STEP5_ATTACHED, STEP5_RESUMED, STEP5_PARAMETERS, STEP5_STARTED, STEP5_REPORT };
+    struct Buffers5 {  // IOS reads and writes them: each begins on a line of 0x20 bytes of its own
+        u32 head[0x10];  // the adapter's number and what is asked of it, then the start command's header
+        u32 pollHead[0x10];
+        u8 start[0x20];
+        u8 report[(POLL_SIZE + 0x1f) & ~0x1f];
+        u32 version[8];
+        IOS::IOCtlvRequest startArgs[4];
+        IOS::IOCtlvRequest pollArgs[4];
+    };
+    void OnInitVer5();
+    void Ask5(Step5 step, IOS::IOCtlType type, void* in, s32 inSize, void* out, s32 outSize);
+    void AskInterrupt5(Step5 step, IOS::IOCtlvRequest* args, u32* head, u8* data, u32 size);
+    static void OnVer5Callback(s32 ret, void* arg) { sInstance->OnVer5(reinterpret_cast<u32>(arg), ret); }
+    void OnVer5(u32 tag, s32 ret);
+
     bool isStarted;
     bool isWorking;
     bool isInit;
@@ -116,6 +134,9 @@ private:
     u64 lastDataWrite;
     u32 hidFd;
     u32 adapterId;
+    Buffers5* buffers5;
+    u32 round5;  // another one with every adapter that is plugged in: what IOS still answers about the one before doesn't count
+    u32 devices5;
 
     alignas(0x20) u32 deviceChangeSizeBuffer[0x180];
     alignas(0x20) u32 tmpBufferSize[0x20];

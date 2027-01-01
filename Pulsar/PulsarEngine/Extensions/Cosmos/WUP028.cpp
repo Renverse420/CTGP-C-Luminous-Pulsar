@@ -68,14 +68,8 @@ void WUP028Manager::OnInit() {
         OnInitVer4();
     }
     else {
-        s32 ret5 = IOS::IOCtl(this->hidFd, IOS::IOCTL_HID5_GET_VERSION, nullptr, 0, nullptr, 0);
-        if (ret5 == 0x50001) {
-            this->hidVersion = 5;
-            //OnInitVer5();
-        }
-        else {
-            this->hidVersion = -1;
-        }
+        this->hidVersion = -1;
+        OnInitVer5();
     }
 }
 
@@ -122,13 +116,11 @@ static alignas(0x20) InterruptMsg4 InitMsg4  = { 0, 0, 0, 0, -1, ENDPOINT_OUT, s
 static alignas(0x20) InterruptMsg4 PollMsg4  = { 0, 0, 0, 0, -1, ENDPOINT_IN, POLL_SIZE, PollMsgBuffer };
 static alignas(0x20) InterruptMsg4 RumbleMsg4  = { 0, 0, 0, 0, -1, ENDPOINT_OUT, sizeof(RumbleMsgBuffer), RumbleMsgBuffer };
 
-void WUP028Manager::OnUsbPoll(s32 ret) {
-    if (ret >= 0) {
-        this->isWorking = true;
-        if (*PollMsgBuffer == 0x21) {
+void WUP028Manager::OnReport(const u8* report) {
+        if (*report == 0x21) {
             s32 isr = OS::DisableInterrupts();
             for (int i = 0; i < 4; i++) {
-                u8* data = PollMsgBuffer + (i * 9 + 1);
+                const u8* data = report + (i * 9 + 1);
                 u8 status = data[0] >> 4;
                 if (status != 1 && status != 2) {
                     this->status[i].error = -1;
@@ -162,6 +154,12 @@ void WUP028Manager::OnUsbPoll(s32 ret) {
             this->lastDataWrite = OS::GetTime();
             OS::RestoreInterrupts(isr);
         }
+}
+
+void WUP028Manager::OnUsbPoll(s32 ret) {
+    if (ret >= 0) {
+        this->isWorking = true;
+        OnReport(PollMsgBuffer);
         OS::DCFlushRange(PollMsgBuffer, sizeof(PollMsgBuffer));
         ret = IOS::IOCtlAsync(this->hidFd, IOS::IOCTL_HID4_INTERRUPT_IN,
             &PollMsg4, sizeof(PollMsg4), nullptr, 0,
@@ -217,6 +215,101 @@ void WUP028Manager::OnUsbInitVer4(s32 ret) {
             WUP028Manager::OnUsbPollCallback, nullptr);
     }
     else OnError();
+}
+
+// ---- Version 5
+void WUP028Manager::OnInitVer5() {
+    this->buffers5 = new (Pulsar::System::sInstance->heap, 0x20) Buffers5;
+    if (this->buffers5 == nullptr) return;
+    memset(this->buffers5, 0, sizeof(Buffers5));
+    Ask5(STEP5_VERSION, IOS::IOCTL_HID5_GET_VERSION, nullptr, 0, this->buffers5->version, sizeof(this->buffers5->version));
+}
+
+void WUP028Manager::Ask5(Step5 step, IOS::IOCtlType type, void* in, s32 inSize, void* out, s32 outSize) {
+    if (IOS::IOCtlAsync(this->hidFd, type, in, inSize, out, outSize, OnVer5Callback, reinterpret_cast<void*>(this->round5 << 8 | step)) < 0) {
+        this->adapterId = -1U;
+        this->isWorking = false;
+    }
+}
+
+// The start command goes out, a report comes in: the number of each kind of buffer says which
+void WUP028Manager::AskInterrupt5(Step5 step, IOS::IOCtlvRequest* args, u32* head, u8* data, u32 size) {
+    args[0].address = head;  // (again every time: the game's function turns the addresses into IOS's own)
+    args[0].size = 0x40;
+    args[1].address = data;
+    args[1].size = size;
+    const bool isOut = step == STEP5_STARTED;
+    if (IOS::IOCtlvAsync(this->hidFd, IOS::IOCTL_HID5_INTERRUPT, isOut ? 2 : 1, isOut ? 0 : 1, args, OnVer5Callback, reinterpret_cast<void*>(this->round5 << 8 | step)) < 0) {
+        this->adapterId = -1U;
+        this->isWorking = false;
+    }
+}
+
+// Each answer asks for the next thing. Two are always under way in the end: the next report, and the next change of what is plugged in
+void WUP028Manager::OnVer5(u32 tag, s32 ret) {
+    Buffers5& buffers = *this->buffers5;
+    const u32 step = tag & 0xFF;
+    if (step > STEP5_ATTACHED && tag >> 8 != (this->round5 & 0xFFFFFF)) return;
+    if (ret < 0) {
+        this->adapterId = -1U;
+        this->isWorking = false;
+        return;
+    }
+    switch (step) {
+        case STEP5_VERSION:
+            OS::DCInvalidateRange(buffers.version, sizeof(buffers.version));
+            if (buffers.version[0] != 0x50001) return;
+            this->hidVersion = 5;
+            Ask5(STEP5_CHANGED, IOS::IOCTL_HID5_GET_DEVICE_CHANGE, nullptr, 0, this->deviceChangeSizeBuffer, 0x180);
+            break;
+        case STEP5_CHANGED:
+            this->devices5 = ret;
+            Ask5(STEP5_ATTACHED, IOS::IOCTL_HID5_ATTACH_FINISH, nullptr, 0, nullptr, 0);
+            break;
+        case STEP5_ATTACHED: {
+            OS::DCInvalidateRange(this->deviceChangeSizeBuffer, 0x180);
+            u32 device = -1U;
+            for (u32 i = 0; i < this->devices5 && i < 0x180 / 12; ++i) {  // 12 bytes each: its number, what it is, and something else
+                if (this->deviceChangeSizeBuffer[i * 3 + 1] == DEVICE_ID) {
+                    device = this->deviceChangeSizeBuffer[i * 3];
+                    break;
+                }
+            }
+            if (device == -1U) this->isWorking = false;
+            if (device != this->adapterId) {
+                this->adapterId = device;
+                ++this->round5;
+                if (device != -1U) {
+                    memset(buffers.head, 0, sizeof(buffers.head));
+                    buffers.head[0] = device;
+                    buffers.head[2] = 1;  // on
+                    Ask5(STEP5_RESUMED, IOS::IOCTL_HID5_SET_RESUME, buffers.head, 0x20, nullptr, 0);
+                }
+            }
+            Ask5(STEP5_CHANGED, IOS::IOCTL_HID5_GET_DEVICE_CHANGE, nullptr, 0, this->deviceChangeSizeBuffer, 0x180);
+            break;
+        }
+        case STEP5_RESUMED:
+            Ask5(STEP5_PARAMETERS, IOS::IOCTL_HID5_GET_DEVICE_PARAMETERS, buffers.head, 0x20, buffers.head + 8, 0x60);  // (into the rest of both headers: nobody reads it)
+            break;
+        case STEP5_PARAMETERS:
+            memset(buffers.head, 0, sizeof(buffers.head) + sizeof(buffers.pollHead));
+            buffers.head[0] = this->adapterId;
+            buffers.pollHead[0] = this->adapterId;
+            buffers.start[0] = CMD_INIT;
+            AskInterrupt5(STEP5_STARTED, buffers.startArgs, buffers.head, buffers.start, 1);
+            break;
+        case STEP5_STARTED:
+            this->isInit = true;
+            AskInterrupt5(STEP5_REPORT, buffers.pollArgs, buffers.pollHead, buffers.report, POLL_SIZE);
+            break;
+        case STEP5_REPORT:
+            OS::DCInvalidateRange(buffers.report, sizeof(buffers.report));
+            this->isWorking = true;
+            OnReport(buffers.report);
+            AskInterrupt5(STEP5_REPORT, buffers.pollArgs, buffers.pollHead, buffers.report, POLL_SIZE);
+            break;
+    }
 }
 
 void WUP028Manager::CreateStaticInstance() {

@@ -113,6 +113,7 @@ s32 IOCtlAsync(s32 fd, IOCtlType ioctl, void* buffer_in, s32 len_in, void* buffe
 
 s32 IOCtlAsync(); //80194158
 s32 IOCtlv(s32 fd, IOCtlType ioctl, s32 countIv, s32 countIO, IOCtlvRequest* argv);
+s32 IOCtlvAsync(s32 fd, IOCtlType ioctl, s32 countIv, s32 countIO, IOCtlvRequest* argv, AsyncCallback cb, void* ctxt); //801944fc
 s32 Open2ndInst(const char* path, Mode mode);
 extern s32 fs_fd;
 
