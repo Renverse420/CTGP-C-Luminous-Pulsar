@@ -25,7 +25,6 @@ CTGP Revolution Classic and Luminous Redux
 - A small bubble under the item box says who disconnected, and in friend rooms who the new host is. The next voting screen says it again.
 - 60 seconds on every voting screen instead of 30.
 - All online races are 150cc.
-- No disconnects for being idle. (Code by Bully)
 - Settings button on the online voting screen.
 
 | Retro WFC or Direct Connection | Worldwide or a friend room |
@@ -108,20 +107,21 @@ CTGP Revolution Classic and Luminous Redux
 
 ### In-game updater
 
-- The main menu tells you when a new beta is out and what changed, including every beta you missed.
+- The main menu tells you when a new version is out and what changed, including every version you missed.
 - Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar.
-- Check for Updates on the license page, which also shows your beta.
-- Changelog: a list of what changed in every beta and track update, opened from the license page or Check for Updates. The Track Updates button lists the track updates alone.
-- Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new beta. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks.
+- Check for Updates on the license page, which also shows your version.
+- Changelog: a list of what changed in every version and track update, opened from the license page or Check for Updates. The Track Updates button lists the track updates alone.
+- Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new version of the pack. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks.
+- CTGP Classic has version numbers like v5.0.1.3: the third number counts the versions of the pack, the last one the track updates.
 - Track Tool: the Windows program that the packs' project managers publish them with. It checks every file first, updates itself, and the tracks of an earlier update can come back.
 
 | What changed in each beta you missed | The download |
 | :---: | :---: |
 | ![What changed in each beta you missed](docs/images/update-message-2.jpg) | ![The download](docs/images/update-download-2.jpg) |
 
-| Every track update in one list |
-| :---: |
-| ![Every track update in one list](docs/images/track-updates-list.jpg) |
+| Every track update in one list (Luminous Redux) | The same in CTGP Classic (made-up updates) |
+| :---: | :---: |
+| ![Every track update in one list (Luminous Redux)](docs/images/track-updates-list.jpg) | ![The same in CTGP Classic (made-up updates)](docs/images/track-updates-list-classic.jpg) |
 
 | A track update in the game (a made-up one) | The Track Tool | One of its tracks |
 | :---: | :---: | :---: |
@@ -129,14 +129,17 @@ CTGP Revolution Classic and Luminous Redux
 
 | Changelog in Luminous Redux | Changelog in CTGP Classic |
 | :---: | :---: |
-| ![Changelog in Luminous Redux](docs/images/luminous-changelog-2.jpg) | ![Changelog in CTGP Classic](docs/images/classic-changelog.jpg) |
+| ![Changelog in Luminous Redux](docs/images/luminous-changelog-2.jpg) | ![Changelog in CTGP Classic](docs/images/classic-changelog-2.jpg) |
 
 ### Luminous Launcher
 
 - Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack)
 - It opens with its menu and waits until you choose: start the pack or install its channel. Every connected Wii Remote and GameCube controller works there.
 - Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution. (Saving on the SD card ported from Retro Rewind)
-- A downloaded beta is installed into the pack's folder on the SD card, and the launcher updates itself with it.
+- A downloaded version is installed into the pack's folder on the SD card, and the launcher updates itself with it.
+- The pack can be on a USB drive (FAT32) instead of the SD card. The channel on the Wii Menu still needs an SD card. (USB drivers from Insane Kart Wii's launcher)
+- A GameCube adapter for USB works the launcher's menu. (From Insane Kart Wii's launcher)
+- Faster reading from the SD card. (By patchzyy) When the card has come loose, a box says so, and the game goes on once it is back. (The idea is from Insane Kart Wii's launcher)
 - A screen in the pack's look.
 - A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu.
 - On a Wii or Wii U, the main menu of both packs has a button that opens the pack's launcher. (Based on code by Kazuki, ported by Brawlbox)
@@ -306,12 +309,12 @@ Luminous Redux and CTGP Classic are built on other people's work. Thank you to e
 - [OptPack](https://github.com/Optllizer/OptPack) by Optllizer: this repository started from its version of Pulsar. Direct Connection, the KO options and the room worldwides are ported from Optllizer's work too.
 - [Kamek](https://github.com/Treeki/Kamek) by Treeki: brings the code into the game.
 - [Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar) by ZPL and the Retro Rewind Team: extended VR, HUD colors, team menus, conditional objects and routes, saving on the SD card, the trophy files' format, ghost replay speeds, the Discord status and invites, and the [launcher](https://github.com/Retro-Rewind-Team/rr-launcher) that the Luminous Launcher is a fork of.
-- patchzyy: the [netcode for Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar/commit/536f4016bc7cba3f8591aa963299a04072499486) (GPL v3), which both packs' netcode is based on since Luminous Redux Beta 170 and CTGP Classic v5 Beta 58.
+- patchzyy: the [netcode for Retro Rewind](https://github.com/Retro-Rewind-Team/rr-pulsar/commit/536f4016bc7cba3f8591aa963299a04072499486) (GPL v3), which both packs' netcode is based on since Luminous Redux Beta 170 and CTGP Classic v5 Beta 58, and the [faster reading from the SD card](https://github.com/Retro-Rewind-Team/rr-launcher/pull/111) in the Wii launchers.
 - [Mario Kart Wii - Service Pack](https://github.com/mkw-sp/mkw-sp) by Pablo Stebler and the MKW-SP team: save states, the item wheel, the MKW-SP speedometer, the input display, name tags, the fix for ghosts and traffic cones, and the ideas for Restart in VS races and battles, the volume settings and two of the memory savings.
 - [wfc-patcher-wii](https://github.com/WiiLink24/wfc-patcher-wii) by WiiLink: the checks against harmful data on Direct Connection. Online communications credit to [WiiLink WFC](https://wfc.wiilink.ca).
 - patchzy and Alex Chadwick (Chadderz): the code that Direct Connection is based on.
 - Gabriela Orzechowska: GameCube adapter support from [Cosmos](https://github.com/Gabriela-Orzechowska/MKW-Cosmos), based on Chadderz's [wup-028-bslug](https://github.com/Chadderz121/wup-028-bslug), and LE-CODE's extended presence flags.
-- [Insane Kart Wii's launcher](https://github.com/insanekartwii/IKW-launcher) by ToadetteHackFan (GPL v3): how the game talks to the GameCube adapter under IOS 58.
+- [Insane Kart Wii's launcher](https://github.com/insanekartwii/IKW-launcher) by ToadetteHackFan (GPL v3): how the game talks to the GameCube adapter under IOS 58. In the Wii launchers, the USB drivers, the adapter in the menu and the idea of waiting for an SD card that has come loose.
 - [CTGP-C Luminous Projects](https://github.com/CTGP-C-Luminous-Projects), with ErSossiega's work: Extended Teams.
 - Game codes by B_squo, Brawlbox, Bully, Chadderz, CLF78, east_, JoshuaMK, Marioiscool246, MrBean35000vr, riidefi, Ro, Sponge, Star, Stebler, TheGamingBram, Toadette Hack Fan, Vega, XeR, WiiLink and Wiimmfi. Rambo ported the input display and made the switch between names, times and friend codes.
 - The room table: QR codes after Project Nayuki's [generator](https://www.nayuki.io/page/qr-code-generator-library), and hlorenzi's [table maker](https://gb.hlorenzi.com/table).
