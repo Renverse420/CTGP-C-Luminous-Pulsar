@@ -79,7 +79,8 @@ Worldwide rooms: one 48-byte UDP datagram per message, big-endian.
    6  u8  players   STATUS: consoles in the sender's room, itself included (1 = alone). PEER: in the named one's room
    7  u8  flags     STATUS: 1 = can take a newcomer (it hosts a room, or looks alone), 2 = its room is closed for now
                     (a race is about to start), 4 = it looks for a room, 8 = for one room only, see selfIp (since Beta 179).
-                    NONE: 1 = a room exists, but is closed (or full, for one room only), 2 = the one room is gone
+                    NONE: 1 = a room exists, but is closed (or full, for one room only), 2 = the one room is gone,
+                    4 (with 1) = the one room has no place for everybody at this console
    8  u32 roomKey   the game build's room key: only games of the same build meet
   12  u32 pid       the sender's profile id; in PEER and PUNCH the named console's
   16  u32 pool      which worldwide (mode and region): only games with the same number meet
@@ -119,12 +120,15 @@ Types:
 Who a game that looks is told to join: the fullest room that is open; if a room is only closed for a moment (its
 race is starting), nobody, so that it waits for that room and everybody ends up together; else the console that
 has been looking the longest, if that isn't the asker itself. So of two games that look, the newer joins the older.
+Whose room a groupId is, for the lists and the API: of two who say that they host it, the one who said so first, until nothing has been heard from it
+for 12 s. Players count, not consoles: a room of 11 has no place for a split screen.
 
 The worldwide API (since Beta 113): HTTP on --api (127.0.0.1:47801: only this machine), for the pack's Discord bot (lumbot). GET /worldwide
-answers JSON: {"updated", "rooms": [{"id": "DC-<room id>", "mode": "vs_666" (the pool: its kind and region), "players", "closed" (a race
+answers JSON: {"updated", "rooms": [{"id": "DC-<a number>", "mode": "vs_666" (the pool: its kind and region), "players", "closed" (a race
 is starting), "state" ("racing", else "voting", else "starting" when closed, else "open": from its host's ROSTER flags and "closed"),
 "since", "named" (whether its host sent who plays), "members": [{"name", "fc" ("1234-5678-9012" or ""), "rating" (or null)}]}],
-"searching": [{"mode", "players": [...as members], "unnamed": consoles looking alone that sent no names}]}. No room keys, no addresses.
+"searching": [{"mode", "players": [...as members], "unnamed": consoles looking alone that sent no names}]}. No room keys, no addresses. A
+room's id is the same as long as the room is there, and isn't its groupId.
 The public worldwide list (2026-12-21): --public-api (none unless given, e.g. 0.0.0.0:47802) answers the same GET /worldwide to anyone, for the
 Luminous & Classic Launcher's Direct Connection tab: a copy at most 2 s old, 2 questions a second (burst 4) and 8 connections per address,
 questions of 8 KB at most, 429 when an address asks too often. Besides it only the track updates are there (/tracks/..., djtracks.py); nothing else of the server is reachable through it.
@@ -219,6 +223,7 @@ import json
 import logging
 import mmap
 import os
+import secrets
 import socket
 import struct
 import time
@@ -246,7 +251,9 @@ WW_PACKET = struct.Struct(">IBBBBIIIIIHHIIHHI")
 assert WW_PACKET.size == 48
 WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
 WW_HOST, WW_CLOSED, WW_WANT, WW_ONE_ROOM = 1, 2, 4, 8  # STATUS flags
-WW_BUSY, WW_GONE = 1, 2  # NONE flags
+WW_BUSY, WW_GONE, WW_FULL = 1, 2, 4  # NONE flags (FULL since Beta 179, with BUSY)
+WW_HEARD = 12.0  # seconds since a room's last STATUS (its host sends one every 5) in which nobody else is taken for its host
+WW_POOLS = frozenset(kind << 16 | region for kind in (0x7673, 0x6274) for region in (666, 667, 668, 669))  # "vs" and "bt" of both packs, each with its Online TT
 WW_MAX_PLAYERS = 12
 WW_ROSTER = 6  # since Beta 113: who plays (the notes' "6 ROSTER")
 ROSTER_VOTING, ROSTER_RACING = 1, 2  # its flags
@@ -886,12 +893,14 @@ class Room:
 class Seeker:
     """A game that looks for a worldwide room, or hosts one."""
     __slots__ = ("addr", "public", "lan", "room_key", "pool", "pid", "token", "group_id", "players", "flags", "order",
-                 "last_seen", "closed_since", "room_since", "roster", "roster_group", "roster_at", "roster_flags")
+                 "last_seen", "closed_since", "room_since", "hosts", "hosts_since", "roster", "roster_group", "roster_at", "roster_flags")
 
     def __init__(self, order):
         self.order = order  # who came first: of two that look, the newer joins the older
         self.closed_since = None
         self.room_since = None  # wall clock: since when it has had a room of 2 or more
+        self.hosts = None  # the group id of the room it says it hosts, and since when it has said so
+        self.hosts_since = 0.0
         self.roster = None  # who plays there (ROSTER): [{"name", "fc", "rating"}], of the room roster_group, at roster_at
         self.roster_group = 0
         self.roster_at = 0.0
@@ -919,7 +928,7 @@ class RateLimiter:
 
 
 class RoomServer(asyncio.DatagramProtocol):
-    WW_HOST, WW_CLOSED, ROSTER_VOTING, ROSTER_RACING = WW_HOST, WW_CLOSED, ROSTER_VOTING, ROSTER_RACING  # for djrooms.py
+    WW_HOST, WW_CLOSED, WW_POOLS, ROSTER_VOTING, ROSTER_RACING = WW_HOST, WW_CLOSED, WW_POOLS, ROSTER_VOTING, ROSTER_RACING  # for djrooms.py
 
     def __init__(self, ttl, max_rooms, limiter, news=None, releases=None, classic_news=None, classic_releases=None, tracks=None):
         self.ttl = ttl
@@ -950,6 +959,7 @@ class RoomServer(asyncio.DatagramProtocol):
         self.ww_ttl = 30.0  # seconds a game is kept without a STATUS
         self.ww_patience = 150.0  # seconds a closed room keeps the others waiting for it
         self.ww_alive = 8.0  # seconds after a STATUS during which only the same token may speak for that game
+        self.secret = secrets.token_bytes(16)  # for public_id
 
     def connection_made(self, transport):
         self.transport = transport
@@ -1088,6 +1098,8 @@ class RoomServer(asyncio.DatagramProtocol):
             self.send(addr, LOOKUP_FAIL, room_key, pid, code)
             return
         self.counts["found"] += 1
+        if self.live is not None:
+            self.live.on_code(code, addr[0], pid, now)
         self.send(addr, LOOKUP_ACK, room_key, 0, code, room.public)  # where the host is, and nothing else about it
         self.send(room.addr, PUNCH_REQUEST, room_key, 0, code, public)
 
@@ -1160,6 +1172,9 @@ class RoomServer(asyncio.DatagramProtocol):
             seeker.room_since = time.time()
         seeker.flags = flags
         seeker.last_seen = now
+        hosts = group_id if flags & WW_HOST and seeker.players >= 2 else None
+        if seeker.hosts != hosts:
+            seeker.hosts, seeker.hosts_since = hosts, now
         if flags & WW_CLOSED:
             if seeker.closed_since is None:
                 seeker.closed_since = now
@@ -1173,8 +1188,9 @@ class RoomServer(asyncio.DatagramProtocol):
             if best is None or best.pid == pid:
                 self.ww_send(addr, WW_NONE, 0, WW_GONE, pool_key, pid, 0, None, None, public, token)
                 return
-            if best.flags & WW_CLOSED or best.players >= WW_MAX_PLAYERS:
-                self.ww_send(addr, WW_NONE, best.players, WW_BUSY, pool_key, pid, 0, None, None, public, token)
+            is_full = not self.ww_has_place(best, seeker, now)
+            if best.flags & WW_CLOSED or is_full:
+                self.ww_send(addr, WW_NONE, best.players, WW_BUSY | (WW_FULL if is_full else 0), pool_key, pid, 0, None, None, public, token)
                 return
         else:
             best, wait = self.ww_pick(seeker, now)
@@ -1215,34 +1231,53 @@ class RoomServer(asyncio.DatagramProtocol):
             return [], 0
         return seeker.roster, seeker.roster_flags
 
+    def ww_has_place(self, room, asker, now):
+        """Whether everybody at the asker's console fits into that room. STATUS counts consoles; a split screen's second player is only in the ROSTER."""
+        there = max(room.players, len(self.roster_of(room, now)[0]))
+        return there + (2 if len(self.roster_of(asker, now)[0]) == 2 else 1) <= WW_MAX_PLAYERS
+
+    def ww_rooms(self, now, room_key=None):
+        """The worldwide rooms: (room key, pool, group id) -> the entry of its host. Two can say that they host the same one: a host who left without a word
+        next to the room's new one, or somebody who only says so. Whoever said it first has it, as long as it is heard from."""
+        rooms = {}
+        for seeker in self.seekers.values():
+            if seeker.hosts is None or now - seeker.last_seen > self.ww_ttl or (room_key is not None and seeker.room_key != room_key):
+                continue
+            key = (seeker.room_key, seeker.pool, seeker.group_id)
+            is_heard = now - seeker.last_seen <= WW_HEARD
+            rank = (is_heard, -seeker.hosts_since if is_heard else seeker.last_seen, -seeker.order)
+            if key not in rooms or rank > rooms[key][0]:
+                rooms[key] = (rank, seeker)
+        return {key: seeker for key, (_, seeker) in rooms.items()}
+
+    def public_id(self, group_id):
+        """A room's number for the API: not its real one."""
+        return int.from_bytes(hashlib.blake2b(group_id.to_bytes(4, "big"), key=self.secret, digest_size=4).digest(), "big")
+
     def worldwide_report(self, now):
         """The rooms and the games that look alone, for the API (the notes' "The worldwide API")."""
-        rooms, searching = {}, {}
-        for seeker in self.seekers.values():
+        rooms, searching = [], {}
+        hosts = self.ww_rooms(now)
+        for seeker in list(hosts.values()) + [s for s in self.seekers.values() if s.hosts is None]:
             if now - seeker.last_seen > self.ww_ttl:
                 continue
             named = seeker.roster is not None and now - seeker.roster_at <= ROSTER_MAX_AGE
             mode = pool_mode(seeker.pool)
-            if seeker.players >= 2 and seeker.flags & WW_HOST:
+            if seeker.hosts is not None:
                 named = named and seeker.roster_group == seeker.group_id
-                key = (seeker.room_key, seeker.pool, seeker.group_id)
-                old = rooms.get(key)
-                if old is not None and old[0] >= seeker.last_seen:
-                    continue  # a host that left, not forgotten yet: the room's new host speaks for it
                 closed = bool(seeker.flags & WW_CLOSED)
                 racing = named and bool(seeker.roster_flags & ROSTER_RACING)
                 voting = named and bool(seeker.roster_flags & ROSTER_VOTING)
                 state = "racing" if racing else "voting" if voting else "starting" if closed else "open"  # the room is closed while it votes
-                rooms[key] = (seeker.last_seen, {"id": "DC-%08X" % seeker.group_id, "mode": mode, "players": seeker.players, "closed": closed,
-                                                 "state": state, "since": iso_time(seeker.room_since), "named": named,
-                                                 "members": list(seeker.roster) if named else []})
+                rooms.append({"id": "DC-%08X" % self.public_id(seeker.group_id), "mode": mode, "players": seeker.players, "closed": closed,
+                              "state": state, "since": iso_time(seeker.room_since), "named": named, "members": list(seeker.roster) if named else []})
             elif seeker.flags & (WW_WANT | WW_HOST):
                 entry = searching.setdefault(mode, {"mode": mode, "players": [], "unnamed": 0})
                 if named:
                     entry["players"].extend(seeker.roster[:2])
                 else:
                     entry["unnamed"] += 1
-        return {"updated": iso_time(time.time()), "rooms": sorted((r for _, r in rooms.values()), key=lambda r: (r["since"] or "", r["id"])),
+        return {"updated": iso_time(time.time()), "rooms": sorted(rooms, key=lambda r: (r["since"] or "", r["id"])),
                 "searching": sorted(searching.values(), key=lambda e: e["mode"])}
 
     def ww_pick(self, asker, now):
@@ -1264,7 +1299,7 @@ class RoomServer(asyncio.DatagramProtocol):
                 if other.order < asker.order and (lone is None or other.order < lone.order):
                     lone = other
                 continue
-            if not other.flags & WW_HOST or other.players >= WW_MAX_PLAYERS:
+            if not other.flags & WW_HOST or not self.ww_has_place(other, asker, now):
                 continue
             if other.flags & WW_CLOSED:
                 if other.closed_since is not None and now - other.closed_since < self.ww_patience:

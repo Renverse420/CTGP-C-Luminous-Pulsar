@@ -143,9 +143,24 @@ another console hosts when the host is gone, and the room keeps its code:
 - Nobody takes a room from a host that has players with it and is heard from. The next console gets it when the host says that it leaves,
   when nothing has come from it for 10 seconds, or when it says that it's alone while the other one isn't: it lost its connection, and
   the others play on without it.
+- Once somebody has come in to watch without the host's yes, or was kicked, the room only goes at once to an address that the server knows
+  from it: a host's, one that has looked up its code, or one that the host has let in. Any other has to wait 10 seconds longer, and only
+  gets it if nobody else hosts it by then.
 - The room's code leads to the new host from then on, unless the address the code stands for has opened another room with it.
 - A player who lost the connection asks for the room by its number and is sent to its host, whoever that is by now.
 - Without `djrooms.py` next to it, the server works as before, and says so in its log when it starts.
+
+**The lists of rooms** (`djrooms.py`): worldwides since Luminous Redux Beta 179 and CTGP Classic v5 Beta 67, friend rooms since Beta 180 and
+v5 Beta 68 (Find a Room). A game that asks gets up to 20 rooms with the host's name, the number of players, what they play, and whether the
+room is in its lobby, voting, racing or full. There are no addresses, room codes or profile ids in a list. At most 3 rooms of one address are
+in it, and the full ones are left out first. A friend room stays out of it when its host has set Find a Room to Hidden in the Host Settings.
+
+**Asking a friend room's host** (Find a Room):
+
+- A room in its lobby: the server passes the question on, and the player waits for the answer. No answer within a minute is a no.
+- A room that isn't in its lobby: the player comes in to watch, and the host is asked at the next vote.
+- After a no, or when the host has kicked them, a player can't ask that room again for 10 minutes.
+- No more than 2 questions of one address are open at a room at a time.
 
 `check_server.py` plays somebody who wants a host's room with the host's profile id ("the host's profile id alone doesn't get somebody
 else the room", "nor does it close the room", "worldwide: nobody else can take a game off the list").
