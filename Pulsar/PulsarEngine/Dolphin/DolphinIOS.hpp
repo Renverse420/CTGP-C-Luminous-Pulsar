@@ -20,6 +20,19 @@ enum DolphinIOCTL {
     //only the native version (WiiCompiled) has these; to be asked only once it is known to be one
     IOCTL_WIICOMPILED_DISCORD_SET_JOIN = 0x100,
     IOCTL_WIICOMPILED_DISCORD_TAKE_JOIN = 0x101,
+    IOCTL_WIICOMPILED_TAKE_TYPED_TEXT = 0x102, //not in every version of it: TakeTypedText asks once
+};
+
+enum TypedTextMode {
+    TYPED_DIGITS = 1, //0 to 9 and the keys below, nothing else
+    TYPED_TEXT = 2,
+};
+
+//in the typed text, besides its letters
+enum TypedKey {
+    TYPED_DELETE = 0x08,
+    TYPED_OK = 0x0D,
+    TYPED_BACK = 0x1B,
 };
 
 /**
@@ -130,6 +143,15 @@ bool SetDiscordJoin(const char* partyId, const char* secret);
  * @return true: secret has one, or is empty when there is none
  */
 bool TakeDiscordJoin(char* secret, u32 length, u32 waitMilliseconds);
+
+/**
+ * @brief What was typed on the computer's own keyboard since the last call (WiiCompiled only). To be asked every frame while a page takes text: for that long the keys
+ * belong to the page, whatever controller the player has, and press none of its buttons
+ * @param text Gets the letters and TypedKeys, with a zero behind them
+ * @param count How many of them have room in text, with the zero
+ * @return true: there is something in it
+ */
+bool TakeTypedText(TypedTextMode mode, u16* text, u32 count);
 
 /**
  * @brief Reset the Discord presence

@@ -92,6 +92,8 @@ private:
     void OnTextChanged();
     void HandleDirections();
     void HandleDelete();
+    void HandleTypedText();
+    static bool IsOnAKey(u16 character);
     void ShowKeys();
     void ShowText();
     void GoBack(float delay);

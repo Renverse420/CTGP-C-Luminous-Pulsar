@@ -47,6 +47,7 @@ private:
     void OnButtonDeselect(PushButton& button, u32 hudSlotId) {}
     void OnBackPress(u32 hudSlotId);
     void TypeDigit(u32 digit);
+    void HandleTypedDigits();
     void UpdateOkKey();
     bool IsEmpty() const;
     u32 GetTypedValue() const;

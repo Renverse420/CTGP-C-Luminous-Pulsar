@@ -1,6 +1,7 @@
 #include <Settings/UI/NumberPadPage.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 #include <UI/EventTable/EventTable.hpp>
+#include <Dolphin/DolphinIOS.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -118,6 +119,25 @@ void NumberPad::BeforeControlUpdate() {
     else if(this->tableBottomBmg != 0 && this->currentState == STATE_ACTIVE && EventTablePage::IsRoomClosing()) {
         this->returnPageId = PAGE_NONE; //the room only goes on with its own page on top
         this->GoBack(0.0f);
+    }
+    else if(this->currentState == STATE_ACTIVE) this->HandleTypedDigits();
+}
+
+//the computer's own keyboard, in the PC version (Keyboard::HandleTypedText)
+void NumberPad::HandleTypedDigits() {
+    u16 typed[16];
+    if(!Dolphin::TakeTypedText(Dolphin::TYPED_DIGITS, typed, sizeof(typed) / sizeof(typed[0]))) return;
+    for(const u16* at = typed; *at != 0; ++at) {
+        if(*at >= '0' && *at <= '9') this->TypeDigit(*at - '0');
+        else if(*at == Dolphin::TYPED_DELETE) this->OnKeyClick(this->keys[KEY_BACKSPACE], 0);
+        else if(*at == Dolphin::TYPED_OK && !this->IsEmpty()) {
+            this->OnKeyClick(this->keys[KEY_OK], 0);
+            return; //the page is closing
+        }
+        else if(*at == Dolphin::TYPED_BACK) {
+            this->GoBack(0.0f);
+            return;
+        }
     }
 }
 

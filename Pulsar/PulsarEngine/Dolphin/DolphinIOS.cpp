@@ -135,6 +135,35 @@ bool TakeDiscordJoin(char* secret, u32 length, u32 waitMilliseconds) {
     return true;
 }
 
+bool TakeTypedText(TypedTextMode mode, u16* text, u32 count) {
+    static bool s_isMissing = false; // an older native version doesn't have it: asked once
+    text[0] = 0;
+    if (s_isMissing || !IsWiiCompiled() || OpenDolphin() < 0) {
+        return false;
+    }
+
+    u32 modeValue = mode;
+    IOS::IOCtlvRequest request[2];
+    request[0].address = &modeValue;
+    request[0].size = sizeof(u32);
+    request[1].address = text;
+    request[1].size = count * sizeof(u16);
+
+    if (IOS::IOCtlv(
+        s_dolphinFD,
+        (IOS::IOCtlType)IOCTL_WIICOMPILED_TAKE_TYPED_TEXT,
+        1,
+        1,
+        request) < 0) {
+        s_isMissing = true;
+        text[0] = 0;
+        return false;
+    }
+
+    text[count - 1] = 0;
+    return text[0] != 0;
+}
+
 // bool GetSpeedLimit(u32& speedLimit);
 // bool SetSpeedLimit(u32& speedLimit);
 // bool GetCPUSpeed(u32& cpuSpeed);

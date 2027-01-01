@@ -5,6 +5,7 @@
 #include <core/System/SystemManager.hpp>
 #include <core/nw4r/lyt/Material.hpp>
 #include <core/nw4r/lyt/TextBox.hpp>
+#include <Dolphin/DolphinIOS.hpp>
 
 //small rather than fast: the code counts against what the mod may take at startup (boot-memory note); none of this is time critical
 #pragma optimize_for_size on
@@ -353,6 +354,8 @@ void Keyboard::BeforeControlUpdate() {
         this->GoBack(0.0f);
         return;
     }
+    this->HandleTypedText();
+    if(this->isClosing) return;
     this->HandleDirections();
     this->HandleDelete();
     if(--this->framesToBlink == 0) {
@@ -460,6 +463,34 @@ void Keyboard::HandleDirections() {
 
 void Keyboard::HandleDelete() {
     if(IsRepeated(this->controlsManipulatorManager.holders[0].info.pressTimes[SWITCH_PRESS], 5, 3)) this->Delete();
+}
+
+//---------------- the computer's own keyboard ----------------
+
+//A letter of its keys, small or capital, or a space. Nothing else: the other fonts of the game and the table's page may not have it
+bool Keyboard::IsOnAKey(u16 character) {
+    if(character == ' ') return true;
+    for(u32 set = 0; set < SET_COUNT; ++set) for(u32 i = 0; i < characterCount; ++i) {
+        const u16 small = characters[set][i];
+        if(character == small) return true;
+        if(set != SET_LETTERS && set != SET_ACCENTS) continue;
+        if(((small >= 'a' && small <= 'z') || (small >= 0xE0 && small <= 0xFE)) && character == small - 0x20) return true;
+        if((small == 0xFF && character == 0x178) || (small == 0x153 && character == 0x152)) return true; //as GetCharacter
+    }
+    return false;
+}
+
+//In the PC version the player can just type, whatever controller they have (the user, 2027-01-01: "can you make the keyboard work on wiicompiled whenever the ingame keyboard shows up
+//regardless of the controller type"). Everywhere else there is never anything
+void Keyboard::HandleTypedText() {
+    u16 typed[32];
+    if(!Dolphin::TakeTypedText(Dolphin::TYPED_TEXT, typed, sizeof(typed) / sizeof(typed[0]))) return;
+    for(const u16* at = typed; *at != 0 && !this->isClosing; ++at) {
+        if(*at == Dolphin::TYPED_DELETE) this->Delete();
+        else if(*at == Dolphin::TYPED_OK) this->Confirm(0.0f);
+        else if(*at == Dolphin::TYPED_BACK) this->GoBack(0.0f);
+        else if(IsOnAKey(*at)) this->Type(*at);
+    }
 }
 
 //---------------- the text ----------------
