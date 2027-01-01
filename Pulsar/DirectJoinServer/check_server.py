@@ -3,8 +3,8 @@
 Checks a Direct Join room server from any PC: it plays a host and a guest on two sockets, and reports whether the
 server registers the room, finds it, sends the punch request to the host, and closes it again. It also plays
 somebody who wants the host's room for themselves, and reports whether the server keeps them out. Then it plays
-three games that look for a worldwide room, and reports whether the server sends them to each other as it should.
-Last, it asks what a game's main menu asks: which beta is the newest, and for that beta's files, if it has any, for
+three games that look for a worldwide room, and reports whether the server sends them to each other as it should,
+and a friend room that goes on with another host. Last, it asks what a game's main menu asks: which beta is the newest, and for that beta's files, if it has any, for
 each pack the server serves (Luminous Redux, CTGP Classic).
 
 Run:  python3 check_server.py <server address> [port]      (port default 47800)
@@ -45,6 +45,14 @@ RELEASE_LIST = struct.Struct(">IHHII")
 RELEASE_FILE = struct.Struct(">sBHI32s20s36s")
 # the packs, by the last word of a news or file message's header (djserver.py's PACKS)
 PACKS = {0: "", 0x29C: " (CTGP Classic)"}
+
+LIVE_MAGIC = 0x50554C52  # djrooms.py's
+LIVE_HEADER = struct.Struct(">IBBHIIIIIHHIIII")
+LIVE_INFO = struct.Struct(">8BI20s20s12x")
+ROOM, MINE, OTHERS, FIND, THERE, NOWHERE, COMING, LEFT = range(1, 9)
+LIVE_NAMES = {MINE: "MINE", OTHERS: "OTHERS", THERE: "THERE", NOWHERE: "NOWHERE", COMING: "COMING"}
+OLD_ROOMS = " - this djserver.py is from before Luminous Redux Beta 178, or djrooms.py isn't next to it: copy both over and restart it"
+
 OLD_PACKS = " - this djserver.py is from before CTGP Classic: copy the new one over and restart it"
 
 
@@ -173,6 +181,88 @@ def check_worldwide(server, report):
     for game in (a, c):  # leave nothing behind
         game.status(0, 1)
         game.receive(WW_OK)
+
+
+class Console:
+    """A console of a friend room, for the check of djrooms.py: its socket, and what it sends about the room."""
+
+    def __init__(self, server, number):
+        self.server, self.number = server, number
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(3.0)
+        self.sock.bind(("0.0.0.0", 0))
+        self.pid, self.token = random.randrange(1, 2 ** 31), random.randrange(1, 2 ** 32)
+
+    def send(self, ptype, consoles=0, pid=0):
+        data = LIVE_HEADER.pack(LIVE_MAGIC, 1, ptype, 0, TEST_ROOM_KEY, pid or self.pid, self.token, self.number, 0, 0, 0, 0, 0, 0, 1)
+        if consoles:
+            data += LIVE_INFO.pack(consoles, consoles, 2, 1, 4, 0, 0, 0, 5000, b"", b"")
+        self.sock.sendto(data, self.server)
+
+    def receive(self, expected):
+        """The answer's flags, address and port, or None and what went wrong."""
+        try:
+            data, _ = self.sock.recvfrom(256)
+        except socket.timeout:
+            return None, "no answer"
+        except OSError:
+            return None, "no answer (the port is closed)"
+        if len(data) != LIVE_HEADER.size:
+            return None, "a %d-byte answer" % len(data)
+        f = LIVE_HEADER.unpack(data)
+        if f[0] != LIVE_MAGIC or f[1] != 1:
+            return None, "an answer of another protocol"
+        if f[2] != expected:
+            return None, "%s instead of %s" % (LIVE_NAMES.get(f[2], f[2]), LIVE_NAMES[expected])
+        if f[5] != self.pid or f[6] != self.token:
+            return None, "somebody else's profile id or token in it"
+        return (f[3], f[8], f[9]), None
+
+
+def check_live_rooms(server, report):
+    """A friend room whose host leaves (djrooms.py): the next host gets it, and whoever looks for the room is sent there."""
+    number = random.randrange(1, 2 ** 32)
+    first, second, player = (Console(server, number) for _ in range(3))
+    first.send(ROOM, consoles=3)
+    at_first, error = first.receive(MINE)
+    report("a friend room's host tells the server about it", at_first, error + OLD_ROOMS if error else None)
+    if error:
+        return
+    second.send(ROOM, consoles=2)
+    fields, error = second.receive(OTHERS)
+    report("nobody else gets the room while its host is there", fields, error)
+
+    def find(host, address, step):
+        player.send(FIND)
+        fields, error = player.receive(THERE)
+        if not error and fields[1:] != address[1:]:
+            error = "it sent the player to another address than the host's"
+        report(step, fields, error)
+        fields, error = host.receive(COMING)
+        report("  and that host is told that a player comes", fields, error)
+
+    find(first, at_first, "a player who knows the room is sent to its host")
+    second.send(LEFT, pid=first.pid)  # with the host's profile id, but without its token
+    time.sleep(0.3)
+    find(first, at_first, "the host's profile id alone doesn't end its room")
+    first.send(LEFT)
+    time.sleep(0.3)
+    second.send(ROOM, consoles=2)
+    at_second, error = second.receive(MINE)
+    report("its host leaves: the next one gets the room", at_second, error)
+    if error:
+        return
+    find(second, at_second, "a player who knows the room is sent to the new host")
+    second.send(ROOM, consoles=1)
+    second.receive(MINE)
+    for _ in range(2):  # as with "close the room": two sockets
+        second.send(LEFT)
+        time.sleep(0.3)
+        player.send(FIND)
+        fields, error = player.receive(NOWHERE)
+        if not error:
+            break
+    report("the last one leaves: the room is gone", fields, error)
 
 
 def check_news(server, report, pack=0):
@@ -465,6 +555,7 @@ def main():
     report("close the room", fields, error)
 
     check_worldwide(server, report)
+    check_live_rooms(server, report)
     for pack in PACKS:
         check_news(server, report, pack)
         check_release(server, report, pack)

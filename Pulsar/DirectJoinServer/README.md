@@ -68,17 +68,17 @@ These steps assume Ubuntu, which comes with Python 3.
 
 ## 2. Install the server
 
-From your PC, copy the three files over (replace `ubuntu@203.0.113.10` with your user and IP):
+From your PC, copy the four files over (replace `ubuntu@203.0.113.10` with your user and IP):
 
 ```
-scp djserver.py djtracks.py djserver.service ubuntu@203.0.113.10:/tmp/
+scp djserver.py djrooms.py djtracks.py djserver.service ubuntu@203.0.113.10:/tmp/
 ```
 
 Then, on the VM:
 
 ```
 sudo mkdir -p /opt/djserver
-sudo mv /tmp/djserver.py /tmp/djtracks.py /opt/djserver/
+sudo mv /tmp/djserver.py /tmp/djrooms.py /tmp/djtracks.py /opt/djserver/
 sudo mv /tmp/djserver.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now djserver
@@ -134,6 +134,18 @@ Two limits. Players behind one public address (one home, or an internet provider
 told apart by address. And players the server sees at a home-network address, which are those on its own network, are taken at their
 word about their public address: run the server where it sees the internet's players at their real addresses (a plain port forward
 does that; a proxy or a container network that hides them doesn't).
+
+**A room that goes on without its first host** (`djrooms.py`, since Luminous Redux Beta 178 and CTGP Classic v5 Beta 66). In a friend room
+another console hosts when the host is gone, and the room keeps its code:
+
+- The room itself has a number that only those in it know: the first host's game draws it, and a player gets it when the host lets them
+  in. The host tells the server about its room every 3 seconds, with that number.
+- Nobody takes a room from a host that has players with it and is heard from. The next console gets it when the host says that it leaves,
+  when nothing has come from it for 10 seconds, or when it says that it's alone while the other one isn't: it lost its connection, and
+  the others play on without it.
+- The room's code leads to the new host from then on, unless the address the code stands for has opened another room with it.
+- A player who lost the connection asks for the room by its number and is sent to its host, whoever that is by now.
+- Without `djrooms.py` next to it, the server works as before, and says so in its log when it starts.
 
 `check_server.py` plays somebody who wants a host's room with the host's profile id ("the host's profile id alone doesn't get somebody
 else the room", "nor does it close the room", "worldwide: nobody else can take a game off the list").

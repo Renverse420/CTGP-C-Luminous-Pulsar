@@ -16,6 +16,9 @@ in their main menu, and gives them that beta's files (see "Releases" below), for
 has its own: announcements, files and the key they are signed with (PACKS below). Rooms and worldwides need nothing of the
 kind: a pack's games only meet its own already, by the room key and the worldwide pool.
 
+Since Beta 178 and CTGP Classic v5 Beta 66 it also follows a friend room whose host changed, and leads players back to it. That part is djrooms.py, next
+to this file; without it, everything else here works as always.
+
 And (since Beta 159 and CTGP Classic v5 Beta 47) it keeps each pack's track updates: new tracks and arenas that a project manager publishes
 without a new beta. That part is djtracks.py, next to this file; without it, everything else here works as always.
 
@@ -75,7 +78,8 @@ Worldwide rooms: one 48-byte UDP datagram per message, big-endian.
    5  u8  type      see below
    6  u8  players   STATUS: consoles in the sender's room, itself included (1 = alone). PEER: in the named one's room
    7  u8  flags     STATUS: 1 = can take a newcomer (it hosts a room, or looks alone), 2 = its room is closed for now
-                    (a race is about to start), 4 = it looks for a room. NONE: 1 = a room exists, but is closed
+                    (a race is about to start), 4 = it looks for a room, 8 = for one room only, see selfIp (since Beta 179).
+                    NONE: 1 = a room exists, but is closed (or full, for one room only), 2 = the one room is gone
    8  u32 roomKey   the game build's room key: only games of the same build meet
   12  u32 pid       the sender's profile id; in PEER and PUNCH the named console's
   16  u32 pool      which worldwide (mode and region): only games with the same number meet
@@ -85,7 +89,8 @@ Worldwide rooms: one 48-byte UDP datagram per message, big-endian.
   30  u16 lanPort   STATUS: the sender's game port on its home network. PEER, PUNCH: the named console's, see lanIp
   32  u32 lanIp     STATUS: the sender's home-network address. PEER, PUNCH: the named console's, only when both are
                     behind the same public address (two consoles in one home), else 0
-  36  u32 selfIp    from the server: where it sees the receiver, as the other players will be told
+  36  u32 selfIp    from the server: where it sees the receiver, as the other players will be told. STATUS with flag 8: the
+                    room it wants, by the number that djrooms.py's list gives it
   40  u16 selfPort
   42  u16 count     from the server: players in this pool right now
   44  u32 token     STATUS: a random number the game keeps for its session; the answer repeats it (0 in PUNCH).
@@ -240,8 +245,8 @@ WW_VERSION = 1
 WW_PACKET = struct.Struct(">IBBBBIIIIIHHIIHHI")
 assert WW_PACKET.size == 48
 WW_STATUS, WW_PEER, WW_NONE, WW_PUNCH, WW_OK = range(1, 6)
-WW_HOST, WW_CLOSED, WW_WANT = 1, 2, 4  # STATUS flags
-WW_BUSY = 1  # NONE flag
+WW_HOST, WW_CLOSED, WW_WANT, WW_ONE_ROOM = 1, 2, 4, 8  # STATUS flags
+WW_BUSY, WW_GONE = 1, 2  # NONE flags
 WW_MAX_PLAYERS = 12
 WW_ROSTER = 6  # since Beta 113: who plays (the notes' "6 ROSTER")
 ROSTER_VOTING, ROSTER_RACING = 1, 2  # its flags
@@ -338,6 +343,12 @@ try:
 except Exception as error:  # a mistake there must not keep the rooms from opening
     djtracks = None
     djtracks_error = error
+
+try:
+    import djrooms  # friend rooms that go on without their first host
+except Exception as error:  # nor must one there
+    djrooms = None
+    djrooms_error = error
 
 log = logging.getLogger("djserver")
 
@@ -908,6 +919,8 @@ class RateLimiter:
 
 
 class RoomServer(asyncio.DatagramProtocol):
+    WW_HOST, WW_CLOSED, ROSTER_VOTING, ROSTER_RACING = WW_HOST, WW_CLOSED, ROSTER_VOTING, ROSTER_RACING  # for djrooms.py
+
     def __init__(self, ttl, max_rooms, limiter, news=None, releases=None, classic_news=None, classic_releases=None, tracks=None):
         self.ttl = ttl
         self.max_rooms = max_rooms
@@ -926,6 +939,7 @@ class RoomServer(asyncio.DatagramProtocol):
         self.publish_limiter = RateLimiter(2.0, 10.0)  # for all addresses together, per pack: checking a signature takes time
         self.get_limiter = RateLimiter(2000.0, 500.0)  # a download's parts: about 2 MB a second for one address
         self.rooms = {}  # room code -> Room
+        self.live = djrooms.LiveRooms(self) if djrooms is not None else None
         self.transport = None
         self.counts = {"registers": 0, "lookups": 0, "found": 0, "ignored": 0, "worldwide": 0, "introduced": 0,
                        "refused": 0, "news": 0, "parts": 0, "classic news": 0, "classic parts": 0}
@@ -946,6 +960,10 @@ class RoomServer(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         now = time.monotonic()
+        if self.live is not None and data[:4] == djrooms.TAG:  # by its mark: other messages can be as long
+            if not self.limiter.allow(addr[0], now) or not self.live.on_packet(addr, data, now, public_endpoint):
+                self.counts["ignored"] += 1
+            return
         if len(data) == GET_SIZE:
             self.on_get(addr, data, now)
             return
@@ -1009,8 +1027,39 @@ class RoomServer(asyncio.DatagramProtocol):
             return False
         return proven or addr[0] == room.addr[0]
 
+    # --- room codes for djrooms.py: a room there has one like any other room ---
+
+    def keep_code(self, code, addr, public, room_key, pid, token, now):
+        """A REGISTER without its answer: whether the code leads to this host now."""
+        if not 0 < code < MAX_CODE:
+            return False
+        return self.register(addr, public, room_key, pid, token, code, now)
+
+    def move_code(self, code, old_token, addr, public, room_key, pid, token, now):
+        """The room of this code has another host: whether the code leads to that one now. Not when the code was opened anew with another token: the
+        address it stands for has another room."""
+        if not 0 < code < MAX_CODE:
+            return False
+        room = self.live_room(code, now)
+        if room is not None and room.token != old_token:
+            return False
+        self.rooms[code] = Room(addr, public, room_key, pid, token, False, now)
+        return True
+
+    def close_code(self, code, token):
+        room = self.rooms.get(code)
+        if room is not None and room.token == token:
+            del self.rooms[code]
+
     def on_register(self, addr, public, room_key, pid, token, code, now):
         self.counts["registers"] += 1
+        if self.register(addr, public, room_key, pid, token, code, now):
+            self.send(addr, REGISTER_ACK, room_key, pid, code, public)
+        else:
+            self.send(addr, REGISTER_TAKEN, room_key, 0, code)
+
+    def register(self, addr, public, room_key, pid, token, code, now):
+        """Whether this sender's room is the one of this code now."""
         stands_for = code_address(code)
         proven = (stands_for is not None and stands_for == ip_to_int(public[0]) and is_public(public[0]))
         room = self.live_room(code, now)
@@ -1023,17 +1072,14 @@ class RoomServer(asyncio.DatagramProtocol):
             room.proven = proven
             room.last_seen = now
         else:
-            if not self.may_take(room, addr, pid, code, proven, now):
+            if not self.may_take(room, addr, pid, code, proven, now) or (room is None and len(self.rooms) >= self.max_rooms):
                 self.counts["refused"] += 1
-                self.send(addr, REGISTER_TAKEN, room_key, 0, code)
-                return
-            if room is None and len(self.rooms) >= self.max_rooms:
-                return
+                return False
             log.debug("room %012d %s", code, "opened" if room is None else "opened anew by its host")
             self.rooms[code] = Room(addr, public, room_key, pid, token, proven, now)
         if proven and (code in self.owners or len(self.owners) < self.max_owners):
             self.owners[code] = now
-        self.send(addr, REGISTER_ACK, room_key, pid, code, public)
+        return True
 
     def on_lookup(self, addr, public, room_key, pid, code, now):
         self.counts["lookups"] += 1
@@ -1070,7 +1116,7 @@ class RoomServer(asyncio.DatagramProtocol):
 
     def on_worldwide(self, addr, data, now):
         (magic, version, ptype, players, flags, room_key, pid, pool, group_id, ip, port, lan_port, lan_ip,
-         _self_ip, _self_port, _count, token) = WW_PACKET.unpack(data)
+         wanted, _self_port, _count, token) = WW_PACKET.unpack(data)
         if magic != WW_MAGIC or version != WW_VERSION or ptype != WW_STATUS or pid == 0:
             self.counts["ignored"] += 1
             return
@@ -1122,10 +1168,19 @@ class RoomServer(asyncio.DatagramProtocol):
         if not flags & WW_WANT:
             self.ww_send(addr, WW_OK, 0, 0, pool_key, pid, 0, None, None, public, token)
             return
-        best, wait = self.ww_pick(seeker, now)
-        if best is None:
-            self.ww_send(addr, WW_NONE, 0, WW_BUSY if wait else 0, pool_key, pid, 0, None, None, public, token)
-            return
+        if flags & WW_ONE_ROOM and self.live is not None:
+            best = self.live.worldwide_host(wanted, room_key, pool, now)
+            if best is None or best.pid == pid:
+                self.ww_send(addr, WW_NONE, 0, WW_GONE, pool_key, pid, 0, None, None, public, token)
+                return
+            if best.flags & WW_CLOSED or best.players >= WW_MAX_PLAYERS:
+                self.ww_send(addr, WW_NONE, best.players, WW_BUSY, pool_key, pid, 0, None, None, public, token)
+                return
+        else:
+            best, wait = self.ww_pick(seeker, now)
+            if best is None:
+                self.ww_send(addr, WW_NONE, 0, WW_BUSY if wait else 0, pool_key, pid, 0, None, None, public, token)
+                return
         self.counts["introduced"] += 1
         # two consoles behind one public address (one home) reach each other at their home-network addresses
         same_home = best.public[0] == public[0]
@@ -1153,6 +1208,12 @@ class RoomServer(asyncio.DatagramProtocol):
             if players >= 2:  # split screen: the second player has no license of its own
                 members.append({"name": roster_name(name2), "fc": "", "rating": None})
         seeker.roster, seeker.roster_group, seeker.roster_at, seeker.roster_flags = members, group_id, now, flags
+
+    def roster_of(self, seeker, now):
+        """Who plays in a room by its host's last ROSTER, and that one's flags: nobody without a ROSTER of this very room."""
+        if seeker.roster is None or now - seeker.roster_at > ROSTER_MAX_AGE or seeker.roster_group != seeker.group_id:
+            return [], 0
+        return seeker.roster, seeker.roster_flags
 
     def worldwide_report(self, now):
         """The rooms and the games that look alone, for the API (the notes' "The worldwide API")."""
@@ -1198,6 +1259,8 @@ class RoomServer(asyncio.DatagramProtocol):
                 continue
             alone_and_looking = other.players < 2 and other.flags & WW_WANT
             if alone_and_looking:
+                if other.flags & WW_ONE_ROOM:  # it waits for a room it has picked
+                    continue
                 if other.order < asker.order and (lone is None or other.order < lone.order):
                     lone = other
                 continue
@@ -1320,6 +1383,8 @@ class RoomServer(asyncio.DatagramProtocol):
             del self.seekers[key]
         for code in [code for code, since in self.owners.items() if now - since >= OWNER_MEMORY]:
             del self.owners[code]
+        if self.live is not None:
+            self.live.sweep(now)
         self.limiter.forget_idle(now, 120.0)
         self.get_limiter.forget_idle(now, 120.0)
 
@@ -1508,6 +1573,8 @@ async def serve(args):
         except OSError as error:
             log.warning("CTGP Classic's folder can't be made, its announcements and files are only kept until the server stops: %s", error)
             classic = None
+    if djrooms is None:
+        log.warning("friend rooms can't be followed to another host: djrooms.py can't be used: %r", djrooms_error)
     tracks = None
     if djtracks is None:
         log.warning("no track updates: djtracks.py can't be used: %r", djtracks_error)
