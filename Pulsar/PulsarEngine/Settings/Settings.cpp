@@ -51,6 +51,36 @@ void Mgr::Save() {
 //the file stays loaded for good; whole blocks of 0x20 bytes, as the card and the console's memory are read and written in
 static Binary* AllocBinary(u32 size) { return static_cast<Binary*>(System::AllocPermanent(nw4r::ut::RoundUp(size, 0x20))); }
 
+//A file that was being written when the console lost its power, or Dolphin was closed by force, has its new beginning and its old end. If the number of tracks had
+//changed, its parts aren't where the beginning says: the game ended with an error at every start, until the file was deleted (a test console's, 2026-12-31). The settings
+//are in the beginning, so they are kept. The rest starts anew: the trophies have files of their own (TrophyFile)
+static const u32 maxFileSize = 0x10000;
+
+bool Mgr::HasSection(const Binary& file, u32 index, u32 magic, u32 size) {
+    const u32 offset = file.header.offsets[index];
+    if(offset < sizeof(BinaryHeader) || offset + sizeof(SectionHeader) > size) return false;
+    const SectionHeader& header = *reinterpret_cast<const SectionHeader*>(ut::AddU32ToPtr(&file, offset));
+    return header.magic == magic && header.size <= size && offset + header.size <= size + 0x20;
+}
+
+bool Mgr::IsWhole(const Binary& file, u32 size) {
+    return HasSection(file, PagesHolder::index, PagesHolder::pageMagic, size) && HasSection(file, MiscParams::index, MiscParams::miscMagic, size)
+        && HasSection(file, TrophiesHolder::index, TrophiesHolder::tropMagic, size) && HasSection(file, GPSection::index, GPSection::gpMagic, size);
+}
+
+bool Mgr::KeepSettings(Binary& file, const Binary& broken, u32 size) {
+    if(!HasSection(broken, PagesHolder::index, PagesHolder::pageMagic, size) || !HasSection(broken, MiscParams::index, MiscParams::miscMagic, size)) return false;
+    PagesHolder& pages = file.GetSection<PagesHolder>();
+    const PagesHolder& oldPages = broken.GetSection<PagesHolder>();
+    if(oldPages.pulsarPageCount != pages.pulsarPageCount || oldPages.userPageCount != pages.userPageCount) return false;
+    memcpy(pages.pages, oldPages.pages, sizeof(Page) * (pages.pulsarPageCount + pages.userPageCount));
+    MiscParams& params = file.GetSection<MiscParams>();
+    const MiscParams& oldParams = broken.GetSection<MiscParams>();
+    memcpy(params.extraSettings, oldParams.extraSettings, sizeof(params.extraSettings));
+    params.lastSelectedCup = oldParams.lastSelectedCup;
+    return true;
+}
+
 void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curMagic, u32 curVersion*/) {
     this->pulsarPageCount = Settings::Params::pulsarPageCount;
     this->userPageCount = Settings::Params::userPageCount;
@@ -64,6 +94,9 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
     IO* io = IO::sInstance;
 
     Binary* buffer;
+    Binary* broken = nullptr;
+    s32 read = 0;
+    bool isKept = false;
     bool ret = io->OpenFile(this->filePath, FILE_MODE_READ_WRITE);
     if(!ret) {
         io->CreateAndOpen(this->filePath, FILE_MODE_READ_WRITE);
@@ -71,20 +104,26 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
     else {
         alignas(0x20) BinaryHeader header;
         ret = io->Read(sizeof(BinaryHeader), &header) == sizeof(BinaryHeader);
-        if(header.magic != Binary::binMagic) ret = false;
+        if(header.magic != Binary::binMagic || header.fileSize < sizeof(BinaryHeader) || header.fileSize > maxFileSize) ret = false;
         else {
             buffer = AllocBinary(header.fileSize);
             io->Seek(0);
-            io->Read(header.fileSize, buffer);
+            read = io->Read(header.fileSize, buffer);
             if(header.version != Binary::curVersion) {
                 buffer = this->CreateFromOld(buffer);
                 if(buffer == nullptr) ret = false;
+            }
+            else if(read < static_cast<s32>(sizeof(BinaryHeader)) || !IsWhole(*buffer, read)) {
+                OS::Report("Settings: the file is broken (%d of %d bytes)\n", read, header.fileSize);
+                broken = buffer;
+                ret = false;
             }
         }
     }
     if(!ret) {
         buffer = AllocBinary(size);
         new(buffer) Binary(this->pulsarPageCount, this->userPageCount, trackCount);
+        if(broken != nullptr && read >= static_cast<s32>(sizeof(BinaryHeader))) isKept = KeepSettings(*buffer, *broken, read);
     }
 
     TrophiesHolder& trophies = buffer->GetSection<TrophiesHolder>();
@@ -95,7 +134,7 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
 
     this->rawBin = buffer;
     this->AdjustSections();
-    if(!ret) { //a new file: every page is new
+    if(!ret && !isKept) { //a new file: every page is new
         this->InitNewPages(0);
         this->InitNewUserPages(0);
     }

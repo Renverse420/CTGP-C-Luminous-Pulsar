@@ -71,6 +71,9 @@ private:
     void MoveExtendedTeamsSettings(); //from their old page to the host page and menu 2, once per file (see OldExtendedTeamsSettings)
     void MoveSettings(); //settings moved to another page take their old value, once per file (see SettingsMove)
     Binary* CreateFromOld(const Binary* old);
+    static bool HasSection(const Binary& file, u32 index, u32 magic, u32 size);
+    static bool IsWhole(const Binary& file, u32 size);
+    static bool KeepSettings(Binary& file, const Binary& broken, u32 size);
     void Update() {
         Hook::Exec();
         this->RequestSave();
