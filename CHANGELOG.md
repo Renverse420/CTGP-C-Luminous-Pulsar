@@ -1,5 +1,52 @@
 # Changelog
 
+## 2027-01-01: Luminous Redux Beta 181, CTGP Classic v5.0.0.0
+
+### CTGP Classic is out of beta
+- **Version numbers instead of "v5 Beta".** The third number goes up with every new version of the pack, and the last one with every track update. v5.0.1.3, for example, is the version after v5.0.0, with the third track update. The list of track updates in the game has these numbers too, with the day each one came out. Luminous Redux stays in beta and keeps its numbers.
+- The changelog in the game starts at v5.0.0 now and has everything that is new since v4.0.2, sorted by topic. The betas are gone from it. Those from v5 Beta 39 on are in this file.
+- **Everybody needs the full download once.** The pack is in the folder `ctgpclassic` again (the betas were in `ctgpclassicB`), and its parts have new names in the XML file. A running game can't change that, so the betas only tell you that v5.0.0.0 is out. Later versions come as downloads in the game again.
+  - **PC launcher:** you need version 1.14.0. Its Update button does everything on the computer and brings your mods along. On an SD card you have to move mods by hand, see below.
+  - **By hand:** unzip the pack to the same place as the old one. Replace files that are there already, but merge the folders. On a Mac, never choose "Replace" for a folder: that deletes what is in it.
+  - **From a v5 beta:** if you have files of your own in `ctgpclassicB/My Stuff`, move them to `ctgpclassic/My Stuff`. After that you can delete `ctgpclassicB`.
+  - **From v4.0.2:** pick On once in Riivolution or Dolphin, because the choice has a new name there.
+  - **Your own data on an SD card:** settings, times, ghosts and trophies are in `ctgpclassic`, the licenses in `riivolution/save`, VR and BR in `LumRedux`. Don't delete any of these folders.
+- Your licenses, settings, times, ghosts and trophies stay. From v4.0.2, Thwomp Factory and the 104 tracks that are a version of another track now start without times. If you used On+OptSave, On+CTGPCSave or On+LumSave, see "Save choices" under Beta 175.
+- Fixed: for people who came from v4.0.x, the first start of v5 crashed, and some of their trophies were gone.
+
+### Online
+- **Players who do nothing are disconnected again**, as in the original game: after about 30 seconds in a race without pressing anything new, and in worldwides also after about a minute without moving forward on the track. Luminous Redux and the betas of CTGP Classic v5 had this turned off. It doesn't count while you wait for the others after your finish, or while you watch. In a friend room you can come back within 15 minutes, as after any other disconnect.
+- Fixed: with Races Per GP on 32, a Grand Prix had 34 races (`Network/PulROOM.cpp`).
+
+### Launcher for Wii and Wii U 0.16.0
+- Both packs bring version 0.16.0 of their launcher:
+  - The pack can be on a USB drive (FAT32). Start the launcher from the Homebrew Channel then: its channel on the Wii Menu still needs an SD card. (USB drivers from Insane Kart Wii's launcher)
+  - A GameCube controller at an adapter for USB works in the launcher's menu. (From Insane Kart Wii's launcher)
+  - The SD card is read faster. (patchzyy's change for Retro Rewind's launcher)
+  - When the SD card has come loose, a box says so, and the game goes on once it is back. (The idea is from Insane Kart Wii's launcher)
+  - About 290 KB more free memory for the game.
+- Its own repository has the details: [Luminous-and-Classic-Wii-Launcher](https://github.com/Renverse420/Luminous-and-Classic-Wii-Launcher).
+
+### PC version
+- Ready for a later PC version: you will be able to type on your computer's keyboard, whatever controller you use, when the game asks for a name or for a number in the settings and the room table. The PC version that is out now doesn't send these keys yet (`Dolphin/DolphinIOS.cpp`).
+
+### Tests
+- Everything ran in Dolphin on one PC, with scripted players. We have not tested this version on a real Wii or Wii U.
+- The finished packs start on all four discs (150 seconds each, up to the title screen's demo races).
+- Rooms with 3 consoles on Direct Connection, with European, Japanese and American discs, as test builds:
+  - A guest (Luminous Redux) and a host (CTGP Classic) who press nothing are disconnected and come back, and the room goes on, with a new host in CTGP Classic. In these rooms only the idle console had the new code.
+  - A knocked-out player (Luminous Redux) and a latecomer (CTGP Classic) who watch for more than a minute without pressing anything stay in the room.
+  - So does somebody who has finished and lets go of the controller while the others race on for almost a minute (both packs).
+- CTGP Classic with a settings file from v4.0.2 on all four discs, trophies included, and with files from v5 Beta 1 and v5 Beta 68 on one disc each. And v5.0.0.0 unzipped over v4.0.2 on an SD card, started by the new launcher.
+- Updates of CTGP Classic, against a room server on the same PC: v5 Beta 68 says that v5.0.0.0 is out, and made-up later versions (v5.0.0.1, v5.0.1 and v5.0.1.1) are downloaded and installed, in the game and with the launcher on an SD card. In the PC launcher: from v5 Beta 68 to v5.0.0.0, with a mod and a save file that have to stay.
+- Updates of Luminous Redux: the download of Beta 181 for every older beta that can take one.
+- The launcher: 0.15.0 replaces itself with 0.16.0 through a download in the game. The USB drive, the GameCube adapter and the loose SD card were only acted out on the PC.
+
+### Builds of your own
+- CTGP Classic's version numbers, its folder and the headings in its changelog are in code of its own, which isn't in this repository.
+- **Your own room server:** `DirectJoinServer/djtracks.py` gives the Track Tool's history and the Discord bots all of what a track update changed, not only what the game's window has room for. For a pack that is out of beta it also names the version (`RELEASED` at the top of the file).
+- `DirectJoinServer/announce.ps1` has CTGP Classic's new names. For a pack of your own, add an entry to `$packs` at the top of that file.
+
 ## 2027-01-01: Luminous Redux Beta 180, CTGP Classic v5 Beta 68
 
 ### Direct Connection
