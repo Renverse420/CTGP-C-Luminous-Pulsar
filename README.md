@@ -20,6 +20,8 @@ CTGP Revolution Classic and Luminous Redux
 - Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts.
 - Less lag in races and battles: the other karts are shown close to where they really are, and items and hits arrive a little sooner. It also helps when a PC can't keep up, and on slow connections. Works on Retro WFC and Direct Connection. On Direct Connection you can still play with people on older betas. (Based on patchzyy's netcode for Retro Rewind, changed for these packs)
 - Extended VR: VR goes up to 1,000,000. (Ported from Retro Rewind)
+- A small bubble under the item box says who disconnected, and in friend rooms who the new host is. The next voting screen says it again.
+- 60 seconds on every voting screen instead of 30.
 - All online races are 150cc.
 - No disconnects for being idle. (Code by Bully)
 - Settings button on the online voting screen.
@@ -38,6 +40,8 @@ CTGP Revolution Classic and Luminous Redux
 
 ### Friend rooms
 
+- The room goes on without its host: when the host disconnects or leaves, the player with the best connection becomes the new host. The race goes on, and points and teams stay. Works in every mode, on Retro WFC and Direct Connection, where the room code stays the same. (When a red or blue battle team has nobody left, the battle ends, and half of the others change to it at the next vote.) Everyone needs Luminous Redux Beta 178 or CTGP Classic v5 Beta 66: players on older betas are disconnected with the host, as before.
+- Back into your room: if you lose the connection or the game crashes, go online again the same way within 15 minutes, and the game asks whether to go back. You keep your points and your team, and play from the next race. In KO you watch until the next knockout starts. The old host can come back too, as a normal player.
 - Closing the room opens the Host settings, with a Start button.
 - Game Mode for hosts: Normal, Online TT, KO, Mogi, Battle or Worldwide, each with its own options. (KO options and room worldwides from Optllizer's OptPack, added by Renverse)
 - "MODE: ..." bubble showing the host's game mode.
@@ -49,6 +53,10 @@ CTGP Revolution Classic and Luminous Redux
 | Host settings | The room, with its MODE bubble |
 | :---: | :---: |
 | ![Host settings](docs/images/host-settings-2.jpg) | ![The room, with its MODE bubble](docs/images/room-2.jpg) |
+
+| The host is gone, and the race goes on: Luminous Redux | The same in CTGP Classic |
+| :---: | :---: |
+| ![The host is gone, and the race goes on: Luminous Redux](docs/images/host-gone-luminous.jpg) | ![The same in CTGP Classic](docs/images/host-gone-classic.jpg) |
 
 | Event Table | Room table after three Grand Prix, with teams |
 | :---: | :---: |
@@ -65,7 +73,7 @@ CTGP Revolution Classic and Luminous Redux
 ### Teams
 
 - Extended Teams: up to 15 teams in friend rooms and offline Team VS. (Ported from the CTGP-C Luminous Projects repo, ErSossiega's work; team menus from Retro Rewind; extended to 15 colors for these packs)
-- Extended Teams with late join: when someone joins during a race, the host can change everyone's team at the next vote, which then lasts 60 seconds instead of 30.
+- Extended Teams with late join: when someone joins during a race, the host can change everyone's team at the next vote.
 - Extended Teams: the host presses A on a player's arrow and picks their color from a list, in the friend room and on the voting screen.
 - Extended Teams in battles: Balloon Battle and Coin Runners, online and offline, without team attack, every vehicle in its team's color. (Modeled on Retro Rewind's battles without teams)
 - Extended Teams battles: your teammates' bananas and shells have a ring in your team's color, and every team's score is shown under the timer, with the game's dash between teams in their colors.
@@ -256,6 +264,7 @@ CTGP Revolution Classic and Luminous Redux
 - A random crash while a menu showed a character on a vehicle.
 - Direct Connection rooms of 3 or more dropping players.
 - The whole room breaking up when one player's Dolphin closes.
+- The game no longer starting after its settings file was damaged, for example by a power cut while saving.
 - Worldwide rooms getting stuck after a race.
 - Combo Change After Vote doing nothing outside Online TT, and holding up the whole room when a console had two players.
 - No way to change combos in Online TT while Combo Change After Vote is off.
