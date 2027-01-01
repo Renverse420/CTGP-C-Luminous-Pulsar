@@ -1,3 +1,4 @@
+#include <Permanent.hpp>
 #include <kamek.hpp>
 #include <runtimeWrite.hpp>
 #include <MarioKartWii/Kart/KartLink.hpp>
@@ -89,9 +90,12 @@ struct RemoteTrack {
     u32 pathFrame;
 };
 #pragma pack(pop)
-static RemoteTrack tracks[12];
 static const u32 PATH_FRAMES = 32;  // MAX_AGE and 2 more
-static Vec paths[12][PATH_FRAMES];  // where each kart would have been without the corrections, by frame
+struct Karts {
+    RemoteTrack tracks[12];
+    Vec paths[12][PATH_FRAMES];  // where each kart would have been without the corrections, by frame
+};
+static Permanent<Karts> karts;
 
 typedef void (*SetTargetFn)(KartNetReceiver *receiver, s32 frames);
 typedef void (*AdjustFn)(KartNetReceiver *receiver);
@@ -172,7 +176,7 @@ static void LimitLength(Vec &vec, float max) {
 }
 
 static void ResetTracks() {
-    memset(&tracks[0], 0, sizeof(tracks));
+    memset(&karts->tracks[0], 0, sizeof(karts->tracks));
 }
 static RaceLoadHook resetRemoteKartTracks(ResetTracks);
 
@@ -182,7 +186,7 @@ static void OnRaceStep() {
         return;
     for (u32 playerId = 0; playerId < 12; ++playerId) {
         if ((controller->disconnectedPlayerIds & (1 << playerId)) != 0)
-            memset(&tracks[playerId], 0, sizeof(RemoteTrack));
+            memset(&karts->tracks[playerId], 0, sizeof(RemoteTrack));
     }
 }
 static RaceFrameHook onRemoteKartsStep(OnRaceStep);
@@ -387,7 +391,7 @@ static void TurnRotationDelta(Quaternion &delta, float angle) {
 }
 
 static void WritePath(const RemoteTrack &track, u32 playerId, u32 frame, const Vec &position) {
-    Vec &path = paths[playerId][frame % PATH_FRAMES];
+    Vec &path = karts->paths[playerId][frame % PATH_FRAMES];
     path = position;
     AddScaled(path, track.moved, -1.0f);
 }
@@ -400,7 +404,7 @@ static void OnPacket(KartNetReceiver *receiver, s32 frames) {
         return;
     }
 
-    RemoteTrack &track = tracks[playerId];
+    RemoteTrack &track = karts->tracks[playerId];
     UpdateClock(track, *receiver, Raceinfo::sInstance->raceFrames);
     ReadPacketAge(track, *receiver, RKNet::Controller::sInstance->aidsBelongingToPlayerIds[playerId]);
     if (IsScripted(*receiver)) {
@@ -450,8 +454,8 @@ static void OnPacket(KartNetReceiver *receiver, s32 frames) {
         const u32 frame = track.pathFrame + 1;  // this one: OnFrame comes later
         WritePath(track, playerId, frame, physics.position);
         const s32 wholeWaited = static_cast<s32>(waited);
-        const Vec &later = paths[playerId][(frame - wholeWaited) % PATH_FRAMES];
-        const Vec &earlier = paths[playerId][(frame - wholeWaited - 1) % PATH_FRAMES];
+        const Vec &later = karts->paths[playerId][(frame - wholeWaited) % PATH_FRAMES];
+        const Vec &earlier = karts->paths[playerId][(frame - wholeWaited - 1) % PATH_FRAMES];
         const float part = waited - static_cast<float>(wholeWaited);
         error = receiver->position;
         AddScaled(error, later, part - 1.0f);
@@ -511,7 +515,7 @@ static void OnFrame(KartNetReceiver *receiver) {
     const u32 playerId = receiver->GetPlayerIdx();
     if (playerId >= 12)
         return;
-    RemoteTrack &track = tracks[playerId];
+    RemoteTrack &track = karts->tracks[playerId];
     track.bulletFrames = IsBullet(*receiver) ? track.bulletFrames + 1 : 0;
     ++track.pathFrame;
     WritePath(track, playerId, track.pathFrame, receiver->GetPhysicsHolder().physics->position);
@@ -576,7 +580,7 @@ void AddPacketAge(PulRH1 &packet, u8 destAid) {
     for (u32 playerId = 0; playerId < 12; ++playerId) {
         if (controller->aidsBelongingToPlayerIds[playerId] != destAid)
             continue;
-        const RemoteTrack &track = tracks[playerId];
+        const RemoteTrack &track = karts->tracks[playerId];
         if (!track.hasClock)
             return;
         // Our timer minus theirs when their packets get here

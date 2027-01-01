@@ -6,12 +6,16 @@ What is given back here goes to the scenes, which share out all that is left of 
 #include <core/rvl/OS/OSModule.hpp>
 #include <core/egg/Effect/EffectManager.hpp>
 #include <core/egg/mem/ExpHeap.hpp>
+#include <core/egg/3D/Texture.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <MarioKartWii/Scene/GameScene.hpp>
+#include <MarioKartWii/Scene/RaceScene.hpp>
 #include <IO/FastLoads.hpp>
 #include <IO/SpareMemory.hpp>
 
 extern "C" void* EGGSaveBannerCreate(EGG::Heap* heap); //8023a884
+extern "C" void EGGCpuTextureAlloc(EGG::CpuTexture* texture, EGG::Heap* heap); //8021895c
+extern "C" void GameSceneAddArchives(GameScene* scene, ArchivesHolder* holder, u32 idx); //8051aa58
 
 namespace Pulsar {
 
@@ -70,6 +74,39 @@ static void CreateEffectMemory(EGG::EffectManager* manager, EGG::EffectManager::
     manager->CreateMemoryManager(args);
 }
 kmCall(0x8067b568, CreateEffectMemory);
+
+/*0.3 MB of MEM1 in races. The karts' files get a heap of their own, as large as they can be, which shrinks to what they needed once they are there. It was made before the texts of
+every race (Common.szs) were loaded, right behind it: what it gave back lay between the two, where nothing could be put. Now it is made behind them*/
+static u32 kartHeapSize = 0;
+static EGG::Heap* kartHeapParent = nullptr;
+static EGG::ExpHeap* NoteKartHeap(u32 size, EGG::Heap* parent, u16 flags) { //RaceScene::OnEnter, before Common.szs
+    kartHeapSize = size;
+    kartHeapParent = parent;
+    return nullptr;
+}
+kmCall(0x80553cd0, NoteKartHeap);
+static void CreateKartHeap(RaceScene* scene, ArchivesHolder* course, u32 idx) { //after the track's file (that one is in MEM2)
+    GameSceneAddArchives(scene, course, idx);
+    *reinterpret_cast<EGG::ExpHeap**>(reinterpret_cast<u8*>(scene) + 0x2568) = EGG::ExpHeap::Create(static_cast<int>(kartHeapSize), kartHeapParent, 0); //RaceScene.hpp has the field 12 bytes too low
+}
+kmCall(0x80553e24, CreateKartHeap);
+
+/*0.63 MB of MEM1 in races: the pictures of the racers' Miis (16 small ones, 4 large). The graphics chip draws them and reads them, from either memory. Not where files
+of the disc are kept in MEM2, on a console: there it is the smaller one, and four players with a larger file of their own (My Stuff) would fill it*/
+static void AllocMiiPicture(EGG::CpuTexture* picture, EGG::Heap* heap) { //MiiRenderMgr::CreateTextures
+    const GameScene* scene = GameScene::GetCurrent();
+    EGGCpuTextureAlloc(picture, scene != nullptr && !FastLoads::HasKeptReads() ? scene->structsHeaps.heaps[1] : heap);
+}
+kmCall(0x8077f75c, AllocMiiPicture);
+kmCall(0x8077f7ec, AllocMiiPicture);
+
+/*0.13 MB of MEM1 a player in the menus, 0.5 more in single player: what is copied from the screen (the vehicles behind the buttons). Not on a console either. The game
+takes the heap from the answer's word 0xc94, which is the scene's in MEM1; the next word is the one in MEM2*/
+static const u8* GetPictureHeap() { //TextureHolder::__ct without a heap given: GameScene::GetCurrent
+    const u8* scene = reinterpret_cast<const u8*>(GameScene::GetCurrent());
+    return FastLoads::HasKeptReads() ? scene : scene + 4;
+}
+kmCall(0x80563d1c, GetPictureHeap);
 
 static void* CreateSaveBanner(EGG::Heap* heap) { return EGGSaveBannerCreate(GetSpareHeap(0xf400, heap)); } //NandMgr::Init, once: 62 KB
 kmCall(0x8052c044, CreateSaveBanner);

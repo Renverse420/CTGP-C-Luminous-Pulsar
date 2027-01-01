@@ -1,3 +1,4 @@
+#include <Permanent.hpp>
 #include <Network/RaceSocket.hpp>
 #include <core/GS/GT2/GT2.hpp>
 #include <core/rvl/OS/OS.hpp>
@@ -78,11 +79,12 @@ struct FailureRun {
     }
 };
 
-// Whole cache lines, or the system copies every packet once more. A static's own alignment is lost when the code is loaded.
-static u8 sRecvSpace[RECV_LENGTH + 31];
-static u8 *GetRecvBuffer() {
-    return reinterpret_cast<u8 *>((reinterpret_cast<u32>(sRecvSpace) + 31) & ~31);
-}
+// Whole cache lines, or the system copies every packet once more
+struct RecvSpace {
+    u8 bytes[(RECV_LENGTH + 31) & ~31];
+};
+static Permanent<RecvSpace> sRecvSpace;
+static u8 *GetRecvBuffer() { return sRecvSpace->bytes; }
 static SocketAddress sRecvFrom;
 static int sRecvLength = -1;
 static int sRecvError = 0;

@@ -26,6 +26,7 @@
  * SOFTWARE.
  */
  
+#include <Permanent.hpp>
 #include <kamek.hpp>
 #include <core/rvl/ipc/ipc.hpp>
 #include <core/rvl/OS/OSMutex.hpp>
@@ -110,26 +111,34 @@ struct PollSD {
     u32 revents;
 };
 
-// IPC buffers must be 32-byte aligned; output buffers additionally get their own
-// full cache lines because IOS completion invalidates the whole range
+// What goes to IOS must be 32-byte aligned; what it writes to also gets its own full cache lines, because IOS completion invalidates the whole range. (As statics none of
+// them were: a static's alignment is lost when the code is loaded)
 static s32 s_topFd = -1;
-static u32 s_inParams[8] __attribute__((aligned(32)));
-static BindParams s_bindParams __attribute__((aligned(32)));
-static ConnectParams s_connectParams __attribute__((aligned(32)));
-static SendToParams s_sendToParams __attribute__((aligned(32)));
-static u64 s_pollTimeout __attribute__((aligned(32)));
-static union {
-    PollSD sd;
-    u8 pad[32];
-} s_poll __attribute__((aligned(32)));
-static union {
-    SockAddrIn addr;
-    u8 pad[32];
-} s_from __attribute__((aligned(32)));
-static u8 s_sendScratch[1536] __attribute__((aligned(32)));
-static u8 s_recvScratch[1536] __attribute__((aligned(32)));
-static char s_dnsName[256] __attribute__((aligned(32)));
-static u8 s_dnsBuffer[0x460] __attribute__((aligned(32)));
+#define WHOLE_LINES(type) u8 after##type[32 - sizeof(type) % 32]
+struct Buffers {
+    u8 sendScratch[1536];
+    u8 recvScratch[1536];
+    u8 rawSendScratch[1536];  // the table bot's race results are ~400 bytes
+    u8 dnsBuffer[0x460];
+    char dnsName[256];
+    u32 inParams[8];
+    union {
+        PollSD sd;
+        u8 pad[32];
+    } poll;
+    union {
+        SockAddrIn addr;
+        u8 pad[32];
+    } from;
+    u64 pollTimeout;
+    u8 afterPollTimeout[24];
+    BindParams bindParams;
+    WHOLE_LINES(BindParams);
+    ConnectParams connectParams;
+    WHOLE_LINES(ConnectParams);
+    SendToParams sendToParams;
+};
+static Permanent<Buffers> s_buffers;
 
 static s32 TopFd() {
     if (s_topFd < 0) s_topFd = IOS::Open("/dev/net/ip/top", IOS::MODE_NONE);
@@ -156,10 +165,10 @@ static void FillAddr(u8* dest, u32 ip, u16 port) {
 }
 
 static s32 OpenSocket(u32 type) {
-    s_inParams[0] = SO_AF_INET;
-    s_inParams[1] = type;
-    s_inParams[2] = 0;
-    return SockIOCtl(SO_IOCTL_SOCKET, s_inParams, 12, nullptr, 0);
+    s_buffers->inParams[0] = SO_AF_INET;
+    s_buffers->inParams[1] = type;
+    s_buffers->inParams[2] = 0;
+    return SockIOCtl(SO_IOCTL_SOCKET, s_buffers->inParams, 12, nullptr, 0);
 }
 
 s32 OpenUDP() {
@@ -171,18 +180,18 @@ s32 OpenTCP() {
 }
 
 s32 Bind(s32 sock, u16 port) {
-    memset(&s_bindParams, 0, sizeof(s_bindParams));
-    s_bindParams.socket = sock;
-    s_bindParams.hasName = 1;
-    FillAddr(s_bindParams.name, 0, port);
-    return SockIOCtl(SO_IOCTL_BIND, &s_bindParams, sizeof(BindParams), nullptr, 0);
+    memset(&s_buffers->bindParams, 0, sizeof(s_buffers->bindParams));
+    s_buffers->bindParams.socket = sock;
+    s_buffers->bindParams.hasName = 1;
+    FillAddr(s_buffers->bindParams.name, 0, port);
+    return SockIOCtl(SO_IOCTL_BIND, &s_buffers->bindParams, sizeof(BindParams), nullptr, 0);
 }
 
 static s32 Fcntl(s32 sock, u32 cmd, u32 flags) {
-    s_inParams[0] = sock;
-    s_inParams[1] = cmd;
-    s_inParams[2] = flags;
-    return SockIOCtl(SO_IOCTL_FCNTL, s_inParams, 12, nullptr, 0);
+    s_buffers->inParams[0] = sock;
+    s_buffers->inParams[1] = cmd;
+    s_buffers->inParams[2] = flags;
+    return SockIOCtl(SO_IOCTL_FCNTL, s_buffers->inParams, 12, nullptr, 0);
 }
 
 static s32 SetNonBlocking(s32 sock, bool enabled) {
@@ -199,12 +208,12 @@ static s32 SetNonBlocking(s32 sock, bool enabled) {
 // Sleeps IPC-side until an event or the timeout; timeout is a big-endian u64 in ms
 static s32 PollOne(s32 sock, u32 events, u32 timeoutMs, u32& revents) {
     revents = 0;
-    s_pollTimeout = timeoutMs;
-    s_poll.sd.socket = sock;
-    s_poll.sd.events = events;
-    s_poll.sd.revents = 0;
-    const s32 ret = SockIOCtl(SO_IOCTL_POLL, &s_pollTimeout, sizeof(u64), &s_poll, sizeof(PollSD));
-    revents = s_poll.sd.revents;
+    s_buffers->pollTimeout = timeoutMs;
+    s_buffers->poll.sd.socket = sock;
+    s_buffers->poll.sd.events = events;
+    s_buffers->poll.sd.revents = 0;
+    const s32 ret = SockIOCtl(SO_IOCTL_POLL, &s_buffers->pollTimeout, sizeof(u64), &s_buffers->poll, sizeof(PollSD));
+    revents = s_buffers->poll.sd.revents;
     return ret;
 }
 
@@ -212,11 +221,11 @@ s32 Connect(s32 sock, u32 ip, u16 port, u32 timeoutMs) {
     s32 ret = SetNonBlocking(sock, true);
     if (ret < 0) return ret;
 
-    memset(&s_connectParams, 0, sizeof(s_connectParams));
-    s_connectParams.socket = sock;
-    s_connectParams.hasAddr = 1;
-    FillAddr(s_connectParams.addr, ip, port);
-    ret = SockIOCtl(SO_IOCTL_CONNECT, &s_connectParams, sizeof(ConnectParams), nullptr, 0);
+    memset(&s_buffers->connectParams, 0, sizeof(s_buffers->connectParams));
+    s_buffers->connectParams.socket = sock;
+    s_buffers->connectParams.hasAddr = 1;
+    FillAddr(s_buffers->connectParams.addr, ip, port);
+    ret = SockIOCtl(SO_IOCTL_CONNECT, &s_buffers->connectParams, sizeof(ConnectParams), nullptr, 0);
 
     if (ret == SO_EINPROGRESS || ret == SO_EALREADY || ret == SO_EAGAIN) {
         u32 revents;
@@ -238,21 +247,21 @@ s32 Connect(s32 sock, u32 ip, u16 port, u32 timeoutMs) {
 static s32 SendToInternal(s32 sock, const void* data, u32 len, bool hasDest, u32 ip, u16 port) {
     const s32 fd = TopFd();
     if (fd < 0) return fd;
-    if (len > sizeof(s_sendScratch)) return SO_EINVAL;
+    if (len > sizeof(s_buffers->sendScratch)) return SO_EINVAL;
 
-    memcpy(s_sendScratch, data, len);
-    memset(&s_sendToParams, 0, sizeof(s_sendToParams));
-    s_sendToParams.socket = sock;
-    s_sendToParams.flags = 0;
+    memcpy(s_buffers->sendScratch, data, len);
+    memset(&s_buffers->sendToParams, 0, sizeof(s_buffers->sendToParams));
+    s_buffers->sendToParams.socket = sock;
+    s_buffers->sendToParams.flags = 0;
     if (hasDest) {
-        s_sendToParams.hasDestAddr = 1;
-        FillAddr(s_sendToParams.destAddr, ip, port);
+        s_buffers->sendToParams.hasDestAddr = 1;
+        FillAddr(s_buffers->sendToParams.destAddr, ip, port);
     }
 
     IOS::IOCtlvRequest requests[2];
-    requests[0].address = s_sendScratch;
+    requests[0].address = s_buffers->sendScratch;
     requests[0].size = len;
-    requests[1].address = &s_sendToParams;
+    requests[1].address = &s_buffers->sendToParams;
     requests[1].size = sizeof(SendToParams);
     return IOS::IOCtlv(fd, static_cast<IOS::IOCtlType>(SO_IOCTLV_SENDTO), 2, 0, requests);
 }
@@ -266,7 +275,7 @@ s32 SendTo(s32 sock, u32 ip, u16 port, const void* data, u32 len) {
 // They get buffers of their own and a lock, so that they never write over each other's datagram or over
 // a send of this shim's own sockets (the discovery's, on the task thread).
 static SendToParams s_rawSendToParams __attribute__((aligned(32)));
-static u8 s_rawSendScratch[1536] __attribute__((aligned(32)));  // the table bot's race results are ~400 bytes
+
 static OS::Mutex s_rawSendMutex;
 
 static void InitRawSendLock() {
@@ -279,16 +288,16 @@ s32 SendToRaw(s32 fd, u32 ip, u16 port, const void* data, u32 len) {
     // game opened through its own device handle works through ours too
     const s32 top = TopFd();
     if (top < 0) return top;
-    if (len > sizeof(s_rawSendScratch)) return SO_EINVAL;
+    if (len > sizeof(s_buffers->rawSendScratch)) return SO_EINVAL;
     OS::LockMutex(&s_rawSendMutex);
-    memcpy(s_rawSendScratch, data, len);
+    memcpy(s_buffers->rawSendScratch, data, len);
     memset(&s_rawSendToParams, 0, sizeof(s_rawSendToParams));
     s_rawSendToParams.socket = fd;
     s_rawSendToParams.flags = 0;
     s_rawSendToParams.hasDestAddr = 1;
     FillAddr(s_rawSendToParams.destAddr, ip, port);
     IOS::IOCtlvRequest requests[2];
-    requests[0].address = s_rawSendScratch;
+    requests[0].address = s_buffers->rawSendScratch;
     requests[0].size = len;
     requests[1].address = &s_rawSendToParams;
     requests[1].size = sizeof(SendToParams);
@@ -302,7 +311,7 @@ s32 Send(s32 sock, const void* data, u32 len) {
     u32 total = 0;
     while (total < len) {
         u32 chunk = len - total;
-        if (chunk > sizeof(s_sendScratch)) chunk = sizeof(s_sendScratch);
+        if (chunk > sizeof(s_buffers->sendScratch)) chunk = sizeof(s_buffers->sendScratch);
         const s32 sent = SendToInternal(sock, src + total, chunk, false, 0, 0);
         if (sent < 0) return total == 0 ? sent : static_cast<s32>(total);
         if (sent == 0) break;
@@ -324,23 +333,23 @@ static s32 RecvInternal(s32 sock, void* buffer, u32 len, u32 timeoutMs, bool wan
     if (pollRet == 0 || (revents & (SO_POLLRDNORM | SO_POLLERR | SO_POLLHUP)) == 0) return SO_EAGAIN;
 
     u32 chunk = len;
-    if (chunk > sizeof(s_recvScratch)) chunk = sizeof(s_recvScratch);
+    if (chunk > sizeof(s_buffers->recvScratch)) chunk = sizeof(s_buffers->recvScratch);
 
-    s_inParams[0] = sock;
-    s_inParams[1] = 0;  // flags
-    s_from.addr.len = sizeof(SockAddrIn);
-    s_from.addr.family = SO_AF_INET;
-    s_from.addr.port = 0;
-    s_from.addr.addr = 0;
+    s_buffers->inParams[0] = sock;
+    s_buffers->inParams[1] = 0;  // flags
+    s_buffers->from.addr.len = sizeof(SockAddrIn);
+    s_buffers->from.addr.family = SO_AF_INET;
+    s_buffers->from.addr.port = 0;
+    s_buffers->from.addr.addr = 0;
 
     // 1 in (fd/flags), 2 out (data, source addr)
     IOS::IOCtlvRequest requests[3];
-    requests[0].address = s_inParams;
+    requests[0].address = s_buffers->inParams;
     requests[0].size = 8;
-    requests[1].address = s_recvScratch;
+    requests[1].address = s_buffers->recvScratch;
     requests[1].size = chunk;
     if (wantFrom) {
-        requests[2].address = &s_from;
+        requests[2].address = &s_buffers->from;
         requests[2].size = sizeof(SockAddrIn);
     } else {
         requests[2].address = nullptr;
@@ -351,11 +360,11 @@ static s32 RecvInternal(s32 sock, void* buffer, u32 len, u32 timeoutMs, bool wan
     if (received > 0) {
         u32 copy = received;
         if (copy > chunk) copy = chunk;
-        memcpy(buffer, s_recvScratch, copy);
+        memcpy(buffer, s_buffers->recvScratch, copy);
     }
     if (wantFrom) {
-        if (srcIp != nullptr) *srcIp = s_from.addr.addr;
-        if (srcPort != nullptr) *srcPort = s_from.addr.port;
+        if (srcIp != nullptr) *srcIp = s_buffers->from.addr.addr;
+        if (srcPort != nullptr) *srcPort = s_buffers->from.addr.port;
     }
     return received;
 }
@@ -370,8 +379,8 @@ s32 Recv(s32 sock, void* buffer, u32 len, u32 timeoutMs) {
 
 void CloseSock(s32 sock) {
     if (sock < 0) return;
-    s_inParams[0] = sock;
-    SockIOCtl(SO_IOCTL_CLOSE, s_inParams, 4, nullptr, 0);
+    s_buffers->inParams[0] = sock;
+    SockIOCtl(SO_IOCTL_CLOSE, s_buffers->inParams, 4, nullptr, 0);
 }
 
 u32 GetLanIp() {
@@ -399,18 +408,18 @@ u32 Resolve(const char* hostname) {
     if (fd < 0 || hostname == nullptr) return 0;
 
     const u32 len = strlen(hostname) + 1;
-    if (len > sizeof(s_dnsName)) return 0;
-    memcpy(s_dnsName, hostname, len);
-    memset(s_dnsBuffer, 0, sizeof(s_dnsBuffer));
+    if (len > sizeof(s_buffers->dnsName)) return 0;
+    memcpy(s_buffers->dnsName, hostname, len);
+    memset(s_buffers->dnsBuffer, 0, sizeof(s_buffers->dnsBuffer));
 
-    const s32 ret = IOS::IOCtl(fd, static_cast<IOS::IOCtlType>(SO_IOCTL_GETHOSTBYNAME), s_dnsName, len, s_dnsBuffer,
-                               sizeof(s_dnsBuffer));
+    const s32 ret = IOS::IOCtl(fd, static_cast<IOS::IOCtlType>(SO_IOCTL_GETHOSTBYNAME), s_buffers->dnsName, len, s_buffers->dnsBuffer,
+                               sizeof(s_buffers->dnsBuffer));
     if (ret < 0) return 0;
 
-    const u32 base = reinterpret_cast<u32>(s_dnsBuffer);
-    const u32 top = base + sizeof(s_dnsBuffer);
-    const u32* header = reinterpret_cast<const u32*>(s_dnsBuffer);
-    const u16* halves = reinterpret_cast<const u16*>(s_dnsBuffer);
+    const u32 base = reinterpret_cast<u32>(s_buffers->dnsBuffer);
+    const u32 top = base + sizeof(s_buffers->dnsBuffer);
+    const u32* header = reinterpret_cast<const u32*>(s_buffers->dnsBuffer);
+    const u16* halves = reinterpret_cast<const u16*>(s_buffers->dnsBuffer);
     const u32 rawName = header[0];
     const u16 addrLen = halves[5];  // h_length, +0x0A
     const u32 rawAddrList = header[3];  // h_addr_list, +0x0C

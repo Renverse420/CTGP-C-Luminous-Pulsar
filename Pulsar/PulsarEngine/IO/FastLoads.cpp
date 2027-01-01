@@ -89,14 +89,15 @@ struct KeptRead {
 };
 static const u32 keptDataSize = 0x5C0000, maxKeptSize = 0x130000, maxKeptReads = 128;
 static u8* keptData = nullptr;
-static KeptRead keptReads[maxKeptReads];
+static KeptRead* keptReads = nullptr; //behind keptData
 static u32 keptCount = 0, keptEnd = 0; //keptEnd: how much of keptData is used
 static u32 sceneCount = 0;
 static u32 lastFile = 0, lastEnd = 0, lastTime = 0; //the last one kept or taken: its file, where it ends, how long it took
 
 void CreateKeptReads() {
     if(Dolphin::IsEmulator() && !Launcher::IsThere()) return; //nothing to gain there, so the memory stays free
-    keptData = EGG::Heap::alloc<u8>(keptDataSize, 0x20, RootScene::sInstance->expHeapGroup.heaps[1]); //none, and all is read again
+    keptData = EGG::Heap::alloc<u8>(keptDataSize + maxKeptReads * sizeof(KeptRead), 0x20, RootScene::sInstance->expHeapGroup.heaps[1]); //none, and all is read again
+    keptReads = reinterpret_cast<KeptRead*>(keptData + keptDataSize);
 }
 
 bool HasKeptReads() { return keptData != nullptr; }

@@ -1,3 +1,4 @@
+#include <Permanent.hpp>
 #include <MarioKartWii/Race/Racedata.hpp>
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
 #include <MarioKartWii/RKNet/RKNetController.hpp>
@@ -42,7 +43,10 @@ struct Message {
     vu8 kind;
 };
 static const u32 messageCount = 16;
-static Message messages[messageCount];
+struct Messages {
+    Message all[messageCount];
+};
+static Permanent<Messages> messages;
 static vu32 written = 0;
 static u32 firstOfRace = 0; //the first message since the last race was loaded, for the vote after it
 static bool isRaceShown = true; //those have been said again (or there was no race yet)
@@ -78,7 +82,7 @@ static void GetName(u8 aid, wchar_t* dest) {
 }
 
 static Message& Write(Kind kind) {
-    Message& message = messages[written % messageCount];
+    Message& message = messages->all[written % messageCount];
     message.kind = kind;
     message.name[0] = 0;
     message.ms = NowMs();
@@ -120,7 +124,7 @@ void OnConsoleLost(u8 aid, bool isGoodbye) {
     burstLast = now;
     if(isGoodbye) isBurstGoodbye = true; //somebody left on purpose: the connection is fine
     if(burstCount >= 2 && !isBurstGoodbye && DWC_GetNumConnectionHost() <= 1) {
-        for(u32 i = burstFirst; i != written; ++i) messages[i % messageCount].kind = KIND_NONE;
+        for(u32 i = burstFirst; i != written; ++i) messages->all[i % messageCount].kind = KIND_NONE;
         Write(KIND_ALL_LEFT);
         ++written;
         return;
@@ -204,7 +208,7 @@ static float GetTextWidth(const LayoutUIControl& control, const wchar_t* text) {
 }
 
 void Bubbles::Show(Pill& pill, u32 number) {
-    const Message& message = messages[number % messageCount];
+    const Message& message = messages->all[number % messageCount];
     wchar_t text[textChars + 1];
     const bool hasName = message.name[0] != 0;
     const wchar_t* name = hasName ? message.name : L"A player";
@@ -265,7 +269,7 @@ void Bubbles::Update(bool isHidden) {
     const u32 end = written;
     const u32 now = NowMs();
     while(this->next != end) {
-        const Message& message = messages[this->next % messageCount];
+        const Message& message = messages->all[this->next % messageCount];
         if(message.kind != KIND_NONE) {
             if(now - message.ms < waitMs) break;
             Pill* free = nullptr;

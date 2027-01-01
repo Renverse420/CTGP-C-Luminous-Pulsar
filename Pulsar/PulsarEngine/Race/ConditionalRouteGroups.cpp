@@ -1,5 +1,6 @@
 //From Retro Rewind (github.com/Retro-Rewind-Team/rr-pulsar, GPLv3), commit 05fbc94c
 //A track opts in with a file named enable.rgrp in its szs
+#include <Permanent.hpp>
 #include <kamek.hpp>
 #include <MarioKartWii/AI/CPUDriving.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
@@ -33,18 +34,21 @@ enum ConditionalRouteTrackFileState {
 static const void *sCachedCourseArchive = nullptr;
 static s8 sConditionalRouteTrackFileState = CONDITIONAL_ROUTE_TRACK_FILE_UNKNOWN;
 static const KMP::Manager *sCachedKmpMgr = nullptr;
-static u16 sEnemyGroupByPoint[256];
-static u16 sItemGroupByPoint[256];
-static u16 sEnemyGroupRules[256];
-static u16 sItemGroupRules[256];
+struct RouteGroups {
+    u16 enemyGroupByPoint[256];
+    u16 itemGroupByPoint[256];
+    u16 enemyGroupRules[256];
+    u16 itemGroupRules[256];
+};
+static Permanent<RouteGroups> sGroups;
 static u8 sRoutePlayerId = 0xFF;
 
 static void ResetRouteGroupCache() {
     for (u16 i = 0; i < 256; ++i) {
-        sEnemyGroupByPoint[i] = INVALID_GROUP_ID;
-        sItemGroupByPoint[i] = INVALID_GROUP_ID;
-        sEnemyGroupRules[i] = 0;
-        sItemGroupRules[i] = 0;
+        sGroups->enemyGroupByPoint[i] = INVALID_GROUP_ID;
+        sGroups->itemGroupByPoint[i] = INVALID_GROUP_ID;
+        sGroups->enemyGroupRules[i] = 0;
+        sGroups->itemGroupRules[i] = 0;
     }
     sCachedKmpMgr = nullptr;
 }
@@ -150,12 +154,12 @@ static void BuildRouteGroupCache(const KMP::Manager &kmpMgr) {
                 continue;
 
             const ENPH &group = *groupHolder->raw;
-            sEnemyGroupRules[groupId] = group.unknown_0xE;
+            sGroups->enemyGroupRules[groupId] = group.unknown_0xE;
 
             const u16 start = group.start;
             const u16 end = static_cast<u16>(start + group.length);
             for (u16 pointId = start; pointId < end && pointId < 256; ++pointId) {
-                sEnemyGroupByPoint[pointId] = groupId;
+                sGroups->enemyGroupByPoint[pointId] = groupId;
             }
         }
     }
@@ -169,12 +173,12 @@ static void BuildRouteGroupCache(const KMP::Manager &kmpMgr) {
                 continue;
 
             const ITPH &group = *groupHolder->raw;
-            sItemGroupRules[groupId] = group.unknown_0xE;
+            sGroups->itemGroupRules[groupId] = group.unknown_0xE;
 
             const u16 start = group.start;
             const u16 end = static_cast<u16>(start + group.length);
             for (u16 pointId = start; pointId < end && pointId < 256; ++pointId) {
-                sItemGroupByPoint[pointId] = groupId;
+                sGroups->itemGroupByPoint[pointId] = groupId;
             }
         }
     }
@@ -199,17 +203,17 @@ static bool IsLapDisabledByRule(u16 rule, u8 lapIdx) {
 }
 
 static bool IsEnemyPointDisabled(u8 enptId, u8 lapIdx) {
-    const u16 groupId = sEnemyGroupByPoint[enptId];
+    const u16 groupId = sGroups->enemyGroupByPoint[enptId];
     if (groupId == INVALID_GROUP_ID)
         return false;
-    return IsLapDisabledByRule(sEnemyGroupRules[groupId], lapIdx);
+    return IsLapDisabledByRule(sGroups->enemyGroupRules[groupId], lapIdx);
 }
 
 static bool IsItemPointDisabled(u8 itptId, u8 lapIdx) {
-    const u16 groupId = sItemGroupByPoint[itptId];
+    const u16 groupId = sGroups->itemGroupByPoint[itptId];
     if (groupId == INVALID_GROUP_ID)
         return false;
-    return IsLapDisabledByRule(sItemGroupRules[groupId], lapIdx);
+    return IsLapDisabledByRule(sGroups->itemGroupRules[groupId], lapIdx);
 }
 
 static bool ShouldFilterRouteGroups(const KMP::Manager *kmpMgr, u8 &lapIdx) {

@@ -1,3 +1,4 @@
+#include <Permanent.hpp>
 #include <core/System/SystemManager.hpp>
 #include <MarioKartWii/Race/Racedata.hpp>
 #include <MarioKartWii/UI/Layout/ControlGroup.hpp>
@@ -48,7 +49,10 @@ struct Place {
     bool isWithKart; //the drift meter: up and down it stays with its player's kart
 };
 static const u32 maxPlaceCount = 64; //the 4 player HUD has 34 parts
-static Place places[maxPlaceCount];
+struct Places {
+    Place all[maxPlaceCount];
+};
+static Permanent<Places> places;
 static u32 placeCount = 0;
 static float placedWidthFactor = 1.0f;
 static float placedHeightFactor = 1.0f;
@@ -163,7 +167,7 @@ static void PlaceWideHUD() {
             if(strcmp(name, "CtrlRaceNameBalloon") == 0 || strcmp(name, "CtrlRaceItemBalloon") == 0) continue; //with the karts
             if(strcmp(name, "CtrlRaceTeamTotal") == 0 || strcmp(name, "CtrlRaceTeamDash") == 0) continue; //one row, which places itself (ExtendedTeamTotals.cpp)
             if(strcmp(name, "CtrlRaceRoomMessage") == 0) continue; //goes with the item box (RoomMessages.cpp)
-            Place& place = places[placeCount];
+            Place& place = places->all[placeCount];
             place.control = control;
             place.x = control->positionAndscale[0].position.x;
             place.y = control->positionAndscale[0].position.y;
@@ -182,7 +186,7 @@ static void PlaceWideHUD() {
     }
     const u32 localPlayerCount = Racedata::sInstance->racesScenario.localPlayerCount;
     for(u32 i = 0; i < placeCount; ++i) {
-        const Place& place = places[i];
+        const Place& place = places->all[i];
         float shiftY = GetHUDShiftY(place.shownY, place.part);
         if(place.isWithKart) { //the middle of each picture goes out half as far as the edges, and the kart with it
             const float middleShift = halfScreenHeight * (heightFactor - 1.0f) / 2.0f;

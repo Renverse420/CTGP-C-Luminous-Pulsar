@@ -26,6 +26,7 @@
 #include <IO/SZSFile.hpp>
 #include <IO/FastLoads.hpp>
 #include <Launcher.hpp>
+#include <Permanent.hpp>
 
 namespace Pulsar {
 
@@ -50,9 +51,22 @@ void* System::AllocPermanent(u32 size, u32 align) {
     return block;
 }
 
+PermanentBlock* PermanentBlock::first = nullptr;
+void PermanentBlock::CreateAll() {
+    for(PermanentBlock* one = first; one != nullptr; one = one->next) one->block = System::AllocPermanent(one->size);
+}
+
+//For what comes and goes while the game runs, on any thread (System::heap): ghosts that are read, lists of files, the modes' managers. Until Beta 178 that was the system
+//heap, which has the least room of all
+static EGG::ExpHeap* CreateOwnHeap() {
+    EGG::ExpHeap* heap = EGG::ExpHeap::Create(0x20000, RootScene::sInstance->expHeapGroup.heaps[1], 5); //what it gives out is all zeros (1), and two threads can use it (4)
+    return heap != nullptr ? heap : RKSystem::mInstance.EGGSystem;
+}
+
 void System::CreateSystem() {
     if(sInstance != nullptr) return;
     ClearFreeMemory(*RKSystem::mInstance.EGGSystem, 0xFFFFFFFF);
+    PermanentBlock::CreateAll();
     EGG::ExpHeap* heap = RootScene::sInstance->expHeapGroup.heaps[1]; //what is made here stays for good (AllocPermanent's comment)
     ClearFreeMemory(*heap, 0x200000); //many times what is made
     const EGG::Heap* prev = heap->BecomeCurrentHeap();
@@ -73,7 +87,7 @@ void System::CreateSystem() {
 BootHook CreateSystem(System::CreateSystem, 0);
 
 System::System() :
-    heap(RKSystem::mInstance.EGGSystem), taskThread(EGG::TaskThread::Create(8, 0, 0x4000, RootScene::sInstance->expHeapGroup.heaps[1])),
+    heap(CreateOwnHeap()), taskThread(EGG::TaskThread::Create(8, 0, 0x4000, RootScene::sInstance->expHeapGroup.heaps[1])),
     //Modes
     koMgr(nullptr), ottHideNames(false), rawAssetBmg(nullptr) {
 }

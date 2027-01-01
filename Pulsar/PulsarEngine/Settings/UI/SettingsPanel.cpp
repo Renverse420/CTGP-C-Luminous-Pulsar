@@ -1,3 +1,4 @@
+#include <Permanent.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 #include <Settings/Settings.hpp>
 #include <Settings/UI/ExpOptionsPage.hpp>
@@ -880,13 +881,16 @@ struct RowLayout {
     float scale;
 };
 static const u32 rowLayoutCacheSize = 32; //PlaceSheetRows' layouts, made as its rows need them (2.3 KB; the 2^8 of the host page's groups
-static RowLayout rowLayouts[rowLayoutCacheSize]; //would take 17 KB)
+struct RowLayouts { //would take 17 KB)
+    RowLayout all[rowLayoutCacheSize];
+};
+static Permanent<RowLayouts> rowLayouts;
 static u32 rowLayoutCount = 0;
 
 const RowLayout& SettingsPanel::GetRowLayout(u32 groups) const {
-    for(u32 i = 0; i < rowLayoutCount; ++i) if(rowLayouts[i].groups == groups) return rowLayouts[i];
+    for(u32 i = 0; i < rowLayoutCount; ++i) if(rowLayouts->all[i].groups == groups) return rowLayouts->all[i];
     //full (8 groups sliding at once): the last one is made again each time, used before the next is asked for
-    RowLayout& layout = rowLayouts[rowLayoutCount < rowLayoutCacheSize ? rowLayoutCount++ : rowLayoutCacheSize - 1];
+    RowLayout& layout = rowLayouts->all[rowLayoutCount < rowLayoutCacheSize ? rowLayoutCount++ : rowLayoutCacheSize - 1];
     layout.groups = groups;
     this->CalcRowLayout(groups, layout.radioY, layout.scrollerY, layout.scale);
     return layout;
