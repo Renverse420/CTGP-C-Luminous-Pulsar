@@ -45,6 +45,8 @@ HTTP, on the public port (djserver.py's --public-api), for the launcher and the 
    POST /tracks/<pack>/publish/<token>      everything is there: it is live from this moment on
    An error: {"error": what is wrong, in words, "code": a short name for it}
 For the Discord bots, on this machine's API: GET /tracks/events?after=<id>: JSON {"last", "events": [{"id", "time", "pack", "what", ...}]}
+The "text" of an update in /revisions and in the events is all of what changed, a line each ("- New: ..."), from the update's /Binaries/Tracks.txt. A list's note only has what the
+game's window has room for.
 """
 import asyncio
 import hashlib
@@ -65,6 +67,16 @@ LUMINOUS = 0x129A
 CLASSIC = 0x129C
 SLUGS = {"luminous": LUMINOUS, "classic": CLASSIC}
 NAMES = {LUMINOUS: "Luminous Redux", CLASSIC: "CTGP Classic"}
+# A pack that is out of beta: the number of its first version (CTGP Classic's v5.0.0, after v5 Beta 68), and the track update that one came with. Its players read a version for each track update, "v5.0.1.3": the
+# third number counts the pack's versions, the last one the track updates since v5.0.0.0 (PulsarEngine/Update/VersionName.hpp). On the way between server, tool and games it stays "Track Update 7"
+RELEASED = {CLASSIC: (69, 4)}
+
+
+def version_name(pack, beta, revision):
+    """What the players of a pack read for that track update when `beta` is the pack's newest version; "" for a pack that is in beta."""
+    first, first_tracks = RELEASED.get(pack, (1 << 31, 0))
+    return "v5.0.%d.%d" % (beta - first, min(max(revision - first_tracks, 0), 9999)) if beta >= first else ""
+
 
 ROOT = struct.Struct(">4sHHIIIIII32s24sI36x")
 LIST = struct.Struct(">4sHHIIII8x")
@@ -90,6 +102,7 @@ UPDATE_BYTES_MAX = 1 << 30  # what one update may bring
 LIST_BYTES_MAX = LIST.size + CERTIFICATE.size + SIGNATURE + FILES_MAX * FILE.size + (64 << 10)
 DOCUMENT_BYTES_MAX = 512 << 10  # a BASE of 1500 files has about 80 KB
 NOTES_NAME_MAX, NOTES_TEXT_MAX, NOTES_LINES_MAX, NOTES_LINE_MAX = 20, 600, 20, 32  # what the game's window has room for (UpdateClient.hpp)
+FULL_TEXT_MAX = 40000  # letters of what changed, for the Track Tool's history and the bots: about 1000 lines
 KEPT = 40  # revisions whose files stay here, for undoing
 FREE_BYTES_MIN = 1 << 30  # of the disk: an upload that would leave less is refused
 UPLOAD_LIFE = 3600.0  # seconds without anything new of it
@@ -157,6 +170,18 @@ def words_to_int(raw):
 
 def text_of(raw):
     return raw.split(b"\0")[0].decode("ascii", "replace")
+
+
+def full_texts(tracks_txt):
+    """All of what each update changed, by its name, from a Tracks.txt (the newest one has them all): "- New: ...", a line each."""
+    texts = {}
+    for match in re.finditer(rb"^#\d+ \S+\n([^\n]{1,40})\n((?:- [^\n]*(?:\n|\Z))+)", tracks_txt, re.M):
+        text = match.group(2).decode("ascii", "replace").rstrip("\n")
+        if len(text) > FULL_TEXT_MAX:
+            kept = text[:max(text.rfind("\n", 0, FULL_TEXT_MAX), 0)] or text[:FULL_TEXT_MAX]
+            text = "%s\n- and %d more" % (kept, text.count("\n") - kept.count("\n"))
+        texts.setdefault(match.group(1).decode("ascii", "replace"), text)
+    return texts
 
 
 class Certificate:
@@ -440,6 +465,7 @@ class TrackChannel:
         self.keep_list(self.current)
         if self.current is not None and not any(entry.get("revision") == self.current.number for entry in self.history):
             self.remember(self.current)  # the server was stopped between the revision and its place in the history
+        self.complete_history()
         if self.history and self.current is not None and is_told is not None and not is_told(self.history[0], NAMES[pack]):
             self.tell(self.history[0])  # or before the bots knew
 
@@ -610,11 +636,30 @@ class TrackChannel:
         self.tell(entry)
         self.clean_up(kept)
 
+    def tracks_txt(self, revision):
+        entry = revision.by_path[TRACKS_TXT.lower()]
+        try:
+            return self.files.read(entry.sha)
+        except OSError as error:
+            log.warning("tracks%s: %s's Tracks.txt can't be read: %s", self.tag, revision.name, error)
+            return b""
+
+    def text_of(self, revision):
+        return full_texts(self.tracks_txt(revision)).get(revision.name) or revision.text()
+
+    def complete_history(self):
+        """Until 2026-12-29 the history had only the window's text of each update, which ends with "- and 18 more" when there is more to say."""
+        if self.current is None:
+            return
+        texts = full_texts(self.tracks_txt(self.current))
+        for entry in self.history:
+            entry["text"] = texts.get(entry.get("name")) or entry.get("text", "")
+
     def remember(self, what):
         """A revision's place in the history."""
         brought = what.brought()
         entry = {"revision": what.number, "time": int(self.clock()), "name": what.name, "by": what.certificate.name, "number": what.certificate.number,
-                 "text": what.text(), "bytes": sum(e.size for e in brought), "files": sum(e.kind == KIND_FILE for e in brought), "fingerprint": what.fingerprint}
+                 "text": self.text_of(what), "bytes": sum(e.size for e in brought), "files": sum(e.kind == KIND_FILE for e in brought), "fingerprint": what.fingerprint}
         self.history.insert(0, entry)
         try:
             self.write("history.json", json.dumps(self.history, ensure_ascii=False).encode("utf-8"))
@@ -624,7 +669,7 @@ class TrackChannel:
 
     def tell(self, entry):
         """The Discord bots' event."""
-        self.note("published", **{key: value for key, value in entry.items() if key != "time"})
+        self.note("published", version=version_name(self.pack, self.newest_beta(), entry["revision"]), **{key: value for key, value in entry.items() if key != "time"})
 
     def note(self, what, **more):
         self.on_event(dict({"pack": NAMES[self.pack], "what": what}, **more))
@@ -861,6 +906,10 @@ class Tracks:
         self.channels = {}
         for slug, pack in SLUGS.items():
             self.channels[slug] = TrackChannel(os.path.join(folder, slug), pack, keys[pack], clock, self.add_event, self.is_told)
+        for event in self.events:  # the same for the bots' events: one of them may not have asked for the newest ones yet
+            channel = next((c for c in self.channels.values() if NAMES[c.pack] == event.get("pack")), None)
+            if event.get("what") == "published" and channel is not None:
+                event["text"] = next((e["text"] for e in channel.history if e.get("revision") == event.get("revision") and e.get("name") == event.get("name")), event.get("text", ""))
         self.questions = Limiter(40.0, 2000.0)  # one address's: a launcher that is far behind asks for a thousand small files in a row
         self.offers = Limiter(0.5, 10.0)  # one address's as well: checking signatures takes time. Nobody can use up anybody else's
         self.connections = {}
