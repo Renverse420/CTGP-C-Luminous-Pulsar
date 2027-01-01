@@ -15,6 +15,7 @@ CTGP Revolution Classic and Luminous Redux
 - Direct Connection: friend rooms without Retro WFC. The host shares a 12-digit room code, and no port forwarding is needed. (Ported from Optllizer's Pulsar pack, based on code by patchzy and Alex Chadwick; with its own room server)
 - Choose Retro WFC or Direct Connection from a popup, and switch between them without restarting.
 - Worldwides on Direct Connection: VS, Battle and Online TT.
+- Choose your worldwide room: where you pick a mode, you see how many people are playing it right now. If there is more than one room, a list shows each room's host with their VR, the number of players, and whether the room is racing or voting. In a racing room, you watch the race and play the next one. A voting or full room lets you in as soon as it can. Works on Retro WFC and Direct Connection. (The ideas for the player count and for filtering the server's list of rooms are from Retro Rewind)
 - Discord bot: shows Direct Connection worldwides, with each player's name, friend code and VR.
 - Protection on Direct Connection: checks against harmful data from other players (Ported from WiiLink's wfc-patcher-wii), and nobody can take over your room.
 - Late join: join a friend room in the middle of a Grand Prix, watch, and play from the next race or battle. Works in every mode, on Retro WFC and Direct Connection. In KO you watch until the next knockout starts.
@@ -29,6 +30,10 @@ CTGP Revolution Classic and Luminous Redux
 | Retro WFC or Direct Connection | Worldwide or a friend room |
 | :---: | :---: |
 | ![Retro WFC or Direct Connection](docs/images/online-question-2.jpg) | ![Worldwide or a friend room](docs/images/direct-connection-2.jpg) |
+
+| Choosing a worldwide room: Luminous Redux | The same in CTGP Classic |
+| :---: | :---: |
+| ![Choosing a worldwide room: Luminous Redux](docs/images/worldwide-rooms-luminous.jpg) | ![The same in CTGP Classic](docs/images/worldwide-rooms-classic.jpg) |
 
 | Late join in Luminous Redux: watching until the next battle | Late join in CTGP Classic |
 | :---: | :---: |
