@@ -350,6 +350,10 @@ void Mgr::MoveSettings() {
         memset(&extra[ninthRadiosIdx], 0, movedSettings2MagicIdx - ninthRadiosIdx);
         moved2 |= SETTINGSMOVE2_NINTHRADIOS;
     }
+    if((moved2 & SETTINGSMOVE2_LISTED) == 0) {
+        this->GetSettingByte(SETTINGSTYPE_HOST, SETTINGHOST_RADIO_LISTED) = HOSTLISTED_YES;
+        moved2 |= SETTINGSMOVE2_LISTED;
+    }
     //the HUD & Sound page in the KO page's place (after SETTINGSMOVE_KOPAGE, which read that one's values): everything as the game has it, and no music for
     //who had it off with Disable Music
     if((moved2 & SETTINGSMOVE2_HUDSOUND) == 0) {

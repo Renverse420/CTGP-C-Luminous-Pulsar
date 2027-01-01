@@ -434,13 +434,22 @@ static void WFCConnectAfterControlUpdate(Pages::WFCConnect *page) {
     bool isDjActive = IsUIActive();
     const bool canLeave = CanLeaveFromRoleChoice();
     const bool isRoleUnderKind = IsRoleChoiceUnderKind();
-    bool isProtected = IsProtectedStep() && !canLeave;
+    const bool wasProtected = IsProtectedStep();
+    bool isProtected = wasProtected && !canLeave;
 
     DirectJoinPump();
     DirectJoinUIPoll();
+    if (!wasProtected && IsProtectedStep()) isProtected = true;  // B, still held, has just closed the box before this one (DirectJoinUI.cpp's CancelFind)
 
     if (inputManager == nullptr) {
         page->WFCConnect::AfterControlUpdate();
+        return;
+    }
+    if (TakeLeaveRequest()) {  // B on the page with the three choices, when no question comes before it: as B on the notices below
+        SectionMgr::sInstance->curSection->ScheduleDisconnection();
+        page->OnDisconnect();
+        if (Mgr::IsActive()) Mgr::sInstance.CleanupOnExit();
+        ResetDirectJoinUIState();
         return;
     }
 
@@ -453,6 +462,10 @@ static void WFCConnectAfterControlUpdate(Pages::WFCConnect *page) {
             
             // Only intercept the button if DirectJoin menus are on screen
             if (isDjActive) {
+                if (CancelFind()) {  // Find a Room's waiting boxes: one step back
+                    state.buttonActions &= ~0x2;
+                    break;
+                }
                 // Not in the pack this comes from: B on the role's question, when the worldwide / friend room one came before it,
                 // goes back to that one
                 if (isRoleUnderKind) {

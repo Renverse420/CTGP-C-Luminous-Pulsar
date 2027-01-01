@@ -31,7 +31,9 @@
 #include <DirectJoin/JoinCode.hpp>
 #include <DirectJoin/DiscordJoin.hpp>
 #include <DirectJoin/LastRoom.hpp>
+#include <DirectJoin/FindRoom.hpp>
 #include <Network/OnlineMode.hpp>
+#include <UI/RoomList/RoomList.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <MarioKartWii/UI/Page/Other/YesNo.hpp>
 #include <MarioKartWii/UI/Page/Other/Message.hpp>
@@ -71,6 +73,8 @@ Controller::Controller() {
     onBackHandler.ptmf = &Controller::OnBackClick;
     onLobbyBackHandler.subject = this;
     onLobbyBackHandler.ptmf = &Controller::OnLobbyBackClick;
+    onAskerHandler.subject = this;
+    onAskerHandler.ptmf = &Controller::OnAskerClick;
 }
 
 static UIStep s_step = UISTEP_NONE;
@@ -82,6 +86,11 @@ static UIStep s_backTrackedStep = UISTEP_NONE;  // the question s_roleBackReleas
 static bool s_messageToFirst = false;  // the error box on screen goes back to the first question, not to the role's: a worldwide search's, or the last room's
 static u32 s_backRoom = 0;  // the room of "Go back to the room you were in?"
 static bool s_isGoingBack = false;  // the search under way is for it
+static bool s_isFinding = false;  // it is for a room of the list
+static bool s_messageToFind = false;  // the error box on screen goes back to the list
+static bool s_isFindMessage = false;  // it is one of Find a Room's: B closes it like A
+static bool s_isLeaving = false;  // TakeLeaveRequest
+static u32 s_shownAnswer = 0;  // which of FindRoom's answers the waiting box shows
 // One question right after another uses the same popup page: the next one is only set up once the first has left the layer stack (set up
 // from the first one's own click, the popup would never close). 1: the role's question, 2: the worldwide / friend room one
 static u32 s_deferredAsk = 0;
@@ -117,6 +126,7 @@ void GoBackNext(u32 room) { s_goBackNext = room; }
 
 void ResetDirectJoinUIState() {
     OS::Report("DJ-DBG: [ResetDirectJoinUIState] Clearing UI flags.\n");
+    s_isFindMessage = false;
     s_step = UISTEP_NONE;
     s_prepFrames = 0;
     s_pendingEntry = false;
@@ -136,6 +146,9 @@ void ResetDirectJoinUIState() {
     s_backTrackedStep = UISTEP_NONE;
     s_messageToFirst = false;
     s_isGoingBack = false;
+    s_isFinding = false;
+    s_messageToFind = false;
+    s_isLeaving = false;
     s_deferredAsk = 0;
 }
 void RequestDirectJoinEntry() {
@@ -204,7 +217,7 @@ static bool LayersSettled(const Section* section) {
         const Page* page = LayerAt(section, i);
         if (page == nullptr) continue; // Skip null pointers instead of deadlocking
         const PageState state = page->currentState;
-        if (state == STATE_EXITING || state == STATE_EXITED) return false;
+        if (state == STATE_EXITING || state == STATE_EXITED || page->updateState) return false;  // (updateState: its end has been asked for, after its button's animation)
     }
     return true;
 }
@@ -214,7 +227,8 @@ static bool LayersSettled(const Section* section) {
 // 10th and last slot (a full stack can't be popped safely). Until then the request stays queued.
 static bool CanPushLayer(const Section* section, PageId id) {
     if (section->layerCount + 1 >= maxLayers) return false;
-    const Page* page = section->pages[id];
+    const bool isList = static_cast<u32>(id) == UI::RoomList::id;  // (the pack's own pages aren't in the game's table)
+    const Page* page = isList ? static_cast<const Page*>(UI::ExpSection::GetSection()->GetPulPage<UI::RoomList>()) : section->pages[id];
     for (u32 i = 0; i < section->layerCount; ++i) {
         if (LayerAt(section, i) == page) return false;
     }
@@ -236,8 +250,11 @@ static void RequestLayer(PageId id, Page* from) {
     s_pendingLayerFrames = 0;
 }
 
+static UI::RoomList::Purpose s_listPurpose = UI::RoomList::PURPOSE_ROLE;  // what the list page is for when it comes up next: until then it may still be closing as the last one
+
 static void IssuePendingLayer(Section* section) {
     const PageId id = s_pendingLayer;
+    if (static_cast<u32>(id) == UI::RoomList::id) UI::RoomList::SetPurpose(s_listPurpose);
     Page* from = s_pendingLayerFrom;
     s_pendingLayer = PAGE_NONE;
     s_pendingLayerFrom = nullptr;
@@ -316,9 +333,24 @@ static void RefreshStatusBox(wchar_t* text) {
     s_statusBox->SetMessageWindowText(UI::BMG_TEXT, &info);
 }
 
+static void OpenList(UI::RoomList::Purpose purpose) {
+    s_listPurpose = purpose;
+    RequestLayer(static_cast<PageId>(UI::RoomList::id), CurWFC());
+}
+
+static bool HasListPage() {
+    const char* host = nullptr;
+    u16 port = 0;
+    return CurSection() != nullptr && UI::RoomList::IsAvailable() && GetTraversalServer(host, port);
+}
+
 static void AskRole() {
     Section* section = CurSection();
     if (section == nullptr) return;
+    if (HasListPage()) {
+        OpenList(UI::RoomList::PURPOSE_ROLE);
+        return;
+    }
     Pages::YesNoPopUp* box = section->Get<Pages::YesNoPopUp>();
     if (box == nullptr) return;
     
@@ -338,6 +370,10 @@ static wchar_t s_kindWorldwide[] = L"Worldwide";
 static wchar_t s_kindFriendRoom[] = L"Friend Room";
 static wchar_t s_worldwidePrep[] = L"Connecting to the room server...";
 static wchar_t s_worldwideNoServer[] = L"The room server didn't answer.\n\nWorldwide races need it to find\nother players. Try again later.";
+static wchar_t s_findGone[] = L"That room is gone.";
+static wchar_t s_findFull[] = L"That room is full.\n\nTry again when somebody leaves.";
+static wchar_t s_findLater[] = L"You've looked into many rooms.\n\nTry again in a few minutes.";
+static wchar_t s_findNoServer[] = L"The room server didn't answer.\n\nTry again later, or join\nwith a friend's room code.";
 static wchar_t s_worldwideNotFound[] = L"The room server wasn't found.\n\nCheck this console's internet\nconnection, then try again.";
 
 static void AskKind() {
@@ -426,6 +462,113 @@ static void AskFirst() {
     if (worldwideOffered) AskKind();
     else AskRole();
 }
+
+// ---- Find a Room
+static void StartFind() {
+    Mgr::sInstance.StartJoin();  // the game's socket, which the list is asked for through, as well as what comes after
+    Network::WorldwideRooms::Forget();
+    s_isFinding = false;
+    s_step = UISTEP_FIND_PREP;
+    s_prepFrames = 0;
+    ShowActionLess(s_worldwidePrep);
+}
+
+static void CloseWaitingBox() {
+    if (s_actionLessBox != nullptr) s_actionLessBox->EndStateAnimated(0, 0.0f);
+}
+
+static void ShowFindError(wchar_t* text, bool isBackToList) {
+    CloseWaitingBox();
+    FindRoom::Cancel();
+    s_isFinding = false;
+    s_messageToFind = isBackToList;
+    s_isFindMessage = true;
+    ShowMessage(text);
+    s_step = UISTEP_MESSAGE;
+}
+
+void OnRolePicked(u32 role) {
+    Mgr& mgr = Mgr::sInstance;
+    if (role == UI::RoomList::ROLE_HOST) {
+        mgr.StartHost();
+        s_step = UISTEP_HOST_PREP;
+        s_prepFrames = 0;
+        ShowActionLess(UI::BMG_DJ_HOST_PREP);
+    } else if (role == UI::RoomList::ROLE_CODE) {
+        mgr.StartJoin();
+        s_step = UISTEP_GUEST_ENTER_CODE;
+        RequestLayer(PAGE_REGISTER_FRIEND, CurWFC());
+    } else {
+        StartFind();
+    }
+}
+
+static const wchar_t* GetHostText(const wchar_t* unknown = L"The host") {  // for "%ls..."
+    const wchar_t* name = FindRoom::GetHostName();
+    return name[0] != 0 ? name : unknown;
+}
+
+void OnFriendRoomPicked(const Network::WorldwideRooms::Room& room) {
+    FindRoom::Pick(room);
+    s_step = UISTEP_FIND_ASK;
+    s_shownAnswer = FindRoom::ANSWER_NONE;
+    swprintf(s_text, 256, L"Asking %ls...", GetHostText(L"the host"));
+    ShowActionLess(s_text);
+}
+
+void OnListBack(bool isRole) {
+    if (!isRole) {  // from the list to the three choices
+        Mgr::sInstance.Reset();
+        s_step = UISTEP_ASK_ROLE;
+        s_deferredAsk = 1;
+    } else if (worldwideOffered) {
+        s_step = UISTEP_ASK_KIND;
+        s_deferredAsk = 2;
+    } else {
+        s_isLeaving = true;
+    }
+}
+
+bool TakeLeaveRequest() {
+    const bool isLeaving = s_isLeaving;
+    s_isLeaving = false;
+    return isLeaving;
+}
+
+bool CancelFind() {
+    if (s_step == UISTEP_MESSAGE && s_isFindMessage) {
+        if (StatusBoxActive() && !s_statusBox->updateState && CurSection()->GetTopLayerPage() == s_statusBox) s_statusBox->EndStateAnimated(1, 0.0f);
+        return true;
+    }
+    const bool isSearch = s_step == UISTEP_GUEST_SEARCH && s_isFinding;
+    if (s_step != UISTEP_FIND_PREP && s_step != UISTEP_FIND_ASK && !isSearch) return false;
+    if (s_actionLessBox == nullptr || s_actionLessBox->currentState != STATE_ACTIVE) return true;  // (still coming up: B does nothing yet)
+    CloseWaitingBox();
+    FindRoom::TakeBack();
+    FindRoom::Cancel();
+    if (s_step == UISTEP_FIND_ASK) {  // the list again: its socket is still there
+        s_step = UISTEP_FIND_LIST;
+        OpenList(UI::RoomList::PURPOSE_FRIENDS);
+        return true;
+    }
+    Mgr::sInstance.Reset();
+    s_isFinding = false;
+    s_step = UISTEP_ASK_ROLE;
+    s_deferredAsk = 1;
+    return true;
+}
+
+void SetAskerButtons(Pages::YesNoPopUp& box, wchar_t* yes, wchar_t* no) {
+    Text::Info first;
+    first.strings[0] = yes;
+    box.PrepareButton(0, UI::BMG_TEXT, &first, 0, Controller::Get().onAskerHandler);
+    Text::Info second;
+    second.strings[0] = no;
+    box.PrepareButton(1, UI::BMG_TEXT, &second, 0, Controller::Get().onAskerHandler);
+    box.initialButtonIdx = 0;
+}
+
+void Controller::OnAskerClick(u32 choice, PushButton& button) { FindRoom::OnHostClick(choice); }
 
 void Controller::OnBackClick(u32 choice, PushButton& button) {
     if (choice == 0) {
@@ -587,7 +730,7 @@ static void EnsureNumpadHandler() {
 
 bool IsProtectedStep() {
     // True if we are on the Host/Join selection OR typing the 12-digit code (or on the worldwide / friend room question)
-    return s_step == UISTEP_ASK_ROLE || s_step == UISTEP_GUEST_ENTER_CODE || s_step == UISTEP_ASK_KIND || s_step == UISTEP_ASK_BACK;
+    return s_step == UISTEP_ASK_ROLE || s_step == UISTEP_GUEST_ENTER_CODE || s_step == UISTEP_ASK_KIND || s_step == UISTEP_ASK_BACK || s_step == UISTEP_FIND_LIST;
 }
 
 void TrackRoleBack(bool backHeld) {
@@ -631,9 +774,16 @@ bool IsUIActive() {
 static const PageId waitingPageIds[3] = { PAGE_AUTO_ENDING, PAGE_AUTO_ENDING2, PAGE_LARGE_INFO_BOX_WITH_SPINNER };  // all Pages::AutoEnding
 static bool s_waitBoxHidden = false;
 
+// The list page has a title of its own, over the one of the connect screen's box
+static bool IsListUp() {
+    const Page* list = UI::ExpSection::GetSection()->GetPulPage<UI::RoomList>();
+    return list != nullptr && list->currentState >= STATE_ACTIVATING && list->currentState <= STATE_EXITING;
+}
+
 static void SetWaitBoxes(Section* section, bool hideCovered, bool hideConnectText) {
     const Page* top = section->GetTopLayerPage();
-    bool anyHidden = false;
+    const bool hideTitle = hideCovered && IsListUp();
+    bool anyHidden = hideTitle;
     for (u32 i = 0; i < 3; ++i) {
         const PageId id = waitingPageIds[i];
         Pages::AutoEnding* waiting = static_cast<Pages::AutoEnding*>(section->pages[id]);
@@ -641,6 +791,7 @@ static void SetWaitBoxes(Section* section, bool hideCovered, bool hideConnectTex
         const bool isOpen = waiting->currentState == STATE_ACTIVE;  // a box out of the layer stack keeps its controls as the game left them
         const bool covered = hideCovered && isOpen && static_cast<const Page*>(waiting) != top;
         const bool hideText = covered || (hideConnectText && isOpen && id == PAGE_AUTO_ENDING2);
+        waiting->titleText.isHidden = hideTitle;
         waiting->busySymbol.isHidden = covered;
         if (waiting->messageWindow != nullptr) waiting->messageWindow->isHidden = hideText;
         if (covered || hideText) anyHidden = true;
@@ -714,6 +865,7 @@ static void EnterFriendRoom() {
     waiting->roleState = Mgr::IsHost() ? 0 : 1;
     waiting->friendIdx = 0;
 
+    FindRoom::OnRoomEntered(!Mgr::IsHost() && s_isFinding && FindRoom::IsWatching());
     Mgr::sInstance.enteredRoom = true;
     s_enterTarget = PAGE_FRIEND_ROOM_WAITING;
     s_shouldEnterRoom = true;
@@ -862,6 +1014,59 @@ static void PollUI() {
             }
             break;
         }
+        case UISTEP_FIND_PREP: {
+            ++s_prepFrames;
+            if (mgr.stage == STAGE_FAILED) ShowFindError(s_findNoServer, false);
+            else if (mgr.stage == STAGE_HELLO && mgr.discoveryDone && mgr.traversalIp != 0) {
+                CloseWaitingBox();
+                OpenList(UI::RoomList::PURPOSE_FRIENDS);
+                s_step = UISTEP_FIND_LIST;
+            } else if (s_prepFrames > 20 * 60 || (mgr.stage == STAGE_HELLO && mgr.discoveryDone)) ShowFindError(s_worldwideNotFound, false);
+            break;
+        }
+        case UISTEP_FIND_ASK: {
+            const u32 answer = FindRoom::GetAnswer();
+            if (answer == s_shownAnswer) break;
+            s_shownAnswer = answer;
+            switch (answer) {
+                case FindRoom::ANSWER_WAIT:
+                    swprintf(s_text, 256, L"%ls has been asked.\n\nWaiting for the answer...", GetHostText());
+                    break;
+                case FindRoom::ANSWER_COME:
+                    swprintf(s_text, 256, FindRoom::IsWatching() ? L"%ls's room is racing.\n\nYou watch first..." : L"%ls lets you in!\n\nJoining the room...", GetHostText());
+                    mgr.SetJoinRoom(FindRoom::GetRoomNumber());
+                    FindRoom::Cancel();
+                    StartSearch();
+                    s_isFinding = true;
+                    break;
+                case FindRoom::ANSWER_DENIED:
+                    swprintf(s_text2, 256, L"%ls didn't let you in.\n\nYou can ask this room again\nin 10 minutes.", GetHostText());
+                    ShowFindError(s_text2, true);
+                    return;
+                case FindRoom::ANSWER_SILENT:
+                    swprintf(s_text2, 256, L"%ls didn't answer.\n\nYou can ask this room again\nin 10 minutes.", GetHostText());
+                    ShowFindError(s_text2, true);
+                    return;
+                case FindRoom::ANSWER_FULL:
+                    ShowFindError(s_findFull, true);
+                    return;
+                case FindRoom::ANSWER_LATER:
+                    ShowFindError(s_findLater, true);
+                    return;
+                case FindRoom::ANSWER_NO_SERVER:
+                    ShowFindError(s_findNoServer, true);
+                    return;
+                default:
+                    ShowFindError(s_findGone, true);
+                    return;
+            }
+            if (s_actionLessBox != nullptr) {
+                Text::Info info;
+                info.strings[0] = s_text;
+                s_actionLessBox->SetMessageWindowText(UI::BMG_TEXT, &info);
+            }
+            break;
+        }
         case UISTEP_HOST_PREP: {
             if (mgr.stage == STAGE_HOST_READY) {
                 if (s_actionLessBox != nullptr) {
@@ -941,7 +1146,12 @@ static void PollUI() {
                 }
                 
                 s_messageToFirst = s_isGoingBack;
-                if (mgr.stage == STAGE_FAILED && mgr.failReason == FAIL_ROOM_GONE) {
+                s_messageToFind = s_isFinding;
+                s_isFindMessage = s_isFinding;
+                if (s_isFinding) FindRoom::TakeBack();
+                if (s_isFinding && (mgr.stage != STAGE_FAILED || mgr.failReason == FAIL_ROOM_GONE || mgr.failReason == FAIL_HOST_UNREACHABLE)) {
+                    ShowMessage(mgr.stage == STAGE_FAILED && mgr.failReason == FAIL_ROOM_GONE ? s_findGone : s_backUnreachable);
+                } else if (mgr.stage == STAGE_FAILED && mgr.failReason == FAIL_ROOM_GONE) {
                     LastRoom::Forget();
                     ShowMessage(s_backGone);
                 } else if (s_isGoingBack && (mgr.stage != STAGE_FAILED || mgr.failReason == FAIL_HOST_UNREACHABLE)) {
@@ -956,6 +1166,7 @@ static void PollUI() {
                     ShowMessage(UI::BMG_DJ_HOST_UNREACHABLE);
                 }
                 s_isGoingBack = false;
+                s_isFinding = false;
                 s_step = UISTEP_MESSAGE;
             } else if (mgr.hostSeen) {
                 u32 bmgId = UI::BMG_DJ_WAITING_HOST;  // the host hasn't opened its room yet
@@ -994,11 +1205,15 @@ static void PollUI() {
                 
                 // 1. Fully kill the hanging background connection tasks and sockets
                 Mgr::sInstance.Reset();
+                s_isFindMessage = false;
                 
                 // 2. Safely return to the Host/Join prompt. 
                 // The user can try again, or safely press 'B' to fully disconnect from WFC.
                 // (a worldwide search's failure: back to the question it was picked on)
-                if (s_messageToFirst) {
+                if (s_messageToFind) {
+                    s_messageToFind = false;
+                    StartFind();
+                } else if (s_messageToFirst) {
                     s_messageToFirst = false;
                     AskFirst();
                 } else {

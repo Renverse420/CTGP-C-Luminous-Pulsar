@@ -27,6 +27,7 @@
  */
  
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/FindRoom.hpp>
 #include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/JoinCode.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
@@ -104,6 +105,8 @@ void Mgr::Reset() {
     lateJoin = false;
     LateJoin::Reset();
     findRoom = 0;
+    FindRoom::Cancel();
+    FindRoom::ForgetAskers();
     liveAnswerMs = 0;
     liveNextMs = 0;
     liveConsoles = 0;
@@ -338,7 +341,10 @@ void Mgr::Update() {
         }
 
         case STAGE_HELLO: {
-            if (hostIp == 0 && findRoom == 0) break;  // code not typed yet
+            if (hostIp == 0 && findRoom == 0) {  // code not typed yet, or the list of the rooms is open
+                FindRoom::Tick();
+                break;
+            }
             // While the guest STUN task is in flight, hold the probes: the IOSSocket shim's
             // buffers are shared, so the menu thread must not send while the task thread is
             // mid-STUN (bounded: the STUN itself caps at ~3s and sets discoveryDone).

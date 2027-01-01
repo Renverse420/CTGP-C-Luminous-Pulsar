@@ -27,6 +27,7 @@
  */
  
 #include <DirectJoin/DirectJoin.hpp>
+#include <DirectJoin/FindRoom.hpp>
 #include <DirectJoin/LateJoin.hpp>
 #include <DirectJoin/DirectSecurity.hpp>
 #include <DirectJoin/Net/IOSSocket.hpp>
@@ -468,6 +469,7 @@ void Mgr::TakeOverRoom() {
     traversalTaken = false;
     traversalLastSend = 0;
     needsBeacon = true;
+    FindRoom::OnTakenOver();
     stage = STAGE_IN_ROOM;
     mode = MODE_HOST;  // last: the menu thread goes by it
 }

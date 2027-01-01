@@ -31,6 +31,11 @@
 #include <kamek.hpp>
 #include <MarioKartWii/UI/Page/Page.hpp>
 #include <MarioKartWii/UI/Page/Other/WFCConnect.hpp>
+#include <Network/WorldwideRooms.hpp>
+
+namespace Pages {
+class YesNoPopUp;
+}
 
 namespace Pulsar {
 namespace DirectJoin {
@@ -51,6 +56,9 @@ With worldwide rooms offered (DirectWorldwide.cpp), a question comes first: "Wor
   FRIEND ROOM: the question above; B on it comes back to this one, and B on this one goes back to the main menu
 Leaving a worldwide search or room comes back to this question as well.
 Who dropped out of a friend room is asked first whether to go back to it (LastRoom.hpp, 2026-12-31).
+Since Beta 180 "Create a room, or join a friend's room?" is a page with three rows (UI/RoomList.hpp), if its layout is there:
+  FIND A ROOM: "Connecting to the room server..." -> the friend rooms that can be asked (FindRoom.hpp) -> "Waiting for the answer..." -> as JOIN, from "Looking for the
+  room..." on. B goes one step back each time
 */
 enum UIStep {
     UISTEP_NONE,
@@ -65,7 +73,10 @@ enum UIStep {
     UISTEP_MESSAGE,  // terminal error box; dismissing returns to the role choice
     UISTEP_ASK_KIND,  // "Worldwide" or "Friend Room"
     UISTEP_WW_PREP,  // worldwide: bring-up, then the room server's first answer
-    UISTEP_ASK_BACK  // "Go back to the room you were in?"
+    UISTEP_ASK_BACK,  // "Go back to the room you were in?"
+    UISTEP_FIND_PREP,  // Find a Room: bring-up, then the room server's address
+    UISTEP_FIND_LIST,  // the list is open
+    UISTEP_FIND_ASK  // the picked room's host is asked
 };
 
 // Off-section object that only exists to host the popup PTMF handlers (a PTMF call is
@@ -82,12 +93,14 @@ class Controller : public Page {
     void OnKindClick(u32 choice, PushButton& button);
     void OnBackClick(u32 choice, PushButton& button);
     void OnLobbyBackClick(u32 choice, PushButton& button);
+    void OnAskerClick(u32 choice, PushButton& button);
 
     PtmfHolder_2A<Controller, void, u32, PushButton&> onRoleHandler;
     PtmfHolder_2A<Controller, void, PushButton&, u32> onCodeOkHandler;
     PtmfHolder_2A<Controller, void, u32, PushButton&> onKindHandler;
     PtmfHolder_2A<Controller, void, u32, PushButton&> onBackHandler;
     PtmfHolder_2A<Controller, void, u32, PushButton&> onLobbyBackHandler;
+    PtmfHolder_2A<Controller, void, u32, PushButton&> onAskerHandler;
 };
 
 // Set from the login gate; the role popup opens on the next UI poll.
@@ -126,6 +139,15 @@ void LeaveToFirstQuestion();
 void UpdateLobbyQuestion(Page& room);
 void LeaveToGoBack(u32 room);  // DirectJoinEntry.cpp
 void GoBackNext(u32 room);  // the next connect screen looks for that room at once
+
+// Find a Room. What was picked on the page that UI/RoomList.hpp shows for this flow: UI::RoomList::ROLE_HOST and so on, a friend room, or B
+void OnRolePicked(u32 role);
+void OnFriendRoomPicked(const Network::WorldwideRooms::Room& room);
+void OnListBack(bool isRole);
+bool CancelFind();  // B on one of its waiting boxes: false if none is up
+bool TakeLeaveRequest();  // B on the first page of all: the connect screen leaves Direct Join
+// "Toad wants to join": the question's two buttons (FindRoom.cpp, which is told the answer)
+void SetAskerButtons(Pages::YesNoPopUp& box, wchar_t* yes, wchar_t* no);
 
 // B was pressed on the role popup while it has a question before it (worldwide rooms offered): back to that question
 void RoleChoiceBack();

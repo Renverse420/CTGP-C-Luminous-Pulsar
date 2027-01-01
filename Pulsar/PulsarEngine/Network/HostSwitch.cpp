@@ -516,7 +516,9 @@ void NetworkTick() {
                 s_isKickSaid[aid] = true;
                 const u32* connection = static_cast<const u32*>(DWCi_GetGT2Connection(static_cast<u8>(aid)));
                 if (connection != nullptr && DirectJoin::Mgr::IsActive()) {
-                    for (u32 i = 0; i < 2; ++i) DirectJoin::Mgr::sInstance.SendLive(DirectJoin::LivePacket::KICKED, connection[0]);  // (one can get lost)
+                    const s32 index = FindAid(*mc, aid);
+                    const u32 pid = index >= 0 ? mc->nodes[index].pid : 0;
+                    for (u32 i = 0; i < 2; ++i) DirectJoin::Mgr::sInstance.SendLive(DirectJoin::LivePacket::KICKED, connection[0], pid);  // (one can get lost)
                 }
             }
             const bool isTold = s_kickNotices[aid] >= KICK_NOTICES && now - s_kickNoticeMs[aid] >= KICK_NOTICE_MS;

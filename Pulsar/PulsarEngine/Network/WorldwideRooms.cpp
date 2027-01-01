@@ -473,8 +473,9 @@ void OnList(const u8* data, u32 size) {
     const ListedRoom* rooms = reinterpret_cast<const ListedRoom*>(modes + listing.modes);
     for (u32 i = 0; i < listing.here && answer.count < MAX_ROOMS; ++i) {
         const ListedRoom& listed = rooms[i];
-        const Kind kind = ReadPool(listed.pool);
+        const Kind kind = listed.pool == 0 ? KIND_FRIEND : ReadPool(listed.pool);
         if (kind == KIND_NONE || listed.id == 0) continue;
+        if (kind == KIND_FRIEND) answer.players[kind] += listed.players;
         Room& room = answer.rooms[answer.count++];
         memset(&room, 0, sizeof(room));
         room.id = listed.id;
@@ -485,6 +486,9 @@ void OnList(const u8* data, u32 size) {
         room.place = listed.place <= PLACE_RACE ? listed.place : static_cast<u8>(PLACE_OPEN);
         room.isClosed = (listed.flags & ListedRoom::FLAG_CLOSED) != 0;
         room.isFull = (listed.flags & ListedRoom::FLAG_FULL) != 0;
+        room.race = listed.race;
+        room.races = listed.races;
+        room.mode = listed.mode;
         for (u32 c = 0; c < 10 && listed.name[c] != 0; ++c) room.name[c] = listed.name[c];
     }
     Finish();
@@ -523,7 +527,7 @@ void NetworkTick() {
         if (controller->subs[controller->currentSub].connectionCount >= 2) s_wantedId = 0;  // in
         if (!IsPast(now, s_nextAskMs) || now - s_watchedMs > WATCHED_MS) return;
         s_nextAskMs = now + ASK_MS;
-        DirectJoin::Mgr::sInstance.AskList();
+        DirectJoin::Mgr::sInstance.AskList(DirectJoin::LivePacket::LIST_WORLDWIDE);
         return;
     }
     bool isWantedNow = false;

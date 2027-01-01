@@ -177,7 +177,10 @@ void ExpWFCModeSel::OnModeButtonClick(PushButton& modeButton, u32 hudSlotId) {
     const Network::WorldwideRooms::Kind kind = GetRoomKind(id);
     Network::WorldwideRooms::SetMode(kind);
     Network::WorldwideRooms::Pick(nullptr);
-    if(this->nextPage == PAGE_GLOBE_SEARCH && RoomList::IsWorthIt(kind)) this->nextPage = static_cast<PageId>(RoomList::id);
+    if(this->nextPage == PAGE_GLOBE_SEARCH && RoomList::IsWorthIt(kind)) {
+        RoomList::SetPurpose(RoomList::PURPOSE_WORLDWIDE);
+        this->nextPage = static_cast<PageId>(RoomList::id);
+    }
 }
 
 Network::WorldwideRooms::Kind ExpWFCModeSel::GetRoomKind(u32 buttonId) {

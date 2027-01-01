@@ -12,6 +12,7 @@
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <DirectJoin/DirectJoin.hpp>
 #include <DirectJoin/DirectJoinUI.hpp>
+#include <DirectJoin/FindRoom.hpp>
 #include <DirectJoin/JoinCode.hpp>
 #include <Network/HostSwitch.hpp>
 #include <MarioKartWii/UI/Layout/ControlLoader.hpp>
@@ -123,6 +124,7 @@ void ExpFroom::OnResume() {
 }
 
 void ExpFroom::OnActivate() {
+    DirectJoin::FindRoom::OnLobbyShown();
     hostGameMode = unknownHostGameMode; //a guest learns it from this room's host
     this->isModeBubblePlaced = false;
     this->isRoomCodeSet = false; //a new room can have a new code
@@ -242,6 +244,7 @@ void ExpFroom::SendHeldStart() {
     RKNet::ROOMPacketReg start;
     start.packetArg = RKNet::ROOM_START << 24 | this->heldStartMode << 8 | mgr->lastMessageId;
     this->startCheck = START_CHECK_SENDING;
+    DirectJoin::FindRoom::OnLobbyStart();
     SetBroadcastROOMPacket(RKNet::ROOMHandler::sInstance, start.packetArg);
     this->startCheck = START_CHECK_NONE;
     //a worldwide start is a VS start in the host's own room, as the mode list's click kept it (RemapAndStoreSentMessage,
@@ -264,8 +267,11 @@ static u32 GetServerBubbleBmg(DirectJoin::TraversalStatus status) {
 
 void ExpFroom::AfterControlUpdate() {
     Network::HostSwitch::UpdateLobby(*this);
+    DirectJoin::FindRoom::UpdateGuestLobby();
     FriendRoom::AfterControlUpdate();
-    if(this->startCheck == START_CHECK_NONE && !this->areControlsHidden) DirectJoin::UpdateLobbyQuestion(*this);
+    const bool isFree = this->startCheck == START_CHECK_NONE && !this->areControlsHidden;
+    if(isFree) DirectJoin::UpdateLobbyQuestion(*this);
+    DirectJoin::FindRoom::UpdateLobby(*this, isFree);
 
     //a Direct Join room has no friend roster to add to
     if(DirectJoin::Mgr::IsActive()) {

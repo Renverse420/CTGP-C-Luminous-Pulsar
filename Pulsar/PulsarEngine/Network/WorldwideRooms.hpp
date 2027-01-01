@@ -11,14 +11,15 @@ way into one that the player has picked (UI/RoomList.hpp). The idea of showing t
 
 Retro WFC: the list that the game's matching asks for its opponents (ServerList.hpp), asked once more for all modes together. A room's host adds a key of the pack's to what
 the game says there: how many players, what they do, its own VR and name, which everybody in the room sees as well.
-Direct Connection: the room server's list (LIST and ROOMS in DirectJoinServer/djrooms.py), made of what the rooms' hosts tell it anyway.
+Direct Connection: the room server's list (LIST and ROOMS in DirectJoinServer/djrooms.py), made of what the rooms' hosts tell it anyway. The friend rooms for "Find a Room"
+come the same way, as a kind of their own.
 
 A picked room is a search like any other, but for this room only: it is joined as soon as it can take somebody, and until then the search goes on. Meanwhile nobody else who
 looks for opponents finds this console. If the room ends before that, the search becomes the usual one
 */
 namespace WorldwideRooms {
 
-enum Kind { KIND_VS, KIND_BATTLE, KIND_OTT, KIND_COUNT, KIND_NONE = KIND_COUNT };
+enum Kind { KIND_VS, KIND_BATTLE, KIND_OTT, KIND_FRIEND, KIND_COUNT, KIND_NONE = KIND_COUNT };  // FRIEND: Direct Connection's "Find a Room" (DirectJoin/FindRoom.hpp)
 enum Place { PLACE_OPEN, PLACE_VOTE, PLACE_RACE };
 
 struct Room {
@@ -30,6 +31,7 @@ struct Room {
     u8 place;
     bool isClosed;  // for the moment: they vote, or their race is about to begin
     bool isFull;
+    u8 race, races, mode;  // a friend room's: which race it is at (0: in the lobby), of how many (0: not fixed), and what it plays (LiveInfo's)
     bool IsVoting() const { return this->place == PLACE_VOTE || (this->isClosed && this->place != PLACE_RACE); }
     wchar_t name[11];  // the host's, empty: not known
 };
@@ -41,7 +43,7 @@ void Forget();  // what is known is from another session
 u32 GetAnswer();  // the number of the last answer, 0: none yet, or none for a while
 u32 GetPlayers(Kind kind);
 u32 GetRoomCount(Kind kind);
-u32 GetRooms(Kind kind, Room* rooms, u32 max);  // the fullest first
+u32 GetRooms(Kind kind, Room* rooms, u32 max);  // the one with the most players first, full ones at the end
 void SetMode(Kind kind);  // the one the player has picked
 Kind GetMode();
 

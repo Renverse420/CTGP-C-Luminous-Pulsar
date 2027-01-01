@@ -216,12 +216,30 @@ struct LivePacket {
         LEFT = 8,  // host -> server: I'm leaving it
         LIST = 9,  // player -> server, LIST_SIZE bytes, all zeros behind this: which rooms are there? (since Beta 179)
         ROOMS = 10,  // server -> player, with the rooms behind it (Network/WorldwideRooms.cpp)
-        KICKED = 17  // host -> server: I've put out the player at this address: they can't take the room from me
+        ASK = 11,  // player -> server, with a LiveInfo of their own: I'd like to come into the friend room with this id of the list (FindRoom.hpp, since Beta 180)
+        ASKED = 12,  // server -> host, with that LiveInfo: this player would like to come in. serial: their number, for the answer; ip: their profile id, as they say; lanIp: see
+                     // ASKED_WATCHES
+        ANSWER = 13,  // host -> server: serial: that number
+        WAIT = 14,  // server -> player: the host has been asked
+        COME = 15,  // server -> player: room: its number, and FIND does the rest
+        NO = 16,  // server -> player
+        KICKED = 17  // host -> server: I've put out the player at this address (serial: their profile id): they can't take the room from me, nor ask to come in for a while
     };
     enum Flags {
         OTHERS_THERE = 1,  // OTHERS: and that one has been heard from since the receiver first said it hosts the room
         NOWHERE_WAIT = 1,  // NOWHERE: its host is gone just now, another may come
-        LIST_WORLDWIDE = 1  // LIST: the worldwide ones
+        LIST_WORLDWIDE = 1,  // LIST: the worldwide ones
+        LIST_FRIENDS = 2,  // LIST: the friend rooms whose host can be asked
+        ASK_BACK = 1,  // ASK: not any more
+        ASKED_WATCHES = 1,  // ASKED: the room isn't in its lobby: they come in at once and watch, and the question is for the next vote. lanIp: the address they come from
+        ASKED_BACK = 2,  // ASKED: they don't want to any more, or have come with the room's code
+        ANSWER_YES = 1,  // ANSWER, else no: also for one who watches already, whom the host shows out
+        COME_WATCHES = 1,  // COME: see ASKED_WATCHES
+        NO_DENIED = 1,  // NO: the host said no,
+        NO_GONE = 2,  // the room is gone,
+        NO_SILENT = 3,  // the host didn't answer,
+        NO_FULL = 4,  // it is full,
+        NO_LATER = 5  // this address has looked into many racing rooms lately
     };
     static const u32 LIST_SIZE = 1024;
     u32 magic;  // 'PULR'
@@ -244,7 +262,8 @@ size_assert(LivePacket, 0x30);
 
 struct LiveInfo {
     enum Place { PLACE_LOBBY, PLACE_VOTE, PLACE_RACE };
-    enum Flags { FLAG_HIDDEN = 1, FLAG_OPEN = 2 };
+    enum Flags { FLAG_HIDDEN = 1, FLAG_OPEN = 2, FLAG_BUSY = 4 };  // BUSY: in the lobby, but another page is open there: the host can't be asked just now
+    static const u8 MODE_TEAMS = 0x10;  // in mode, with the game's HostLiveMode: Extended Teams
     u8 consoles;
     u8 players;
     u8 place;
@@ -405,11 +424,13 @@ class Mgr {
     u32 GetRoomNumber() const;
     bool IsLiveKnown() const;  // host: the server knows such rooms, and answered lately
     void SetJoinRoom(u32 number);  // guest, instead of SetJoinTarget: the room we were in
-    void SendLive(u8 type, u32 kickedIp = 0);
+    void SendLive(u8 type, u32 kickedIp = 0, u32 kickedPid = 0);
+    void SendAsk(u32 listId, u32 serial, bool isTakenBack = false);  // guest, menu thread (FindRoom.cpp)
+    void SendAnswer(u32 asker, bool isYes);  // host
     void LiveTick();  // host, network thread
     void FindTick();  // guest, menu thread
     void OnLivePacket(u32 srcIp, u16 srcPort, const LivePacket& packet);
-    void AskList();  // network thread: the worldwide rooms, for the menus
+    void AskList(u16 which);  // LivePacket::LIST_WORLDWIDE: network thread; LIST_FRIENDS: menu thread, before there is a room. For the menus
     void OnLiveList(u32 srcIp, u16 srcPort, const LivePacket& packet, const u8* data, u32 size);
 
     // DirectWorldwide.cpp (not in the pack this comes from). Everything but the first two runs on the network thread

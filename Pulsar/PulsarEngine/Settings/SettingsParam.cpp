@@ -21,7 +21,7 @@ const u8 Params::pageOrder[Params::shownPageCount] ={
 //smaller. Radios fill the rows from the top, scrollers sit under them with scroller 0 at the bottom; hidden radios
 //leave no gap (IsRadioHidden)
 u8 Params::radioCount[Params::pageCount] ={
-    0, 8, 8, 0, 5, 6, 1, //menu (not shown), race (Pack Music, Disable Music and the old Speedometer hidden), host, OTT (not shown), HUD & Sound, menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
+    0, 8, 9, 0, 5, 6, 1, //menu (not shown), race (Pack Music, Disable Music and the old Speedometer hidden), host, OTT (not shown), HUD & Sound, menu 2 (BRSAR Patching hidden), HUD colors (HUD Colors)
     0 //user pages: Extended Teams' old page
 };
 u8 Params::scrollerCount[Params::pageCount] ={ 0, 2, 4, 0, 3, 3, 8, 0 }; //menu, race, host, OTT, HUD & Sound, menu 2, HUD colors, Extended Teams' old page
@@ -35,8 +35,8 @@ u8 Params::buttonsPerPagePerRow[Params::pageCount][Params::maxRadioCount] = //fi
     { 2, 2, 0, 2, 0, 3, 2, 0, 0 },
     //Host: Host Always Wins, Battle Type (Balloon, Coin; in Host KO's old place), Mii Heads, Force 1v1 Final (in the old Tracks setting's
     //byte), Extended Teams, Worldwide Type (Normal, Online TT; in Game Mode's old radio), the Online TT page's Combo Change After Vote
-    //and Player and Position Sounds (the 9th place was Smooth Netcode's, Betas 131-141)
-    { 2, 2, 2, 2, 2, 2, 2, 2, 0 },
+    //and Player and Position Sounds, Find a Room (Shown, Hidden; the place was Smooth Netcode's, Betas 131-141)
+    { 2, 2, 2, 2, 2, 2, 2, 2, 2 },
     { 0, 0, 0, 0, 0, 0, 0, 0, 0 }, //OTT, not shown
     { 3, 2, 2, 2, 2, 0, 0, 0, 0 }, //HUD & Sound: Live Gap (Disabled, Time Trials, Always), Drift Meter, Wide HUD (Edges, Middle), Hold to Restart, 60 Hz
     { 2, 2, 2, 3, 2, 0, 0, 0, 0 }, //Menu2, then Name Line (team or region color); BRSAR Patching is automatic since Beta 98
@@ -99,9 +99,9 @@ static const RowOrder rowOrders[] ={
     //Host: the Game Mode scroller first, at the user's request, with the rows its options open right under it (Player and Position Sounds
     //and Combo Change After Vote for Online TT, Force 1v1 Final, Races between KOs and KO per Race for KO, Battle Type for Battle, Worldwide
     //Type for Worldwide), then the others, Races Per GP last
-    { SETTINGSTYPE_HOST, 12, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_RADIO_KOFINAL,
+    { SETTINGSTYPE_HOST, 13, { SETTINGHOST_SCROLL_GAMEMODE, SETTINGHOST_RADIO_OTTSOUNDS, SETTINGHOST_RADIO_OTTCHANGECOMBO, SETTINGHOST_RADIO_KOFINAL,
       SETTINGHOST_SCROLL_RACESPERKO, SETTINGHOST_SCROLL_KOPERRACE, SETTINGHOST_RADIO_BATTLE, SETTINGHOST_RADIO_WORLDWIDE,
-      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_SCROLL_GP_RACES } },
+      SETTINGHOST_RADIO_HOSTWINS, SETTINGHOST_ALLOW_MIIHEADS, SETTINGHOST_RADIO_EXTENDEDTEAMS, SETTINGHOST_SCROLL_GP_RACES, SETTINGHOST_RADIO_LISTED } },
 };
 
 u32 Params::GetRowOrderCount(u32 page) {
@@ -159,6 +159,7 @@ static const GroupRow groupRows[] ={
     { SETTINGSTYPE_HOST, 4, SETTINGHOST_RADIO_BATTLE },
     { SETTINGSTYPE_HOST, 5, SETTINGHOST_RADIO_EXTENDEDTEAMS },
     { SETTINGSTYPE_HOST, 5, SETTINGHOST_SCROLL_GP_RACES },
+    { SETTINGSTYPE_HOST, 5, SETTINGHOST_RADIO_LISTED },
     { SETTINGSTYPE_HOST, 6, SETTINGHOST_RADIO_WORLDWIDE },
 };
 

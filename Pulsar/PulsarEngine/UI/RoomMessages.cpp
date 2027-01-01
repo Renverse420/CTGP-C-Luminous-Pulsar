@@ -15,6 +15,7 @@
 #include <PulsarSystem.hpp>
 #include <UI/CtrlRaceBase/CustomCtrlRaceBase.hpp>
 #include <UI/RoomMessages.hpp>
+#include <DirectJoin/FindRoom.hpp>
 #include <Network/HostSwitch.hpp>
 #include <Network/RoomTrailer.hpp>
 #include <UI/UI.hpp>
@@ -363,6 +364,7 @@ kmWrite32(0x8064fdcc, 0x38800002); //SELECTStageMgr::OnInit: li r4, 1 (the clock
 
 void ExpSELECTStageMgr::OnInit() {
     Network::RoomTrailer::OnVoteBegin();
+    DirectJoin::FindRoom::OnVoteBegin();
     Pages::SELECTStageMgr::OnInit();
     this->AddControl(1, this->pill, 0);
     RoomMessages::Bubbles::Load(this->pill, UI::controlFolder, "PULModeBubble");
@@ -374,6 +376,7 @@ void ExpSELECTStageMgr::BeforeControlUpdate() { OTT::BeforeVotePageUpdate(this);
 
 void ExpSELECTStageMgr::AfterControlUpdate() {
     Pages::SELECTStageMgr::AfterControlUpdate();
+    DirectJoin::FindRoom::UpdateVote(*this);
     this->bubbles.Update(this->status < STATUS_VR_PAGE || this->status > STATUS_VOTES_PAGE);
 }
 

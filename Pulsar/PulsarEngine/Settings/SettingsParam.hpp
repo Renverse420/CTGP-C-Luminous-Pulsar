@@ -146,6 +146,7 @@ enum SettingsMove2 {
     SETTINGSMOVE2_NINTHRADIOS = 1 << 2, //the bytes of the pages' 9th radios cleared once (Beta 131), as SETTINGSMOVE_MYSTUFF did with My Stuff's
     SETTINGSMOVE2_PAL60TRIED = 1 << 4, //no settings that moved, but notes about 60 Hz (IO/PAL60.cpp): the game started with it, and
     SETTINGSMOVE2_PAL60WORKS = 1 << 5, //a race was played then: the TV shows it
+    SETTINGSMOVE2_LISTED = 1 << 6, //the host page's Find a Room (Beta 180) starts as Shown, whatever Smooth Netcode left in its byte
     SETTINGSMOVE2_HUDSOUND = 1 << 3 //the KO page's bytes given the HUD & Sound page's first values (2026-12-27), with Disable Music in its volume
 };
 
@@ -303,7 +304,7 @@ enum HostSettings {
     SETTINGHOST_RADIO_WORLDWIDE = 5,
     SETTINGHOST_RADIO_OTTCHANGECOMBO = 6, //Combo Change After Vote: OTTSettingCombo, from the Online TT page
     SETTINGHOST_RADIO_OTTSOUNDS = 7, //Player and Position Sounds, from the Online TT page: 0 mutes them in Online TT races
-    SETTINGHOST_RADIO_NETCODE = 8, //Smooth Netcode's byte (Betas 131-141): the host page has 8 radios again, nothing reads it
+    SETTINGHOST_RADIO_LISTED = 8, //Find a Room (HostSettingListed), since Beta 180, in the byte that was Smooth Netcode's (Betas 131-141)
     SETTINGHOST_SCROLL_GP_RACES = 0 + Settings::Params::maxRadioCount,
     //the KO page's scrollers, from the KO page (Mgr::MoveSettings): the panel shows them above Races Per GP
     SETTINGHOST_SCROLL_KOPERRACE = 1 + Settings::Params::maxRadioCount, //KO per Race: KOSettingKOPerRace
@@ -327,13 +328,11 @@ enum HostSettingWorldwide {
     HOSTWORLDWIDE_OTT = 1 //start message 5 (PULSAR_STARTOTTWW)
 };
 
-//Smooth Netcode was a host setting from Beta 131 to Beta 142 (2026-12-20, the user: "make that new netcode change you made a host toggle thats in all
-//the modes"). Since 2026-12-21 it is no setting again, as before (the user: "make smooth netcode no longer a toggle just like it was before ... and
-//also make sure it works in worldwides"): the netcode (Network/RacePacing.cpp and RemoteKarts.cpp) is always on, in every room and worldwide. Its
-//values stay for the settings file's sake
-enum HostSettingNetcode {
-    HOSTNETCODE_SMOOTH = 0, //Enabled
-    HOSTNETCODE_GAME = 1 //Disabled
+//Direct Connection's Find a Room (SETTINGHOST_RADIO_LISTED, DirectJoin/FindRoom.hpp): whether this console's friend rooms are in its list. Cleared once when it came
+//(SETTINGSMOVE2_LISTED): the byte was Smooth Netcode's from Beta 131 to Beta 142, a setting for a netcode that is always on since
+enum HostSettingListed {
+    HOSTLISTED_YES = 0,
+    HOSTLISTED_NO = 1
 };
 
 //Game Mode (SETTINGHOST_SCROLL_GAMEMODE): what the host's rooms play, one of these (read it with Mgr::GetHostGameMode). A Mogi is a normal

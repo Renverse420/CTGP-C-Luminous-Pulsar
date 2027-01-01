@@ -11,9 +11,9 @@ namespace Pulsar {
 namespace UI {
 
 /*
-Every text box the game builds gets room for 147 characters, whatever its layout says (the BMG size patch in MiscUI.cpp), so that the
-pack's longer texts fit. Each then costs about 3.8 KB of the menu's memory: 24 bytes a character for the game's glyphs
-(Text::PaneHandler::Init) and the text itself. A page of the pack whose controls only ever show short texts asks for less while it loads
+A text box the game builds gets room for 64 characters when its layout asks for 40 or fewer, for 147 when it asks for more (the BMG size
+patch in MiscUI.cpp), so that the pack's longer texts fit. With 147 it costs about 3.8 KB of the menu's memory: 24 bytes a character for the
+game's glyphs (Text::PaneHandler::Init) and the text itself. A page of the pack whose controls need less, or more, says so while it loads
 them, with one of these in the scope of the Load:
     TextBoxChars chars(24); //names and numbers
     loader.Load(...);
