@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-31: Luminous Redux Beta 178, CTGP Classic v5 Beta 66
+
+### Online rooms
+- **New: a friend room goes on without its host.** When the host disconnects or leaves, another player becomes the host and the race goes on, in every mode, on Retro WFC and Direct Connection. Points and teams stay. Until the Grand Prix is over, the old host's settings count; after it, the new host has the buttons in the room and starts the next one with their own settings. The game always had code that replaces a lost host, but its friend room pages ended the room before that (`Network/HostSwitch.cpp`).
+  - The host's game chooses who is next: somebody with a direct connection to everybody, of those the one with the shortest delay, then who has been in the room the longest. It tells all others all the time, so they agree when it is needed.
+  - A host that leaves through the menu is replaced at once. One that vanishes (power cut, closed Dolphin, no internet) is missed after about 8 seconds; nobody has to stop driving meanwhile.
+  - On Direct Connection the room code stays the same, until the old host opens another room with it: then the new host has a code of their own. On Retro WFC, friends join through the new host.
+  - The lobby's Back button asks the host "Leave the room?" instead of "Close the room?" when somebody can take over. The others keep the room then.
+  - In battles with the game's own red and blue teams, the battle still ends when nobody is left in one of them. At the next vote, half of the other players go to the empty team; before, the room broke up there.
+- **New: a small bubble says who disconnected**, and in a friend room who the new host is. In a race it sits under the item box, a little see-through (while you watch a race, under the text there). The next voting screen says it again, and the lobby does when it was the last race. In worldwides it only says who is gone.
+- **New: back into your room.** After a lost connection or a crash, go online again the same way (Retro WFC or Direct Connection), and the game asks "Go back to the room you were in?" It does so for 15 minutes, after a crash for at least 10. If the connection is only gone for a moment, you can find yourself alone in the room; the game asks there then. You get your points and your team back, watch the running race and play the next one. In a knockout you watch until the next knockout starts. The old host can come back too, as a normal player. If the room is voting or full, the game waits for a place; B cancels. You aren't asked after leaving on purpose or being kicked. On Retro WFC this also works when the new host isn't your friend.
+- **Every voting screen lasts 60 seconds** instead of 30. Retro WFC removes a console that hasn't voted 90 seconds after the host's vote began. So when a room there has to wait more than 20 seconds for its last console, everybody's clock starts lower, at 20 seconds at least.
+- Players on older betas can be in a Direct Connection room too, but they are disconnected when its host is gone, as before, and they can't join a room after its host has changed.
+
+### Fixed
+- The game no longer fails to start when its settings file was cut off while saving, for example by a power cut. The settings are kept if they are still readable. The trophies and ranks of the pack's own Grand Prix cups start anew (`Settings/Settings.cpp`).
+- A very large track update, about 1,000 files, could keep the game from starting. Its lists took room from the part of the memory that the game needs in one piece right after it. They are in the larger second memory now (`Update/UpdateStorage.cpp`). The largest track update so far had 19 files.
+- Two players on one console in a knockout: the blinking place number overwrote a byte of the second player's statistics (`Gamemodes/KO/KOMisc.cpp`).
+
+### Tests
+- About 50 friend rooms of 3 or 4 consoles in Dolphin on one PC, with test builds. Luminous Redux on the European, American, Japanese and Korean discs: the host closed or cut off at ten different moments between the start of a race and the lobby after the Grand Prix, two consoles gone at once, three hosts one after another, a newcomer on the way while the host goes; VS, Extended Teams, both battles, knockout, and two players on one console. CTGP Classic in 12 of them, on all but the Korean disc: VS, Extended Teams, Balloon Battle and knockout. Most rooms were over Direct Connection, ten (Luminous Redux, VS) on a local copy of Retro WFC's public server code. Online TT, and rooms of 2, 5 and 6 consoles, only ran with earlier builds of this beta.
+- Coming back as a guest and as the old host, after closing the game and after 14 seconds without a connection, with the points and the team from before; a kicked player; "No".
+- Six damaged settings files and an intact one (Luminous Redux, Japanese disc): the game started with each.
+- Rooms with a Beta 177 console as the host or as a guest (Direct Connection).
+- The PC version as a guest in three rooms: Luminous Redux twice, CTGP Classic once.
+- A simulator with the game's own matching code: rooms of up to 12 consoles, up to 3 % packet loss, hosts going one after another.
+- Four small changes came after most of these rooms: the knockout's byte, the track update's lists, the bubble's left edge in CTGP Classic, and two shorter waiting texts. After them, one room of each pack ran again, one more in which the old host came back with points (Luminous Redux), and starts with made-up track updates of 900 files (Luminous Redux) and 1,000 (CTGP Classic). 1,500 files had started right after the change of the lists. The knockout's fix didn't run with two players on one console.
+- The finished files: starts with both packs, and one login to Retro WFC with each.
+- Not tested on a real Wii or Wii U, and no room with a host change on the real Retro WFC.
+
+### Builds of your own
+- **New assets for the race's bubble:** `game_image/ctrl/PULRoomMessage.brctr`, its layout and three textures in RaceAssets.szs. They are copies of the room's bubble (`PULModeBubble`) in UIAssets.szs, with one change: in the layout's list of textures, `tt_fukidashi_window_center_02.tpl` is replaced by `tt_fukidashi_window_normal_00.tpl`, so that the big one isn't needed. Without them, a race shows no bubble; everything else works.
+- `UI::itemFrameLeft` in `UI/UI.hpp` is where the frame of the pack's item pictures begins. CTGP Classic has 20.45 there.
+- **Your own room server** needs the new `DirectJoinServer/djrooms.py` next to the new `djserver.py`. With an older server, a room's code stops working for newcomers once its host has changed, and nobody can go back into a room. Older betas work with the new server as before.
+- `Network/PacketExpansion.hpp` should be the last header of a file: everything after it is packed on single bytes. The reason is `GameSource/MarioKartWii/RKNet/RACEDATA.hpp`, which it includes: its `#pragma pack(pop)` is inside a comment. That was the cause of the knockout's overwritten byte.
+- New source files: `HostSwitch`, `RoomTrailer` and `ServerList` in `Network`, `LastRoom` and `LiveRoom` in `DirectJoin`, `RoomMessages` in `UI`. `GameSource/symbols.txt` has nine new names.
+
 ## 2026-12-31: Luminous Redux Beta 177, CTGP Classic v5 Beta 65
 
 ### Keyboard
