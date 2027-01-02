@@ -109,7 +109,7 @@ CTGP Revolution Classic and Luminous Redux
 
 - The main menu tells you when a new version is out and what changed, including every version you missed.
 - Download it in the game: it shows the size and time first, continues if it gets cut off, then restarts the game by itself. With a progress bar.
-- Check for Updates on the license page, which also shows your version.
+- Check for Updates on the license page, which also shows your version. On a Wii or Wii U, the packs' launcher can look for updates too (see Luminous Launcher).
 - Changelog: a list of what changed in every version and track update, opened from the license page or Check for Updates. The Track Updates button lists the track updates alone.
 - Track updates: new tracks, cups, battle arenas, music and expert ghosts come without a new version of the pack. The main menu offers them and downloads only what is new, and everyone in a room has the same tracks.
 - CTGP Classic has version numbers like v5.0.1.3: the third number counts the versions of the pack, the last one the track updates.
@@ -134,7 +134,8 @@ CTGP Revolution Classic and Luminous Redux
 ### Luminous Launcher
 
 - Start the pack from the SD card without Riivolution, on PAL, NTSC-U, NTSC-J and Korean discs. Works on a real Wii. (Based on the Retro Rewind Team's launcher, changed for this pack)
-- It opens with its menu and waits until you choose: start the pack or install its channel. Every connected Wii Remote and GameCube controller works there.
+- It opens with its menu and waits until you choose: start the pack, check for updates or install its channel. Every connected Wii Remote and GameCube controller works there.
+- Check for updates looks for a newer version of the pack and for new tracks, shows what is new and how big it is, and downloads and installs it if you say yes. The game and the launcher can each finish a download that the other one started. (New in launcher 0.17.0, only tried in Dolphin so far)
 - Settings, ghosts, trophies, My Stuff and in-game updates work as with Riivolution. (Saving on the SD card ported from Retro Rewind)
 - A downloaded version is installed into the pack's folder on the SD card, and the launcher updates itself with it.
 - The pack can be on a USB drive (FAT32) instead of the SD card. The channel on the Wii Menu still needs an SD card. (USB drivers from Insane Kart Wii's launcher)
@@ -143,10 +144,12 @@ CTGP Revolution Classic and Luminous Redux
 - A screen in the pack's look.
 - A channel for the Wii Menu that starts the launcher, for the Wii and the Wii U, in the pack's zip. The launcher installs it itself from its menu.
 - On a Wii or Wii U, the main menu of both packs has a button that opens the pack's launcher. (Based on code by Kazuki, ported by Brawlbox)
+- On a Wii U, leaving the launcher opens the Open Homebrew Channel, if it is installed. (New in launcher 0.17.0, only tried in Dolphin so far)
 
 | Luminous Redux | CTGP Classic |
 | :---: | :---: |
-| ![Luminous Redux](docs/images/launcher-luminous-2.jpg) | ![CTGP Classic](docs/images/launcher-classic.jpg) |
+| ![The launcher's menu, Luminous Redux](docs/images/launcher-luminous-3.jpg) | ![The launcher's menu, CTGP Classic](docs/images/launcher-classic-2.jpg) |
+| ![Check for updates, Luminous Redux](docs/images/launcher-updates-luminous.jpg) | ![Check for updates, CTGP Classic](docs/images/launcher-updates-classic.jpg) |
 
 | Its channel on the Wii Menu | Its channel on the Wii Menu |
 | :---: | :---: |
