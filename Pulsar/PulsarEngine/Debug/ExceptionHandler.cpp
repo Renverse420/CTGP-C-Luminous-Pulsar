@@ -28,14 +28,20 @@ void FatalError(const char* string) {
 }
 
 #pragma suppress_warnings on
-void LaunchSoftware() { //If dolphin, restarts game, else launches Riivo->HBC->OHBC->WiiMenu
+void LaunchSoftware() { //If dolphin, restarts game, else launches OHBC->HBC->Riivo->HBC0->WiiMenu
     s32 result = IO::OpenFix("/dev/dolphin", IOS::MODE_NONE);
     if(result >= 0) {
         IOS::Close(result);
         SystemManager::Shutdown();
         return;
     }
-    result = IO::OpenFix("/title/00010001/4c554c5a/content/title.tmd\0", IOS::MODE_NONE); //OHBC
+    result = IO::OpenFix("/title/00010001/4f484243/content/title.tmd\0", IOS::MODE_NONE); //OHBC, the Open Homebrew Channel: the one for a Wii U
+    if(result >= 0) {
+        ISFS::Close(result);
+        OS::__LaunchTitle(0x00010001, 0x4f484243);
+        return;
+    }
+    result = IO::OpenFix("/title/00010001/4c554c5a/content/title.tmd\0", IOS::MODE_NONE); //LULZ, the Homebrew Channel
     if(result >= 0) {
         ISFS::Close(result);
          OS::__LaunchTitle(0x00010001, 0x4c554c5a);
@@ -47,7 +53,7 @@ void LaunchSoftware() { //If dolphin, restarts game, else launches Riivo->HBC->O
          OS::__LaunchTitle(0x00010001, 0x52494956);
         return;
     }
-    result = IO::OpenFix("/title/00010001/48424330/content/title.tmd\0", IOS::MODE_NONE); // If HBC can't be found try OHBC
+    result = IO::OpenFix("/title/00010001/48424330/content/title.tmd\0", IOS::MODE_NONE); //HBC0
     if(result >= 0) {
         ISFS::Close(result);
          OS::__LaunchTitle(0x00010001, 0x48424330);
