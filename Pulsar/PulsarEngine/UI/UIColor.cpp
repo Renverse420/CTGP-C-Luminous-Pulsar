@@ -787,6 +787,34 @@ static bool IsPointerLayout(const char* layoutName) {
     return strcmp(layoutName, "pointing_cursor") == 0 || strcmp(layoutName, "pointing_cursor_race") == 0; //menus, races
 }
 
+//Luminous's hand took the place of the game's arrow in the pointer's layout. The arrow's tip is in the middle of its picture, and the layout puts that on the spot the
+//pointer aims at. The hand's finger is further left in its picture, at 22.5 of 64 pixels, so its tip was 9.5 units beside the spot, and it turned around the spot and
+//not around its tip (the user, 2027-01-01: "yes fix the luminous hand cursor in the next beta"). Now each of its pictures (the hand, its shadow and the trail in the
+//menus) shows itself that much further right in its frame: nothing of the hand is cut off there. The player tab on its wrist goes along with it.
+//Only for a picture of the hand's size: the game's arrow, also one that somebody has in My Stuff, is 80 pixels wide and stays where it is
+static bool MoveHandPicture(nw4r::lyt::Pane* pane, float shift) {
+    if (pane == nullptr) return false;
+    nw4r::lyt::Material* material = pane->GetMaterial();
+    if (material == nullptr || material->GetTexMapAry()->width != 64) return false;
+    nw4r::lyt::detail::TexCoordAry& texCoords = static_cast<nw4r::lyt::Picture*>(pane)->texCoords;
+    if (texCoords.usedSize == 0) return false;
+    Vec2* corners = reinterpret_cast<Vec2*>(texCoords.data);
+    for (u32 i = 0; i < 4; ++i) corners[i].x -= shift;
+    return true;
+}
+
+static void LoadPointer(DpdPointerControl& pointer, u8 idx) {
+    pointer.Load(idx);
+    static const float shift = 0.5f - 22.5f / 64.0f; //of the picture's width
+    nw4r::lyt::Pane* hand = pointer.layout.GetPaneByName("yajirushi_parts");
+    if (!MoveHandPicture(hand, shift)) return;
+    MoveHandPicture(pointer.yajirushi_sha, shift);
+    for (u32 i = 0; i < 15; ++i) MoveHandPicture(pointer.locus0x[i], shift); //none in a race
+    pointer.indicator_null->trans.x += shift * hand->size.x; //the tab
+    pointer.rk_cursor = nullptr; //the trail in a race, an effect of the game's: a yellow arrow, which stood behind the hand. The game asks for it everywhere, as menus have none
+}
+kmCall(0x805c966c, LoadPointer); //Pages::DpdPointer::OnInit, for each of the four pointers
+
 static void SetBrightColor(nw4r::lyt::Pane* pane, u8 red, u8 green, u8 blue) {
     if (pane == nullptr) return;
     nw4r::lyt::Material* material = pane->GetMaterial();

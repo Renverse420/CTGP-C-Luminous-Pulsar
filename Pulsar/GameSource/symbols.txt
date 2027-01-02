@@ -1623,6 +1623,7 @@ GetNextPage__4PageCFv = 0x805bb278
 GetRuntimeTypeInfo__4PageCFv = 0x805bed68
 AfterControlUpdate__4PageFv = 0x805bf2d8
 GetControl__12ControlGroupCFUi = 0x805c2ac0
+Load__17DpdPointerControlFUc = 0x805c8a60
 OnActivate__4PageFv = 0x805c9888
 __ct__4PageFv = 0x8060197c
 __dt__4PageFv = 0x80601a04
