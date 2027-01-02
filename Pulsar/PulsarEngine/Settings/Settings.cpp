@@ -606,6 +606,8 @@ void Mgr::AdjustSections() {
         this->Save();
     }
     else if(oldTrackCount > trackCount) {
+        TrophiesHolder& trophiesHolder = this->rawBin->GetSection<TrophiesHolder>(); //with new pages it is another file now, and the old one's memory is free
+        trophies = trophiesHolder.trophies;
         for(int curOld = 0; curOld < oldTrackCount; ++curOld) { //4032 4132
             if(toberemovedCRCIndex[curOld] == 0xFFFF) {
                 for(int mode = 0; mode < 4; ++mode) {
@@ -632,6 +634,10 @@ void Mgr::AdjustSectionsSizes() {
     const u32 oldUserPageCount = srcPages.userPageCount;
 
     u32 newTrackCount = CupsConfig::sInstance->GetEffectiveTrackCount();
+    //A file with more tracks than the pack keeps its places. It was made smaller here as soon as it also got new pages, but its old trophies and cups were copied whole,
+    //past the new file's end: the first start crashed for everybody who came from CTGP Classic v4.0.x (400 tracks) to its v5 (296). Here it needs a track update that
+    //takes a cup away, and after it a beta with a new page
+    if(newTrackCount < srcParams.trackCount) newTrackCount = srcParams.trackCount;
 
     s32 pulsarPageDiff =  this->pulsarPageCount - srcPages.pulsarPageCount;
     s32 userPageDiff = this->userPageCount - srcPages.userPageCount;
