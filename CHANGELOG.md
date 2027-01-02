@@ -1,5 +1,47 @@
 # Changelog
 
+## 2027-01-01: Luminous Redux Beta 182, CTGP Classic v5.0.1.0
+
+### Launcher for Wii and Wii U 0.17.0
+- Both packs bring version 0.17.0 of their launcher:
+  - **New: Check for updates** in its menu. It looks for a newer version of the pack and for new tracks, shows what is new and how big the download is, and installs it if you say yes. The game can still do the same from its own menu: each can finish a download that the other one started.
+  - On a Wii U, leaving the launcher opens the Open Homebrew Channel, if it is installed.
+  - Fixed: if you updated the pack and then downloaded yet another version before you had closed the game once, the launcher mixed up the two. That could damage the pack and the launcher, and both had to be copied from the zip again. The launcher that installs this update is still your old one. So if you have only just updated to Beta 181, close the game once before you download Beta 182. If you have already downloaded it and the game still says Beta 181, don't start the old launcher again: copy [launcher 0.17.0](https://github.com/Renverse420/Luminous-and-Classic-Wii-Launcher/releases/tag/luminous-v0.17.0) to the card first. It then installs Beta 182.
+  - Fixed: with the pack on a USB drive, the corner of the launcher's screen said "No pack found".
+- Its own repository has the details: [Luminous-and-Classic-Wii-Launcher](https://github.com/Renverse420/Luminous-and-Classic-Wii-Launcher).
+
+### Consoles
+- After a crash, the game goes to the Open Homebrew Channel first, if it is installed. Before, the game only knew the other Homebrew Channels, and without one of them (and without Riivolution's channel) it ended in the Wii Menu. The launcher button in the main menu takes the same way when it finds neither the launcher's channel nor the launcher on the SD card (`Debug/ExceptionHandler.cpp`).
+
+### Luminous Redux
+- The pointer's hand aims with its fingertip. Before, the spot that counted was a little to the right of the finger, and the hand turned around that spot (`UI/UIColor.cpp`).
+- In a race's pause menu, no yellow arrow stands behind the hand any more.
+- The game's own arrow, for example from somebody's My Stuff, is left as it is (not tried). CTGP Classic has that arrow.
+- Fixed in Luminous Redux before it could happen to anybody: if a track update had taken a cup away, and a later beta had brought a new settings page, that beta's first start would have crashed. CTGP Classic has had the same fix since v5.0.0.0. There it did crash, for players who came from v4.0.x (`Settings/Settings.cpp`).
+
+### Tests
+- Unless it says otherwise, everything ran in Dolphin on one PC. We have not tested these versions on a real Wii or Wii U. Two things can only be seen there: whether the game can go online after **Check for updates** in the launcher, and whether leaving the launcher opens the Open Homebrew Channel. If the game can't go online after a check, start the launcher again and start the pack without checking first.
+- After the announcement, with the finished files and the real update server:
+  - Launcher 0.17.0 updated Beta 181 to Beta 182 and v5.0.0.0 to v5.0.1.0 with **Check for updates** (European disc). The cards had only part of the packs (50 and 43 files). All of these were the new version's afterwards, and the new game started.
+  - Updates in the game, both packs, with a scripted player in the older version: started by launcher 0.16.0, which replaced itself with 0.17.0 (European and Korean disc), and started the way Riivolution does it (American and Japanese disc).
+- The PC launcher's code updated both packs from GitHub, outside Dolphin.
+- Both packs logged in to Retro WFC once, before the announcement, with the finished files.
+- The launcher as test builds, with made-up versions and a server on the same PC:
+  - Check, download and installation with both packs on all four discs, until the new game started.
+  - A server that can't be reached over TCP, is silent, is busy or is not there; connections that break again and again or stand still for ten seconds; damaged data; a card that is too full; B and the power button in the middle of a download. The message about a missing internet connection was only called up. Over a line without TCP that loses one packet in ten, a download of 8 MB was not finished after four minutes.
+  - A download that the game began and the launcher finished, and the other way round.
+  - A test build ended itself after each step of the installation and in the middle of each renaming, 148 times in all: in 146 cases the next start finished the installation. In the other two, the launcher's own program was just being replaced. Then the launcher is gone from the Homebrew Channel: copy its folders from the newest zip to the card again, and it finishes the update.
+  - Only with Luminous Redux and the European disc: two updates in one session, with launcher 0.16.0 (pack and launcher were damaged) and with 0.17.0 (both were installed); an older version and another one copied over it by hand (the copied one stays); a version that never starts (the old one comes back); a damaged and a missing track file (repaired).
+  - Some of these runs came before the last small corrections. The cases that these concern were repeated.
+  - The Wii U and the USB drive were only acted out on the PC.
+- The finished packs start on all four discs (60 seconds each).
+- The way out after a crash: a test build took it by itself, without a crash and without asking whether it runs in Dolphin. Both packs with the Open Homebrew Channel, Luminous Redux also without it.
+- The settings file: with a made-up older file, Beta 181's code crashed (European disc), and the new code started on all four discs.
+- The hand: in the PC version with a mouse, and in Dolphin with an emulated Wii Remote, straight and turned. Not with a real Wii Remote.
+
+### Builds of your own
+- The hand is only moved if the pointer's picture is 64 pixels wide, and by a fixed part of its width that fits Luminous Redux's picture. For a picture of your own, change `shift` in `LoadPointer` (`UI/UIColor.cpp`), or take the function and its `kmCall` out: then the yellow arrow is back in races, too. The game's own arrow is 80 pixels wide and isn't touched.
+
 ## 2027-01-01: Luminous Redux Beta 181, CTGP Classic v5.0.0.0
 
 ### CTGP Classic is out of beta
